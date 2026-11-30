@@ -352,6 +352,12 @@ had taken the screen's mean colour (`383D46`) while the fog around them was lit 
 (2026-11-22); the screen's line had matched the volumetric opacity at 15 to 100 yd within 0.1. A model behind the
 camera, an attached model, or one past the 256 models a frame keeps the screen's line, and at `LogLevel=2` the
 transparent fog line counts the batches fogged at their model.
+A point light within 3 yd of the model's origin is left out of its fit: that is the model's own light, like the fire
+a Project Reforged brazier carries. The owner's video of such a brazier in Stormwind (2026-11-25, v1.1.0) showed its
+smoke switching between pink and grey from frame to frame: the ray to the brazier ended in its light's core, so its
+in-scatter, as the fog colour of every smoke layer, piled up into a pink column, while the same brazier without the
+light and `TransparentFog=0` both kept the grey smoke. A banner beside a lamp more than 3 yd away still takes the
+lamp's light in front of it.
 Batches the client draws unfogged (an M2 material with the unfogged flag, a lighting without fog, blend mode 7), among
 them lamp glows, wisps and other glowing effects, take the same line with the colour of their blend mode: drawn after
 the composite they had no fog at all and shone through any fog at any distance, where the fog drawn after the world

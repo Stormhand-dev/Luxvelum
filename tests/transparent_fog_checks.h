@@ -513,8 +513,10 @@ void CheckBatchFogKeepsBlendModeColours()
 
 constexpr float kObjectAhead = 50.0f;
 constexpr float kObjectTransmittanceLimit = 0.01f;
-constexpr Vec3 kObjectBesideTheNearLamp = {6.0f, 2.5f, 1.0f};
+constexpr float kObjectOpacityTolerance = 1.0e-4f;
+constexpr Vec3 kObjectBesideTheNearLamp = {8.5f, 2.5f, 1.0f};
 constexpr Vec3 kObjectAwayFromTheLamps = {60.0f, 30.0f, 0.0f};
+constexpr int kHostedLampColourTolerance = 1;
 
 float ClientFactorAt(float start, float end, float viewDepth)
 {
@@ -623,6 +625,30 @@ void CheckObjectFogNearALamp()
     Check(fitted && nearLamp.fogs && away.fogs && ColourSum(nearLamp.colour) > ColourSum(fit.colour) &&
               ColourSum(nearLamp.colour) > ColourSum(away.colour),
           "a see-through model beside a lamp takes the brighter fog the lamp lights there, not the screen's mean");
+    ObjectFog atLamp;
+    const bool fittedAtLamp = FogAtObject(fit, Add(v.eye, kLampsAroundTheCamera[0].fromEye), atLamp);
+    FrameInputs unlit = lit;
+    LocalLightInputs& lights = unlit.localLights;
+    for (uint32_t i = 1; i < lights.pointLightCount; ++i)
+        lights.pointLights[i - 1] = lights.pointLights[i];
+    --lights.pointLightCount;
+    const StockFogFit withoutTheLamp = FitStockFog(fog, unlit, {1.0f, 0.0f, lights.pointLightCount, kFitLampPhase});
+    ObjectFog atLampWithoutIt;
+    const bool fittedWithout = FogAtObject(withoutTheLamp, Add(v.eye, kLampsAroundTheCamera[0].fromEye),
+                                           atLampWithoutIt);
+    int largestChannelDifference = 0;
+    for (int shift : {16, 8, 0})
+        largestChannelDifference =
+            std::max(largestChannelDifference, std::abs(static_cast<int>((atLamp.colour >> shift) & 0xFF) -
+                                                        static_cast<int>((atLampWithoutIt.colour >> shift) & 0xFF)));
+    std::printf("     model at the near lamp's own position: colour %06X, opacity %.3f; with that lamp gone %06X, "
+                "opacity %.3f\n",
+                atLamp.colour & 0xFFFFFFu, atLamp.displayOpacity, atLampWithoutIt.colour & 0xFFFFFFu,
+                atLampWithoutIt.displayOpacity);
+    Check(fittedAtLamp && fittedWithout && largestChannelDifference <= kHostedLampColourTolerance &&
+              std::fabs(atLamp.displayOpacity - atLampWithoutIt.displayOpacity) < kObjectOpacityTolerance,
+          "a see-through model at a lamp, like the smoke over a brazier that carries its own light, takes the fog "
+          "it would have without that lamp: its own glow does not turn the smoke pink");
 }
 
 void CheckObjectPlacement()
