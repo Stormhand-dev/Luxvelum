@@ -36,6 +36,7 @@ constexpr int kNearTrunksPerSide = 5;
 constexpr float kNearShaftRowBelowTheSun = 100.0f;
 constexpr float kMinNearShaftShare = 0.75f;
 constexpr float kRowBelowTheCharacter = 16.0f;
+constexpr float kSunBehindTheShoulders = 1.6f;
 constexpr float kMinShaftShareBelowTheCharacter = 0.5f;
 
 struct CharacterPart
@@ -130,12 +131,13 @@ Vec3 RightOfTheSun(const SunView& v)
     return Norm(Cross(AheadToTheSun(v), {0.0f, 0.0f, 1.0f}));
 }
 
-Character CharacterBelowTheSun(const SunView& v, float besideTheSun, float distance = kCharacterDistance)
+Character CharacterBelowTheSun(const SunView& v, float besideTheSun, float distance = kCharacterDistance,
+                               float feetBelowTheEye = kCharacterFeetBelowTheEye)
 {
     const Vec3 ahead = AheadToTheSun(v);
     const Vec3 right = RightOfTheSun(v);
     Character character;
-    character.feet = Add(Add(v.eye, {ahead.x * distance, ahead.y * distance, -kCharacterFeetBelowTheEye}),
+    character.feet = Add(Add(v.eye, {ahead.x * distance, ahead.y * distance, -feetBelowTheEye}),
                          {right.x * besideTheSun, right.y * besideTheSun, 0.0f});
     character.rawDepth = RawDepthAtViewDistance(v.proj, OnTheWorldViewport(v, character.feet).viewZ);
     for (size_t i = 0; i < kCharacterPartCount; ++i)
@@ -536,5 +538,33 @@ void CheckTheShaftsBehindTheOwnCharacterGoOn(Harness& h, const std::wstring& out
               with.dimmest >= -kMaxShaftDarkening,
           "the shafts of trunks behind the character the camera follows go on below it, as if it were not there, "
           "instead of ending in a gap that follows it");
+}
+
+Character CharacterInFrontOfTheSun(const SunView& v)
+{
+    const float sunAboveTheEye =
+        kCharacterDistance * v.in.toLight[2] / std::hypot(v.in.toLight[0], v.in.toLight[1]);
+    return CharacterBelowTheSun(v, 0.0f, kCharacterDistance, kSunBehindTheShoulders - sunAboveTheEye);
+}
+
+void CheckTheOwnCharacterInFrontOfTheSunCastsNoShafts(Harness& h, const std::wstring& outDir)
+{
+    Config saved;
+    vf_test_get_config(&saved);
+    const SunView v;
+    const Character inFront = CharacterInFrontOfTheSun(v);
+    const Image overTheSun[2] = {Render(h, v, kStrengths[0], Occluders::None, Sky::Clear, &inFront),
+                                 Render(h, v, kStrengths[2], Occluders::None, Sky::Clear, &inFront)};
+    vf_test_set_config(&saved);
+    SavePng(outDir + L"\\god-rays-character-over-the-sun-4.png", overTheSun[1].w, overTheSun[1].h,
+            overTheSun[1].bgra);
+    const Change around = Compare(overTheSun[0], overTheSun[1]);
+    const bool covered = inFront.Covers(v.sunX, v.sunY);
+    std::printf("     god rays 4 with the sun behind the own character's shoulders (%s): the open sky around it "
+                "changes by %.2f/255 on average, at most %d/255\n",
+                covered ? "covered" : "not covered", around.mean * 255.0, around.largest);
+    Check(covered && around.mean <= kOpenSkyMeanLimit && around.largest <= kOpenSkyLargestLimit,
+          "the character the camera follows casts no god-ray shafts with the sun right behind it, so the rays do not "
+          "seem to come out of it");
 }
 }

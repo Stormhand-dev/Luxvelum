@@ -16,6 +16,8 @@ static const int kSourceTexelsPerRayTexel = 2;
 static const int kDepthTapsPerSourceTexel = 2;
 static const int kDepthTapsPerRayTexel = kSourceTexelsPerRayTexel * kDepthTapsPerSourceTexel;
 static const int kStepsTowardTheSun = 24;
+static const int kStepsAwayFromTheSun = 24;
+static const float kPixelsPerStepAway = 16;
 
 float3 DirectionToSunView()
 {
@@ -53,21 +55,43 @@ bool OnTheCharacter(float2 pixel, float depth)
     return !IsSky(depth) && OnTheOwnCharacter(pixel, depth, cCharacterBox, cCharacterFocus, cCharacterHeights);
 }
 
+float2 ClampedToTheViewport(float2 pixel)
+{
+    return clamp(pixel, ViewportOrigin() + 0.5, ViewportLastPixelCentre());
+}
+
+float3 RaySourceAt(float2 pixel)
+{
+    return tex2Dlod(sRaySource, float4((pixel - ViewportOrigin()) / ViewportSize(), 0, 0)).rgb;
+}
+
+float3 SkyColourBesideTheCharacter(float2 pixel)
+{
+    float2 away = pixel - SunPixel();
+    away = dot(away, away) > 0.25 ? normalize(away) : float2(0, 1);
+    [loop] for (int i = 1; i <= kStepsAwayFromTheSun; i++)
+    {
+        float2 beside = ClampedToTheViewport(pixel + away * kPixelsPerStepAway * i);
+        if (!OnTheCharacter(beside, SampleDepth(sDepth, beside)))
+            return RaySourceAt(beside);
+    }
+    return 0;
+}
+
 float SkyPastTheCharacter(float2 pixel, out float3 colour)
 {
-    colour = 0;
     [loop] for (int i = 1; i <= kStepsTowardTheSun; i++)
     {
-        float2 towardTheSun = pixel + (SunPixel() - pixel) * i / kStepsTowardTheSun;
-        float2 past = clamp(towardTheSun, ViewportOrigin() + 0.5, ViewportLastPixelCentre());
+        float2 past = ClampedToTheViewport(pixel + (SunPixel() - pixel) * i / kStepsTowardTheSun);
         float depth = SampleDepth(sDepth, past);
         if (!OnTheCharacter(past, depth))
         {
-            colour = tex2Dlod(sRaySource, float4((past - ViewportOrigin()) / ViewportSize(), 0, 0)).rgb;
+            colour = RaySourceAt(past);
             return IsSky(depth) ? 1 : 0;
         }
     }
-    return 0;
+    colour = SkyColourBesideTheCharacter(pixel);
+    return 1;
 }
 
 float SkyShareSeenPastTheCharacter(float2 firstPixel, float2 pixelsPerDepthTap, out float3 behindTheCharacter)

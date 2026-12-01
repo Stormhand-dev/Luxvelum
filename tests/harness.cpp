@@ -3730,6 +3730,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     god_ray_shafts::CheckTheOwnCharacterCastsNoShafts(h, outDir);
     god_ray_shafts::CheckTrunksBesideTheOwnCharacterKeepTheirShafts(h, outDir);
     god_ray_shafts::CheckTheShaftsBehindTheOwnCharacterGoOn(h, outDir);
+    god_ray_shafts::CheckTheOwnCharacterInFrontOfTheSunCastsNoShafts(h, outDir);
     classic_phase::CheckSunsetHaloKeepsItsHue(h, FullPath(iniPath));
     water_fft_checks::CheckWaterFft(h.dev);
     water_mask_packing_checks::CheckWaveFoamMaskPacking(h.dev);
