@@ -466,7 +466,7 @@ bool DrawWater(Config& c)
     changed |= Slider("Moon highlight", c.waterMoonGlint, 0.0f, 10.0f, "%.2f",
                       "The moon's highlight on the water at night, on top of Sun highlight: the night's light is "
                       "dim, while the moon's disc is bright. 1 = as dim as the night's light");
-    changed |= Slider("Highlight width", c.waterGlintWidth, 0.0f, 20.0f, "%.2f",
+    changed |= Slider("Highlight width", c.waterGlintWidth, 0.0f, 10.0f, "%.2f",
                       "How wide the sun's or moon's highlight spreads sideways on the water, for discs that look "
                       "larger in the sky; it leaves the streak's length alone. 1 = as before");
     changed |= Slider("Clarity", c.waterClarity, 0.25f, 4.0f, "%.2f",
