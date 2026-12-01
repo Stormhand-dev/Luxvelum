@@ -94,9 +94,8 @@ reverse-engineering evidence.
   occluder), `character_on_screen` (the own character's cylinder around the camera focus and its box on screen, kept out
   of the god rays), `fullscreen_triangle` (the triangle every full-screen pass draws, its edges outside the viewport),
   `transparent_fog` (linear stock fog fitted to the volumetric fog for see-through models after the early composite),
-  `vertex_shader_survey` (each new vertex shader's length logged, the stock grass shaders known by it), `grass_wind`
-  (WarcraftXL's grass sway injected into the client's grass shaders, its constants c14..c21 kept by the device
-  wrapper), `overlay` (ImGui settings window: input chaining, `OverlayKey` and `ToggleKey`, drawing at `Present`),
+  `vertex_shader_survey` (each new vertex shader's length logged), `grass_wind` (WarcraftXL's grass sway injected
+  into the client's grass shaders, known by their disassembly, its constants c14..c21 kept by the device wrapper), `overlay` (ImGui settings window: input chaining, `OverlayKey` and `ToggleKey`, drawing at `Present`),
   `settings_panel` (its widgets), `luxvelum_switch` (the off and on request of `ToggleKey` and the window, taken once
   per world frame by the hooks), `config`, `install_paths` (the client folder's `Logs`, `WTF` and `Data\Luxvelum`, the
   DLL's folder as fallback), `zone_halo` (the sun and moon halo and fog density factors per client zone, shipped in

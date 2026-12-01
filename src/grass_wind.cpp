@@ -23,6 +23,7 @@
 #include <d3dcommon.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -36,6 +37,11 @@ using AssembleFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MA
 
 constexpr const char* kShaderCompiler = "d3dcompiler_47.dll";
 constexpr const char* kInjectionAnchor = "add r0, r0, c3";
+constexpr const char* kUnitConstant = "def c13";
+constexpr const char* kBladeTexcoord = "v3";
+constexpr const char* const kMotionConstants[] = {"c14", "c15", "c16", "c17", "c18", "c19", "c20", "c21"};
+constexpr uint32_t kFnvOffset = 2166136261u;
+constexpr uint32_t kFnvPrime = 16777619u;
 constexpr const char* kAssembledName = "grassMotion";
 constexpr float kTwoPi = 6.2831853f;
 constexpr float kDegrees = kTwoPi / 360.0f;
@@ -180,29 +186,44 @@ void LogDisassembly(const std::string& disassembly, uint32_t bytes)
     }
 }
 
-std::vector<uint32_t> BuildGrassShader(const uint32_t* code, uint32_t bytes)
+bool UsesRegister(const std::string& disassembly, const char* name)
+{
+    const size_t length = std::strlen(name);
+    for (size_t at = disassembly.find(name); at != std::string::npos; at = disassembly.find(name, at + 1))
+    {
+        const char after = at + length < disassembly.size() ? disassembly[at + length] : '\0';
+        const char before = at > 0 ? disassembly[at - 1] : ' ';
+        if (!std::isalnum(static_cast<unsigned char>(after)) && !std::isalnum(static_cast<unsigned char>(before)))
+            return true;
+    }
+    return false;
+}
+
+uint32_t CodeHash(const uint32_t* code, uint32_t bytes)
+{
+    uint32_t hash = kFnvOffset;
+    const unsigned char* data = reinterpret_cast<const unsigned char*>(code);
+    for (uint32_t i = 0; i < bytes; ++i)
+        hash = (hash ^ data[i]) * kFnvPrime;
+    return hash;
+}
+
+std::string Disassembly(const uint32_t* code, uint32_t bytes)
 {
     const Compiler& compiler = TheCompiler();
-    if (!compiler.disassemble || !compiler.assemble)
-    {
-        VF_LOG_INFO("grass: %s has no D3DDisassemble or D3DAssemble; the grass stays still", kShaderCompiler);
-        return {};
-    }
     ID3DBlob* text = nullptr;
-    if (FAILED(compiler.disassemble(code, bytes, 0, nullptr, &text)) || !text)
+    if (!compiler.disassemble || FAILED(compiler.disassemble(code, bytes, 0, nullptr, &text)) || !text)
         return {};
-    const Blob disassembly(text);
-    std::string source = InjectGrassMotion(BlobText(text));
-    if (source.empty())
-    {
-        VF_LOG_INFO("grass: no injection point in the %u-byte grass shader; it stays still", bytes);
-        LogDisassembly(BlobText(text), bytes);
-        return {};
-    }
+    const Blob held(text);
+    return BlobText(text);
+}
+
+std::vector<uint32_t> Assembled(const std::string& source, uint32_t bytes)
+{
     ID3DBlob* assembled = nullptr;
     ID3DBlob* errors = nullptr;
-    const HRESULT hr = compiler.assemble(source.c_str(), source.size(), kAssembledName, nullptr, nullptr, 0,
-                                         &assembled, &errors);
+    const HRESULT hr = TheCompiler().assemble(source.c_str(), source.size(), kAssembledName, nullptr, nullptr, 0,
+                                              &assembled, &errors);
     const Blob shader(assembled);
     const Blob messages(errors);
     if (FAILED(hr) || !assembled)
@@ -214,6 +235,32 @@ std::vector<uint32_t> BuildGrassShader(const uint32_t* code, uint32_t bytes)
     VF_LOG_INFO("grass: wind added to the %u-byte grass shader (%u bytes now)", bytes,
                 static_cast<unsigned>(assembled->GetBufferSize()));
     return BlobTokens(assembled);
+}
+
+std::vector<uint32_t> BuildGrassShader(const uint32_t* code, uint32_t bytes)
+{
+    const Compiler& compiler = TheCompiler();
+    if (!compiler.disassemble || !compiler.assemble)
+        return {};
+    const std::string disassembly = Disassembly(code, bytes);
+    if (disassembly.find(kInjectionAnchor) == std::string::npos)
+        return {};
+    VF_LOG_INFO("grass: the %u-byte vertex shader moves its vertices with \"%s\"%s", bytes, kInjectionAnchor,
+                IsGrassDisassembly(disassembly) ? "; taken for grass" : "; not grass");
+    LogDisassembly(disassembly, bytes);
+    return IsGrassDisassembly(disassembly) ? Assembled(InjectGrassMotion(disassembly), bytes)
+                                           : std::vector<uint32_t>{};
+}
+
+void ReportCompilerOnce()
+{
+    static bool reported = false;
+    if (reported)
+        return;
+    reported = true;
+    const Compiler& compiler = TheCompiler();
+    VF_LOG_INFO("grass: %s %s", kShaderCompiler,
+                compiler.disassemble && compiler.assemble ? "available" : "missing; the grass stays still");
 }
 
 float Clamped(float value, float low, float high)
@@ -235,12 +282,27 @@ std::string InjectGrassMotion(const std::string& disassembly)
     return injected;
 }
 
-const std::vector<uint32_t>* GrassShaderFor(const uint32_t* code, uint32_t bytes)
+bool IsGrassDisassembly(const std::string& disassembly)
+{
+    if (disassembly.find(kInjectionAnchor) == std::string::npos ||
+        disassembly.find(kUnitConstant) == std::string::npos || !UsesRegister(disassembly, kBladeTexcoord))
+        return false;
+    for (const char* name : kMotionConstants)
+        if (UsesRegister(disassembly, name))
+            return false;
+    return true;
+}
+
+const std::vector<uint32_t>* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes)
 {
     static std::map<uint32_t, std::vector<uint32_t>> built;
-    auto found = built.find(bytes);
+    if (!code || bytes == 0)
+        return nullptr;
+    ReportCompilerOnce();
+    const uint32_t key = CodeHash(code, bytes);
+    auto found = built.find(key);
     if (found == built.end())
-        found = built.emplace(bytes, BuildGrassShader(code, bytes)).first;
+        found = built.emplace(key, BuildGrassShader(code, bytes)).first;
     return found->second.empty() ? nullptr : &found->second;
 }
 

@@ -578,7 +578,7 @@ private:
             return nullptr;
         const uint32_t* tokens = reinterpret_cast<const uint32_t*>(code);
         const uint32_t bytes = ShaderCodeBytes(tokens, kMaxSurveyedShaderTokens);
-        return IsStockGrassVertexShader(tokens[0], bytes) ? GrassShaderFor(tokens, bytes) : nullptr;
+        return SwayingGrassShaderFor(tokens, bytes);
     }
     void KeepClientGrassBlock(UINT start, const float* data, UINT count)
     {

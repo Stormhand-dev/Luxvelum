@@ -21,10 +21,6 @@ constexpr uint32_t kMajorVersionShift = 8;
 constexpr uint32_t kVersionByteMask = 0xFFu;
 constexpr uint32_t kSizedInstructionsMajor = 2;
 constexpr size_t kMaxConstantReports = 8;
-constexpr const char* kShaderCompiler = "d3dcompiler_47.dll";
-
-constexpr uint32_t kStockGrass20Bytes[] = {552, 644, 788, 1428, 1520, 1664};
-constexpr uint32_t kStockGrass30Bytes[] = {548, 676, 844, 1328, 1456, 1624};
 
 struct Survey
 {
@@ -32,32 +28,12 @@ struct Survey
     std::set<std::pair<uint32_t, uint32_t>> reportedShapes;
     std::set<uint32_t> reportedConstantWriters;
     IDirect3DVertexShader9* bound = nullptr;
-    bool compilerReported = false;
 };
 
 Survey& TheSurvey()
 {
     static Survey survey;
     return survey;
-}
-
-bool Contains(const uint32_t* list, size_t count, uint32_t value)
-{
-    for (size_t i = 0; i < count; ++i)
-        if (list[i] == value)
-            return true;
-    return false;
-}
-
-void ReportCompilerOnce(Survey& survey)
-{
-    if (survey.compilerReported)
-        return;
-    survey.compilerReported = true;
-    HMODULE compiler = GetModuleHandleA(kShaderCompiler);
-    if (!compiler)
-        compiler = LoadLibraryA(kShaderCompiler);
-    VF_LOG_INFO("grass: %s %s", kShaderCompiler, compiler ? "available" : "missing");
 }
 }
 
@@ -82,15 +58,6 @@ uint32_t ShaderCodeBytes(const uint32_t* code, uint32_t maxTokens)
     return 0;
 }
 
-bool IsStockGrassVertexShader(uint32_t version, uint32_t bytes)
-{
-    if (version == kVertexShader20Version)
-        return Contains(kStockGrass20Bytes, sizeof(kStockGrass20Bytes) / sizeof(uint32_t), bytes);
-    if (version == kVertexShader30Version)
-        return Contains(kStockGrass30Bytes, sizeof(kStockGrass30Bytes) / sizeof(uint32_t), bytes);
-    return false;
-}
-
 bool OverlapsGrassConstants(unsigned start, unsigned count)
 {
     return count > 0 && start <= kGrassConstantLast && start + count - 1 >= kGrassConstantFirst;
@@ -104,13 +71,10 @@ void SurveyCreatedVertexShader(const uint32_t* code, IDirect3DVertexShader9* sha
     const uint32_t bytes = ShaderCodeBytes(code, kMaxSurveyedShaderTokens);
     if (shader)
         survey.bytes[shader] = bytes;
-    const bool grass = IsStockGrassVertexShader(code[0], bytes);
     if (!survey.reportedShapes.insert({code[0], bytes}).second)
         return;
-    VF_LOG_INFO("vertex shader created: vs_%u_%u, %u bytes%s", (code[0] >> kMajorVersionShift) & kVersionByteMask,
-                code[0] & kVersionByteMask, bytes, grass ? ", a stock grass shader" : "");
-    if (grass)
-        ReportCompilerOnce(survey);
+    VF_LOG_INFO("vertex shader created: vs_%u_%u, %u bytes", (code[0] >> kMajorVersionShift) & kVersionByteMask,
+                code[0] & kVersionByteMask, bytes);
 }
 
 void SurveyBoundVertexShader(IDirect3DVertexShader9* shader)

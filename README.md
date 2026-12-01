@@ -1494,23 +1494,29 @@ Luxvelum is a modified version of CoAVolFog under the same licence and the same 
 ## Grass wind
 
 `src/grass_wind` ports WarcraftXL's GPL-3.0 `wxl-grasswind` module (WarcraftXL-Extensions/wxl-grasswind; its
-copyright notice heads the file). The client's detail-doodad grass vertex shaders are recognised at
-`CreateVertexShader` by their version token and exact byte length (vs_2_0: 552, 644, 788, 1428, 1520, 1664; vs_3_0:
-548, 676, 844, 1328, 1456, 1624), disassembled with `d3dcompiler_47.dll`, given the module's motion block right after
-`add r0, r0, c3` (the blade in view space) and reassembled; the device wrapper creates the reassembled shader instead,
-or the stock one if anything fails. Luxvelum needs none of the module's client addresses.
+copyright notice heads the file): the module's motion block goes right after `add r0, r0, c3` (the blade in view
+space) of the client's grass vertex shader, which is reassembled with `d3dcompiler_47.dll`; the device wrapper creates
+the reassembled shader instead, or the stock one if anything fails. Luxvelum needs none of the module's client
+addresses.
+
+The module knows the grass shaders by their byte lengths (vs_2_0: 552, 644, 788, 1428, 1520, 1664; vs_3_0: 548, 676,
+844, 1328, 1456, 1624), the length its client's shader wrapper records. On the owner's client (2026-12-01, Elwynn)
+shaders of 844 and 1328 token bytes did appear, but their disassembly showed a skinned M2 shader (bone palette
+`c31[a0.x]`, lights in c17, eye in c21) and a shader with texture transforms in c13..c16, neither with the anchor.
+Luxvelum therefore disassembles every new vertex shader once (keyed by an FNV-1a hash of its tokens) and takes for
+grass only one that holds the anchor, defines c13 (the motion reads `c13.y = 1`), reads the blade texcoord v3 and does
+not read c14..c21 itself. Every shader with the anchor is logged in full (`grass <bytes> asm:` lines) with the
+verdict, so the grass shader of a client can be checked.
 
 The motion reads its wind, the camera and the parting unit from c14..c21. The module wrote them into the engine's
 constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every
 client write that touches c14..c21 while one is, and puts back the client's last values there when another shader
-is bound. The survey build of 2026-12-01 showed why: the client uploads whole blocks through c14..c21 (c2..c33,
-c6..c216) for most of its shaders, and the module notes that it zeroes c14 onward each frame before the grass draws.
-The camera position is read when the grass shader is bound, so the world position the motion rebuilds matches the
-view of the same frame; the parting follows the unit the camera follows (`client_camera_focus`), and stops where
-that address could not be verified. `GrassWind`, `GrassWindStrength` and `GrassParting` set the sway; the motion
-block, the module's wind and parting defaults and its constant layout are kept as they are.
+is bound. The survey build showed why: the client uploads whole blocks through c14..c21 (c2..c33, c6..c216) for
+most of its shaders. The camera position is read when the grass shader is bound, so the world position the motion
+rebuilds matches the view of the same frame; the parting follows the unit the camera follows
+(`client_camera_focus`), and stops where that address could not be verified. `GrassWind`, `GrassWindStrength` and
+`GrassParting` set the sway; the motion block, the module's wind and parting defaults and its constant layout are
+kept as they are.
 
-`src/vertex_shader_survey` logs each new vertex shader's version and length once (`vertex shader created: vs_3_0,
-548 bytes, a stock grass shader`), whether `d3dcompiler_47.dll` loads, and the first client writes into c14..c21 with
-the length of the shader bound at the time. On the owner's client (2026-12-01, Elwynn) the stock grass shaders of
-844 and 1328 bytes appeared and the compiler loaded.
+`src/vertex_shader_survey` logs each new vertex shader's version and token length once and the first client writes
+into c14..c21 with the length of the shader bound at the time.

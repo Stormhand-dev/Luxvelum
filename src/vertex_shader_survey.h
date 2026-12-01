@@ -11,7 +11,6 @@ constexpr unsigned kGrassConstantLast = 21;
 constexpr uint32_t kMaxSurveyedShaderTokens = 1u << 16;
 
 uint32_t ShaderCodeBytes(const uint32_t* code, uint32_t maxTokens);
-bool IsStockGrassVertexShader(uint32_t version, uint32_t bytes);
 bool OverlapsGrassConstants(unsigned start, unsigned count);
 
 void SurveyCreatedVertexShader(const uint32_t* code, IDirect3DVertexShader9* shader);

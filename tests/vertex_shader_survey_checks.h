@@ -23,12 +23,6 @@ void CheckVertexShaderSurvey()
     Check(sizedBytes == sizeof(sized) && unterminated == 0 && legacyBytes == sizeof(legacy),
           "a vertex shader's byte length runs to its end token, skipping comments and instruction parameters "
           "that hold the same value, and is 0 when the end token is missing");
-    Check(IsStockGrassVertexShader(kVertexShader30Version, 548) &&
-              IsStockGrassVertexShader(kVertexShader20Version, 1664) &&
-              !IsStockGrassVertexShader(kVertexShader30Version, 552) &&
-              !IsStockGrassVertexShader(kVertexShader20Version, 548),
-          "the client's stock grass vertex shaders are known by version and exact length, no length shared "
-          "between vs_2_0 and vs_3_0");
     Check(OverlapsGrassConstants(10, 5) && OverlapsGrassConstants(21, 1) && !OverlapsGrassConstants(0, 14) &&
               !OverlapsGrassConstants(22, 4) && !OverlapsGrassConstants(14, 0),
           "a vertex constant write counts against the grass block c14..c21 only where its range touches it");

@@ -39,6 +39,18 @@ void CheckGrassWind()
           "the grass motion goes right after the grass shader moves the blade into view space, and a shader without "
           "that step is left alone");
 
+    const std::string grass = "vs_3_0\n    def c13, 0, 1, 0, 0\n    dcl_texcoord v3\n    dp4 r0.x, c4, v0\n"
+                              "    add r0, r0, c3\n    mov o1.xy, v3\n";
+    const std::string lit = "vs_3_0\n    def c13, 0, 1, 0, 0\n    dcl_texcoord v3\n    add r0, r0, c3\n"
+                            "    mad_sat r0.xyz, c17, r0.x, r1\n    mov o1.xy, v3\n";
+    const std::string skinned = "vs_3_0\n    def c0, 3, 1, 0, 0\n    dcl_texcoord v3\n    dp4 r0.x, c31[a0.x], v0\n"
+                                "    add r0.xyw, -r0.xyzz, c21.xyzz\n";
+    Check(IsGrassDisassembly(grass) && !IsGrassDisassembly(lit) && !IsGrassDisassembly(skinned) &&
+              !IsGrassDisassembly("vs_3_0\n    def c13, 0, 1, 0, 0\n    add r0, r0, c3\n    mov o1, v4\n"),
+          "a vertex shader is taken for grass by its content, the view-space step the motion follows, the unit "
+          "constant c13 and the blade texcoord v3, and never when it reads c14..c21 itself, as the 844-byte M2 "
+          "shader of the owner's client does (its length matched one of the module's grass shaders)");
+
     float on[kGrassConstantCount][4];
     GrassWindConstants(Standing(), {true, true, 1.0f}, on);
     float stronger[kGrassConstantCount][4];
