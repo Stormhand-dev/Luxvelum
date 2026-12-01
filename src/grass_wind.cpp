@@ -165,6 +165,21 @@ std::vector<uint32_t> BlobTokens(ID3DBlob* blob)
     return tokens;
 }
 
+void LogDisassembly(const std::string& disassembly, uint32_t bytes)
+{
+    size_t start = 0;
+    while (start < disassembly.size())
+    {
+        size_t end = disassembly.find('\n', start);
+        if (end == std::string::npos)
+            end = disassembly.size();
+        const std::string line = disassembly.substr(start, end - start);
+        if (!line.empty() && line.find_first_not_of(" \t\r\0") != std::string::npos)
+            VF_LOG_INFO("grass %u asm: %s", bytes, line.c_str());
+        start = end + 1;
+    }
+}
+
 std::vector<uint32_t> BuildGrassShader(const uint32_t* code, uint32_t bytes)
 {
     const Compiler& compiler = TheCompiler();
@@ -199,21 +214,6 @@ std::vector<uint32_t> BuildGrassShader(const uint32_t* code, uint32_t bytes)
     VF_LOG_INFO("grass: wind added to the %u-byte grass shader (%u bytes now)", bytes,
                 static_cast<unsigned>(assembled->GetBufferSize()));
     return BlobTokens(assembled);
-}
-
-void LogDisassembly(const std::string& disassembly, uint32_t bytes)
-{
-    size_t start = 0;
-    while (start < disassembly.size())
-    {
-        size_t end = disassembly.find('\n', start);
-        if (end == std::string::npos)
-            end = disassembly.size();
-        const std::string line = disassembly.substr(start, end - start);
-        if (!line.empty() && line.find_first_not_of(" \t\r\0") != std::string::npos)
-            VF_LOG_INFO("grass %u asm: %s", bytes, line.c_str());
-        start = end + 1;
-    }
 }
 
 float Clamped(float value, float low, float high)
