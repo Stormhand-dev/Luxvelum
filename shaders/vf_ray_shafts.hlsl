@@ -7,7 +7,6 @@ sampler2D sOpenWithoutTheCharacter : register(s1);
 static const int kArcSamplesPerSide = 12;
 static const float kArcStepRadians = 0.044;
 static const float kLeastOpenSky = 1.0 / 255;
-static const float kLeastSeenPastTheCharacter = 4.0 / 255;
 
 float2 SunTexel()
 {
@@ -19,19 +18,9 @@ float2 TargetTexelSize()
     return cRayTarget.zw;
 }
 
-bool KeepsTheCharacterOut()
+float4 RaysAt(float2 texel)
 {
-    return cShaftArc.z > 0.5;
-}
-
-float4 RaysSeenPastTheCharacterAt(float2 texel)
-{
-    float4 uv = float4(texel * TargetTexelSize(), 0, 0);
-    float4 rays = tex2Dlod(sRays, uv);
-    if (!KeepsTheCharacterOut())
-        return rays;
-    float seen = tex2Dlod(sOpenWithoutTheCharacter, uv).r;
-    return seen > kLeastSeenPastTheCharacter ? rays / seen : 0;
+    return tex2Dlod(sRays, float4(texel * TargetTexelSize(), 0, 0));
 }
 
 float OpenSkyWithoutTheCharacterAt(float2 texel)
@@ -59,7 +48,7 @@ float4 main(float2 rayTexel : VPOS) : COLOR0
 {
     float2 texel = rayTexel + 0.5;
     float2 fromSun = texel - SunTexel();
-    float4 rays = RaysSeenPastTheCharacterAt(texel);
+    float4 rays = RaysAt(texel);
     float shadowEitherSide =
         max(LeastOpenSkyOnOneSide(fromSun, kArcStepRadians), LeastOpenSkyOnOneSide(fromSun, -kArcStepRadians));
     float shaftShare = saturate((rays.a - shadowEitherSide) / max(rays.a, kLeastOpenSky));

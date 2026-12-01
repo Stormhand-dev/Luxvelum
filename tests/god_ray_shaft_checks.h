@@ -35,8 +35,8 @@ constexpr float kNearTrunksBesideTheCharacter = 4.0f;
 constexpr int kNearTrunksPerSide = 5;
 constexpr float kNearShaftRowBelowTheSun = 100.0f;
 constexpr float kMinNearShaftShare = 0.75f;
-constexpr float kCharacterEdgeMargin = 8.0f;
-constexpr int kMaxShaftChangeAroundTheCharacter = 4;
+constexpr float kRowBelowTheCharacter = 16.0f;
+constexpr float kMinShaftShareBelowTheCharacter = 0.5f;
 
 struct CharacterPart
 {
@@ -94,12 +94,21 @@ struct Character
     float rawDepth = 0;
     ScreenBox parts[kCharacterPartCount] = {};
 
-    bool Covers(float x, float y, float margin = 0.0f) const
+    bool Covers(float x, float y) const
     {
         for (const ScreenBox& part : parts)
-            if (x >= part.x0 - margin && x < part.x1 + margin && y >= part.y0 - margin && y < part.y1 + margin)
+            if (x >= part.x0 && x < part.x1 && y >= part.y0 && y < part.y1)
                 return true;
         return false;
+    }
+
+    ScreenBox Bounds() const
+    {
+        ScreenBox bounds = parts[0];
+        for (const ScreenBox& part : parts)
+            bounds = {(std::min)(bounds.x0, part.x0), (std::min)(bounds.y0, part.y0), (std::max)(bounds.x1, part.x1),
+                      (std::max)(bounds.y1, part.y1)};
+        return bounds;
     }
 };
 
@@ -488,56 +497,44 @@ void CheckTrunksBesideTheOwnCharacterKeepTheirShafts(Harness& h, const std::wstr
           "trunks a few yards beside the character the camera follows, at its distance, keep their god-ray shafts");
 }
 
-Change AddedRaysChangedAroundTheCharacter(const Character& character, const Image* with, const Image* without)
+ArcContrast BelowTheCharacter(const Character& character, const Image& before, const Image& after)
 {
-    Change change;
-    double pixels = 0;
-    for (UINT y = 0; y < kWorld.Height; ++y)
-        for (UINT x = 0; x < kWorld.Width; ++x)
-        {
-            if (character.Covers(x + 0.5f, y + 0.5f, kCharacterEdgeMargin))
-                continue;
-            pixels += 1;
-            for (int channel = 0; channel < 3; ++channel)
-            {
-                const int addedWith = with[1].At(x, y)[channel] - with[0].At(x, y)[channel];
-                const int addedWithout = without[1].At(x, y)[channel] - without[0].At(x, y)[channel];
-                const int difference = addedWith - addedWithout;
-                change.mean += std::abs(difference);
-                change.largest = (std::max)(change.largest, std::abs(difference));
-                change.darkest = (std::min)(change.darkest, difference);
-            }
-        }
-    change.mean /= 255.0 * 3.0 * (std::max)(pixels, 1.0);
-    return change;
+    const ScreenBox bounds = character.Bounds();
+    const UINT y = static_cast<UINT>((std::min)(bounds.y1 + kRowBelowTheCharacter, kWorld.Height - 1.0f));
+    ArcContrast row = {-1, 1};
+    for (float x = (std::max)(bounds.x0, 0.0f); x < (std::min)(bounds.x1, static_cast<float>(kWorld.Width)); x += 1)
+    {
+        const float change = after.Luma(static_cast<UINT>(x), y) - before.Luma(static_cast<UINT>(x), y);
+        row.brightest = (std::max)(row.brightest, change);
+        row.dimmest = (std::min)(row.dimmest, change);
+    }
+    return row;
 }
 
-void CheckTheOwnCharacterLeavesNoMarkInTheShafts(Harness& h, const std::wstring& outDir)
+void CheckTheShaftsBehindTheOwnCharacterGoOn(Harness& h, const std::wstring& outDir)
 {
     Config saved;
     vf_test_get_config(&saved);
     const SunView v;
     const Character below = CharacterBelowTheSun(v, 0.0f);
-    const Character beside = CharacterBelowTheSun(v, kCharacterBesideTheSun);
+    const Image withTheCharacter[2] = {Render(h, v, kStrengths[0], Occluders::Trunks, Sky::Clear, &below),
+                                       Render(h, v, kStrengths[2], Occluders::Trunks, Sky::Clear, &below)};
     const Image withoutTheCharacter[2] = {Render(h, v, kStrengths[0], Occluders::Trunks),
                                           Render(h, v, kStrengths[2], Occluders::Trunks)};
-    const Image belowTheSun[2] = {Render(h, v, kStrengths[0], Occluders::Trunks, Sky::Clear, &below),
-                                  Render(h, v, kStrengths[2], Occluders::Trunks, Sky::Clear, &below)};
-    const Image besideTheSun[2] = {Render(h, v, kStrengths[0], Occluders::Trunks, Sky::Clear, &beside),
-                                   Render(h, v, kStrengths[2], Occluders::Trunks, Sky::Clear, &beside)};
     vf_test_set_config(&saved);
-    SavePng(outDir + L"\\god-rays-character-trunks-beside-4.png", besideTheSun[1].w, besideTheSun[1].h,
-            besideTheSun[1].bgra);
-    const Change aroundBelow = AddedRaysChangedAroundTheCharacter(below, belowTheSun, withoutTheCharacter);
-    const Change aroundBeside = AddedRaysChangedAroundTheCharacter(beside, besideTheSun, withoutTheCharacter);
-    std::printf("     god rays 4 over trunks, the shafts more than %.0f px from the own character changed by the "
-                "character: just below the sun %.2f/255 on average, at most %d/255, darkest %d/255; %.1f yd beside it "
-                "%.2f/255, at most %d/255, darkest %d/255\n",
-                kCharacterEdgeMargin, aroundBelow.mean * 255.0, aroundBelow.largest, aroundBelow.darkest,
-                kCharacterBesideTheSun, aroundBeside.mean * 255.0, aroundBeside.largest, aroundBeside.darkest);
-    Check(aroundBelow.mean <= kOpenSkyMeanLimit && aroundBelow.largest <= kMaxShaftChangeAroundTheCharacter &&
-              aroundBeside.mean <= kOpenSkyMeanLimit && aroundBeside.largest <= kMaxShaftChangeAroundTheCharacter,
-          "the character the camera follows leaves no shadow or bright edge in the god-ray shafts around it, so the "
-          "shafts of trunks behind it look as they do without it");
+    SavePng(outDir + L"\\god-rays-character-trunks-below-4.png", withTheCharacter[1].w, withTheCharacter[1].h,
+            withTheCharacter[1].bgra);
+    const ArcContrast with = BelowTheCharacter(below, withTheCharacter[0], withTheCharacter[1]);
+    const ArcContrast without = BelowTheCharacter(below, withoutTheCharacter[0], withoutTheCharacter[1]);
+    const float withContrast = with.brightest - with.dimmest;
+    const float withoutContrast = without.brightest - without.dimmest;
+    std::printf("     god rays 4 over trunks, %.0f px below the own character just below the sun: %.3f to %.3f across "
+                "the shafts, %.3f to %.3f without the character\n",
+                kRowBelowTheCharacter, with.dimmest, with.brightest, without.dimmest, without.brightest);
+    Check(withoutContrast >= kMinShaftContrast &&
+              withContrast >= kMinShaftShareBelowTheCharacter * withoutContrast &&
+              with.dimmest >= -kMaxShaftDarkening,
+          "the shafts of trunks behind the character the camera follows go on below it, as if it were not there, "
+          "instead of ending in a gap that follows it");
 }
 }

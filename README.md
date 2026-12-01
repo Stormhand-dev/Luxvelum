@@ -272,19 +272,23 @@ multisampling the rays' edge along the character is not antialiased. An open pla
 no shafts by design; the glow around the sun there is Sun scatter's and the client's.
 
 **The own character's mark in the shafts.** The owner saw a remnant of the rays around his character that moved with
-it, at sunset among the trees of Tirisfal Glades, and it went away with God rays at 0 (2026-12-01). The shaft pass
-took the minima along its arcs without the character, but the light it spreads and the texel's own sky share still
-counted the character as an occluder, so its silhouette left a shadow along the lines away from the sun, through the
-shafts of the trees behind it. The mask now writes, per ray texel, the share of its depth samples that are not the
-character's (the second target's red channel) and the bright sky and sky share of those samples premultiplied by that
-share; a source texel's colour divided by the share stands for the sky past the character, taken as black against it.
-The blur carries both premultiplied, so its bilinear taps stay consistent, and the shaft pass divides by the share
-before it compares, leaving texels with less than 4/255 of it without shafts; the composites draw no rays on the
-character's pixels anyway. Without a second target, or without a readable focus, the share is 1 and nothing changes.
-The harness renders the trunks with the character just below the sun and 2.5 yards beside it and compares the rays
-God rays 4 adds more than 8 pixels from the character with the scene without it; the limits are 0.5/255 on average
-and 4/255 at most. That check was not run for this change, since the session has no Direct3D device; the in-game
-result is the owner's test.
+it, at sunset among the trees of Tirisfal Glades, visible only while the camera or the character moved and gone with
+God rays at 0 (2026-12-01); he described it as rays coming out of the character. Counting the character's samples as
+open sky in the arcs, as above, made the region behind it, along the lines away from the sun, look open on both sides
+of every texel there, so the shafts of the trees behind it ended in a gap whose edges were the lines through the
+character's outline, and it followed the character. A first change, which only left the character's samples out of
+the light the blur spreads, kept that gap (test build 15, the owner's video); a simulation of the passes in NumPy, with
+trunks behind a character just below the sun, showed the shafts below the character at no contrast either way. The
+mask now gives each depth sample on the character what the scene shows past it toward the sun: it steps toward the
+sun's pixel in 24 steps and takes the first sample that is not the character's, its sky test and its colour in the
+ray source; a source texel's colour adds those colours to its own, which takes the character as black. Both targets
+then hold the same open share, so the blur and the arcs see the trees' pattern carried through the character along
+the shafts' own direction, and the composites still draw no rays on its pixels; a device without a second target
+reads the same share from the first, so there the character no longer casts shafts either. When the sun lies behind the
+character, no sample is found and the character blocks it. In the simulation the contrast across the shafts below the
+character went from 0 to 88 and 176 of the 185 and 212 without it. The harness renders the trunks with the character
+just below the sun and compares the shafts 16 pixels below it with the scene without it, at least half the contrast;
+it was not run for this change, since the session has no Direct3D device, and the in-game result is the owner's test.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays
