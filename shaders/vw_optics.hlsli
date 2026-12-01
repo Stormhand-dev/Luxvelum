@@ -114,13 +114,14 @@ float SunGlint(float roughness, float3 N, float3 V, float3 L)
     float NoV = max(dot(N, V), kMinCosine);
     float alpha = max(roughness * roughness, kMinSunAlpha);
     float alongAlpha = saturate(alpha + kSunDiscAlpha);
+    float discAlpha = alongAlpha;
     float acrossAlpha = saturate(alpha + GlintDiscAlpha());
     float3 across = AcrossTheView(N, V);
     float3 along = cross(N, across);
     float hAcross = dot(H, across) / acrossAlpha;
     float hAlong = dot(H, along) / alongAlpha;
     float lobe = hAcross * hAcross + hAlong * hAlong + NoH * NoH;
-    float distribution = alpha * alpha / (kPi * acrossAlpha * acrossAlpha * alongAlpha * alongAlpha * lobe * lobe);
+    float distribution = alpha * alpha / (kPi * discAlpha * acrossAlpha * alongAlpha * alongAlpha * lobe * lobe);
     float visibility = 0.5 / max(NoL * (NoV * (1 - alpha) + alpha) + NoV * (NoL * (1 - alpha) + alpha),
                                  kMinVisibilityDenominator);
     return distribution * visibility * FresnelSchlick(dot(V, H)) * NoL;

@@ -227,7 +227,7 @@ void CheckWaterSettingClamps(const std::wstring& outDir, const std::wstring& shi
         {L"WaterWind", L"100"},     {L"WaterFoam", L"5"},        {L"WaterReflections", L"-1"},
         {L"WaterSpecular", L"9"},   {L"WaterClarity", L"0"},     {L"WaterZoneColors", L"2"},
         {L"WaterRipples", L"5"},    {L"WaterDebugView", L"42"},    {L"WaterClientSplashes", L"7"},
-        {L"WaterMoonGlint", L"99"}, {L"WaterReflectionWaviness", L"3"}, {L"WaterGlintWidth", L"9"},
+        {L"WaterMoonGlint", L"99"}, {L"WaterReflectionWaviness", L"3"}, {L"WaterGlintWidth", L"99"},
     };
     for (const auto& key : outOfRange)
         WritePrivateProfileStringW(L"Luxvelum", key[0], key[1], clampedIni.c_str());
@@ -241,7 +241,7 @@ void CheckWaterSettingClamps(const std::wstring& outDir, const std::wstring& shi
     Check(c.water && c.waterQuality == 3 && c.waterWaves == 0.0f && c.waterWind == 10.0f && c.waterFoam == 2.0f &&
               c.waterReflections == 0.0f && c.waterSpecular == 4.0f && c.waterClarity == 0.25f &&
               c.waterZoneColors == 1.0f && c.waterRipples == 2.0f && c.waterDebugView == 6 && c.waterClientSplashes &&
-              c.waterMoonGlint == 10.0f && c.waterReflectionWaviness == 1.0f && c.waterGlintWidth == 5.0f,
+              c.waterMoonGlint == 10.0f && c.waterReflectionWaviness == 1.0f && c.waterGlintWidth == 20.0f,
           "out-of-range water keys in the INI are clamped to their ranges");
 
     WritePrivateProfileStringW(L"Luxvelum", L"WaterWaves", L"nan", clampedIni.c_str());

@@ -1380,7 +1380,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterReflectionWaviness` | 0.35 | How far the wave slope bends the reflection rays 0..1; 0 = a mirror, 1 = the full wave normal. It leaves the waves alone, unlike `WaterWaves`; first labelled "Reflection distortion", renamed after the owner took it for a second wave height (2026-11-25), and not "ripple" because `WaterRipples` are the units' wakes |
 | `WaterSpecular` | 1 | Sun or moon glint 0..4 |
 | `WaterMoonGlint` | 6 (shipped 1.5, the owner's value of 2026-11-30) | The moon's glint 0..10, on top of `WaterSpecular`: the night's direct light the water is lit by is dim (and scaled by 0.35), while the moon's disc is bright, so at 1 the moon's path on the lake was barely visible (owner, Mulgore, 2026-11-24) |
-| `WaterGlintWidth` | 1 | How wide the sun's or moon's highlight spreads sideways on the water 0..5, the streak's length unchanged |
+| `WaterGlintWidth` | 1 | How wide the sun's or moon's highlight spreads sideways on the water 0..20, the streak's length unchanged |
 | `WaterClarity` | 1 | How far you see into the water 0.25..4 |
 | `WaterZoneColors` | 0.5 | Tint by the zone's own water colours 0..1 |
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
@@ -1398,7 +1398,9 @@ haze hides no longer sends a full highlight across the water. The glint lobe is 
 widened by the disc (alpha 0.02) as before, across it by that times `WaterGlintWidth` (1), since the client draws its
 sun and moon far wider than the real ones. The owner's Auberdine screenshots of 2026-12-01 showed a narrow streak
 over the mirrored circle of the disc; a first, isotropic widening only lengthened the streak, because at grazing
-angles a step of the half-vector along the view spans many more screen rows than a step across it. The glint's
+angles a step of the half-vector along the view spans many more screen rows than a step across it. Widening across
+keeps the glint's energy, its peak falling as the lobe widens; the first anisotropic build also took the disc's
+steeper energy factor across, so at 5, the top of its range then, the streak dimmed more than it widened. The glint's
 strongest channel is then eased toward 0.8 (`1 - exp`), so its core near the horizon, where Fresnel and the
 visibility term peak, keeps a gradient instead of a flat saturated block.
 
