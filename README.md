@@ -1505,8 +1505,11 @@ shaders of 844 and 1328 token bytes did appear, but their disassembly showed a s
 `c31[a0.x]`, lights in c17, eye in c21) and a shader with texture transforms in c13..c16, neither with the anchor.
 Luxvelum therefore disassembles every new vertex shader once (keyed by an FNV-1a hash of its tokens) and takes for
 grass only one that holds the anchor, defines c13 (the motion reads `c13.y = 1`), reads the blade texcoord v3 and does
-not read c14..c21 itself. Every shader with the anchor is logged in full (`grass <bytes> asm:` lines) with the
-verdict, so the grass shader of a client can be checked.
+not read c14..c21 itself; each shader with the anchor gets a log line with the verdict. On the owner's client
+(2026-12-01, Goldshire) eleven shaders held the anchor; only one, another shader of 844 bytes, passed and became
+1716 bytes with the motion, and the owner saw the grass sway and part with characters unchanged. The test build
+before logged each candidate's full disassembly (1180 lines a session); that was dropped once the grass was found.
+`GrassWindStrength` ships at 2, the owner's value.
 
 The motion reads its wind, the camera and the parting unit from c14..c21. The module wrote them into the engine's
 constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every

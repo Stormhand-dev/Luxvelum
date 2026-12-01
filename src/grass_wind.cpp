@@ -171,21 +171,6 @@ std::vector<uint32_t> BlobTokens(ID3DBlob* blob)
     return tokens;
 }
 
-void LogDisassembly(const std::string& disassembly, uint32_t bytes)
-{
-    size_t start = 0;
-    while (start < disassembly.size())
-    {
-        size_t end = disassembly.find('\n', start);
-        if (end == std::string::npos)
-            end = disassembly.size();
-        const std::string line = disassembly.substr(start, end - start);
-        if (!line.empty() && line.find_first_not_of(" \t\r\0") != std::string::npos)
-            VF_LOG_INFO("grass %u asm: %s", bytes, line.c_str());
-        start = end + 1;
-    }
-}
-
 bool UsesRegister(const std::string& disassembly, const char* name)
 {
     const size_t length = std::strlen(name);
@@ -247,7 +232,6 @@ std::vector<uint32_t> BuildGrassShader(const uint32_t* code, uint32_t bytes)
         return {};
     VF_LOG_INFO("grass: the %u-byte vertex shader moves its vertices with \"%s\"%s", bytes, kInjectionAnchor,
                 IsGrassDisassembly(disassembly) ? "; taken for grass" : "; not grass");
-    LogDisassembly(disassembly, bytes);
     return IsGrassDisassembly(disassembly) ? Assembled(InjectGrassMotion(disassembly), bytes)
                                            : std::vector<uint32_t>{};
 }
