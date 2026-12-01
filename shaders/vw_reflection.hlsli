@@ -279,6 +279,13 @@ float3 FoggedSkyReflection(WaterPixel w, float3 R, float3 sky)
     return sky * fog.a + fog.rgb;
 }
 
+float GlintFogTransmittance(WaterPixel w, float3 L)
+{
+    [branch] if (!ReflectionFogActive())
+        return 1;
+    return ReflectedPathFog(SkyReflectionPath(w, L)).a;
+}
+
 float3 FoggedScreenReflection(WaterPixel w, float3 R, float3 colour, float2 hitUv)
 {
     [branch] if (!ReflectionFogActive())

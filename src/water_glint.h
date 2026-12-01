@@ -5,6 +5,13 @@ inline float WaterGlintStrength(float waterSpecular, float waterMoonGlint, bool 
     return lightIsMoon ? waterSpecular * waterMoonGlint : waterSpecular;
 }
 
+constexpr float kSunDiscAlpha = 0.02f;
+
+inline float WaterGlintDiscAlpha(float waterGlintWidth)
+{
+    return kSunDiscAlpha * waterGlintWidth;
+}
+
 constexpr float kLuminanceWeights[3] = {0.2126f, 0.7152f, 0.0722f};
 constexpr float kMinGlintLuminance = 1.0e-6f;
 

@@ -95,6 +95,7 @@ struct Config
     float waterReflectionWaviness = 0.35f;
     float waterSpecular = 1.0f;
     float waterMoonGlint = 6.0f;
+    float waterGlintWidth = 1.0f;
     float waterClarity = 1.0f;
     float waterZoneColors = 0.5f;
     float waterRipples = 0.5f;

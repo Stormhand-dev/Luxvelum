@@ -1380,6 +1380,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterReflectionWaviness` | 0.35 | How far the wave slope bends the reflection rays 0..1; 0 = a mirror, 1 = the full wave normal. It leaves the waves alone, unlike `WaterWaves`; first labelled "Reflection distortion", renamed after the owner took it for a second wave height (2026-11-25), and not "ripple" because `WaterRipples` are the units' wakes |
 | `WaterSpecular` | 1 | Sun or moon glint 0..4 |
 | `WaterMoonGlint` | 6 | The moon's glint 0..10, on top of `WaterSpecular`: the night's direct light the water is lit by is dim (and scaled by 0.35), while the moon's disc is bright, so at 1 the moon's path on the lake was barely visible (owner, Mulgore, 2026-11-24) |
+| `WaterGlintWidth` | 1 | How wide the sun's or moon's highlight spreads on the water 0..5; 0 = a point-sized sun |
 | `WaterClarity` | 1 | How far you see into the water 0.25..4 |
 | `WaterZoneColors` | 0.5 | Tint by the zone's own water colours 0..1 |
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
@@ -1391,7 +1392,11 @@ halo the fog draws, at the brightness of the direct light it used before, so `Wa
 the moon's keeps the moonlight scaled by `kMoonLightScale`. A water pixel brighter than 1 in any channel is scaled
 down as a whole before gamma encoding, so the highlight keeps its hue instead of clipping to white. A Discord
 player's screenshot of Auberdine at sunset (2026-11-30) showed a red disc over a white glint; the owner's log there
-read a sun colour of `FFD68260` and a direct light of `FFA47C5D`.
+read a sun colour of `FFD68260` and a direct light of `FFA47C5D`. The glint is also dimmed by the fog's transmittance along the
+light's direction from the water up to the sky's end, the path the sky reflection already fogs, so a sun or moon the
+haze hides no longer sends a full highlight across the water; `WaterGlintWidth` (1) scales the disc's widening of the
+glint lobe (alpha 0.02), since the client draws its sun and moon far wider than the real ones. The owner's Auberdine
+screenshots of 2026-12-01 showed a narrow glint streak over the mirrored circle of the disc.
 
 Turning `FarClipMax` on from 0 needs a restart; other changes, including 0, apply at the next `farclip` change,
 map load or zone change, where raising it shows a loading screen.

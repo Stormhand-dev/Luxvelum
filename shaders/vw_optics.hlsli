@@ -13,7 +13,6 @@ static const float kCrestColourBlend = 0.5;
 static const float kMinCosine = 1e-5;
 static const float kMinPhaseDenominator = 1e-6;
 static const float kMinSunAlpha = 1e-3;
-static const float kSunDiscAlpha = 0.02;
 static const float kMinVisibilityDenominator = 1e-5;
 
 struct Refraction
@@ -103,7 +102,7 @@ float SunGlint(float roughness, float3 N, float3 V, float3 L)
     float NoL = saturate(dot(N, L));
     float NoV = max(dot(N, V), kMinCosine);
     float alpha = max(roughness * roughness, kMinSunAlpha);
-    float widened = saturate(alpha + kSunDiscAlpha);
+    float widened = saturate(alpha + GlintDiscAlpha());
     float widened2 = widened * widened;
     float lobe = NoH * NoH * (widened2 - 1) + 1;
     float energy = alpha / widened;

@@ -1204,7 +1204,7 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& p
     LinearColour(m_in.directColor, direct);
     float glint[3];
     WaterGlintColour(direct, disc, m_in.lightIsMoon, kMoonLightScale, glint);
-    c.glintColour = {glint[0], glint[1], glint[2], 0.0f};
+    c.glintColour = {glint[0], glint[1], glint[2], WaterGlintDiscAlpha(m_cfg.waterGlintWidth)};
     c.light = {toLight[0], toLight[1], toLight[2], sunVisibility};
     c.sunColour = {sun[0], sun[1], sun[2], sunTransmission};
     c.ambient = {ambient[0], ambient[1], ambient[2], 0.0f};

@@ -74,6 +74,11 @@ float3 GlintColour()
     return cGlintColour.rgb;
 }
 
+float GlintDiscAlpha()
+{
+    return cGlintColour.w;
+}
+
 float SunTransmission()
 {
     return cSunColour.w;

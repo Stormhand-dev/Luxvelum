@@ -77,7 +77,7 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     float3 H = normalize(V + L);
     float environmentAttenuation = 1 - FresnelSchlick(dot(H, V)) * SunVisibility();
     float3 sunSpecular = SunVisibility() * (1 - GlintShadowAt(w.cameraDistance)) * GlintColour() * SpecularStrength() *
-                         SunGlint(sunRoughness, N, V, L);
+                         SunGlint(sunRoughness, N, V, L) * GlintFogTransmittance(w, L);
     colour += sunSpecular + environmentAttenuation * environment;
 
     [branch] if (WaterDebugView() > 0.5)
