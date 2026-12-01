@@ -271,6 +271,21 @@ ground and leaves inside the cylinder count as open sky, and the composites test
 multisampling the rays' edge along the character is not antialiased. An open plain with nothing in front of the sun has
 no shafts by design; the glow around the sun there is Sun scatter's and the client's.
 
+**The own character's mark in the shafts.** The owner saw a remnant of the rays around his character that moved with
+it, at sunset among the trees of Tirisfal Glades, and it went away with God rays at 0 (2026-12-01). The shaft pass
+took the minima along its arcs without the character, but the light it spreads and the texel's own sky share still
+counted the character as an occluder, so its silhouette left a shadow along the lines away from the sun, through the
+shafts of the trees behind it. The mask now writes, per ray texel, the share of its depth samples that are not the
+character's (the second target's red channel) and the bright sky and sky share of those samples premultiplied by that
+share; a source texel's colour divided by the share stands for the sky past the character, taken as black against it.
+The blur carries both premultiplied, so its bilinear taps stay consistent, and the shaft pass divides by the share
+before it compares, leaving texels with less than 4/255 of it without shafts; the composites draw no rays on the
+character's pixels anyway. Without a second target, or without a readable focus, the share is 1 and nothing changes.
+The harness renders the trunks with the character just below the sun and 2.5 yards beside it and compares the rays
+God rays 4 adds more than 8 pixels from the character with the scene without it; the limits are 0.5/255 on average
+and 4/255 at most. That check was not run for this change, since the session has no Direct3D device; the in-game
+result is the owner's test.
+
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays
 saw occluders. The DLL now traces the client's own sight line every 0.05 s, with the world intersection the glare's
