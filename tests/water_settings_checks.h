@@ -97,6 +97,7 @@ Config ShippedWaterTuning()
     tuned.waterFoam = 0.3f;
     tuned.waterReflections = 0.5f;
     tuned.waterSpecular = 1.5f;
+    tuned.waterMoonGlint = 1.5f;
     return tuned;
 }
 
@@ -147,7 +148,7 @@ void CheckShippedWaterSettings(const std::wstring& shippedIni)
     const char* const shippedLines[] = {"Water=1",           "WaterQuality=2",   "WaterWaves=0.5",
                                         "WaterWind=1",       "WaterFoam=0.3",    "WaterReflections=0.5",
                                         "WaterReflectionWaviness=0.35", "WaterGlintWidth=1",
-                                        "WaterSpecular=1.5", "WaterMoonGlint=6", "WaterClarity=1",
+                                        "WaterSpecular=1.5", "WaterMoonGlint=1.5", "WaterClarity=1",
                                         "WaterZoneColors=0.5", "WaterRipples=0.5", "WaterClientSplashes=0",
                                         "WaterDebugView=0"};
     int found = 0;
