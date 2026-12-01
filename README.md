@@ -616,26 +616,31 @@ nearest keys that set one, wrapping past midnight (inferred). Glow and grading b
 placed light.
 
 The converted maps depend on the client's `LightIntBand`. Project Reforged ships it in two variants, with its optional
-"darker nights" patch and without; the darker variant scales the night keys of 10735 of its 15568 bands to about 0.66
-(median of the changed channels, as low as 0.09) and never empties the sun and moon band 9 of a light params that keeps
-it in the other, so the sunless decision is the same in both (2026-11-19, the owner's `LightIntBand_darker_nights` and
-`LightIntBand_sem_darker_nights`). Fog converted from one variant is therefore about a third too dark or too bright at
-night for a client with the other. `tools/convert_client_lights.py` writes 64 band probes into the file it makes: id,
-key 0 and colour of every n-th band (by id) whose first key is at midnight with a colour other than black, from the
-`LightIntBand` it converted from. Of the darker variant's 64 probes one matches the other variant. The package ships
-the darker variant as `fogdata.bin` and the other as `fogdata-without-darker-nights.bin` (2026-11-22, both from the
-owner's tables of 2026-11-18). With the variants converted into `fogdata.bin` and further `fogdata*.bin` files in
-`Data\Luxvelum`, Luxvelum reads the probes of every such file at start-up, scores each against the client's loaded
-`LightIntBand` at the first world frame after the table is loaded, and loads the file whose probes match best if more
-than half match; otherwise, and with a single file, `fogdata.bin` stays. The log names every file's score. The client
-keeps the table as a `WowClientDB` at `0x00AF49BC`, vtable `0x00A419E0`; its exit destructor at `0x009DCB90` installs
-that vtable and releases the table through `0x007EB1B0`. The loader at `0x007EB540` (vtable slot 2) checks the file's 34
-fields of 0x88 bytes (`DBFilesClient\LightIntBand.dbc` from `0x008BE100`), keeps the record count at `+0x08`, sets
-`+0x0C` to 0 and `+0x10` to `0x0FFFFFFF` before the records come in, and marks the table loaded at `+0x04`. Its record
-lookup at `0x007EB210` takes an id between `+0x10` (lowest) and `+0x0C` (highest) and reads the record pointer from the
-index at `+0x20`, `[+0x20 + (id − lowest)·4]`; a record is the file's: id, key count, 16 times, 16 colours at `+0x48`.
-The fog code calls it at `0x007EBF5D` with `ecx = 0x00AF49BC` and the id `params·18 − 17 + band`, the converter's
-numbering.
+"darker nights" patch and without. The darker variant 2.0 (2026-11-30) changes 5515 of its 15568 bands; at midnight the
+changed channels hold about 0.5 of the other variant's (median, as low as 0.44). It never empties the sun and moon band
+9 of a light params that keeps it in the other, so the sunless decision is the same in both (2026-12-01, the owner's
+`LightIntBand_darker_nights` and `LightIntBand_sem_darker_nights`). Fog converted from one variant is therefore too dark
+or too bright at night for a client with the other. `tools/convert_client_lights.py` writes 64 band probes into the file
+it makes: id, key 0 and colour of every n-th band (by id) whose first key is at midnight with a colour other than black,
+from the `LightIntBand` it converted from. The darker file's probes match all 64 of its own variant's bands and 34 of
+the other's; the other file's match 63 and 35. The fog data of 2026-11-22 came from the first darker variant; with the
+variant 2.0 its probes matched 1 of 64, the other file's 35, so Luxvelum loaded the fog for the nights without darker
+nights. Since 2026-12-01 Project Reforged's tables carry the WoW Forever direct and ambient light (bands 0 and 1) on the
+Classic maps, except Ashenvale, Duskwood, Teldrassil and Darnassus; none of the probes falls on those bands, and the
+converted maps take their templates' direct colour from bands 0 and 1, so the package converts from the tables of
+2026-11-30 before that change (median shift of the Northrend layers' diffuse colour otherwise: 26 of 255). The package
+ships the darker variant as `fogdata.bin` and the other as `fogdata-without-darker-nights.bin` (2026-12-01). With the
+variants converted into `fogdata.bin` and further `fogdata*.bin` files in `Data\Luxvelum`, Luxvelum reads the probes of
+every such file at start-up, scores each against the client's loaded `LightIntBand` at the first world frame after the
+table is loaded, and loads the file whose probes match best if more than half match; otherwise, and with a single file,
+`fogdata.bin` stays. The log names every file's score. The client keeps the table as a `WowClientDB` at `0x00AF49BC`,
+vtable `0x00A419E0`; its exit destructor at `0x009DCB90` installs that vtable and releases the table through
+`0x007EB1B0`. The loader at `0x007EB540` (vtable slot 2) checks the file's 34 fields of 0x88 bytes
+(`DBFilesClient\LightIntBand.dbc` from `0x008BE100`), keeps the record count at `+0x08`, sets `+0x0C` to 0 and `+0x10`
+to `0x0FFFFFFF` before the records come in, and marks the table loaded at `+0x04`. Its record lookup at `0x007EB210`
+takes an id between `+0x10` (lowest) and `+0x0C` (highest) and reads the record pointer from the index at `+0x20`,
+`[+0x20 + (id − lowest)·4]`; a record is the file's: id, key count, 16 times, 16 colours at `+0x48`. The fog code calls
+it at `0x007EBF5D` with `ecx = 0x00AF49BC` and the id `params·18 − 17 + band`, the converter's numbering.
 
 ## Forever water data
 
