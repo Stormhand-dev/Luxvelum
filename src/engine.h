@@ -122,6 +122,7 @@ void ChooseCurrentMap();
 void ChooseCameraFocus();
 int CurrentMapId();
 bool ReadCameraPosition(float* position);
+bool ReadCameraFocus(float* position);
 void* GameD3DDevice();
 bool CameraInLiquid();
 

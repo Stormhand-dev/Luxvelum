@@ -83,6 +83,9 @@ struct Config
     bool liquidDepth = true;
     bool multisampling = true;
     bool dxvkAmdVendor = true;
+    bool grassWind = true;
+    bool grassParting = true;
+    float grassWindStrength = 1.0f;
     int debugView = 0;
     bool sunMarker = false;
     int logLevel = 1;

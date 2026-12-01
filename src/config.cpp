@@ -88,6 +88,7 @@ const IntSetting kWaterIntSettings[] = {
 
 const FloatSetting kFloatSettings[] = {
     {"Density", &Config::density, 0.0f, 10.0f},
+    {"GrassWindStrength", &Config::grassWindStrength, 0.0f, 5.0f},
     {"AzerothDensity", &Config::azerothDensity, 0.0f, 10.0f},
     {"OutlandDensity", &Config::outlandDensity, 0.0f, 10.0f},
     {"NorthrendDensity", &Config::northrendDensity, 0.0f, 10.0f},
@@ -141,7 +142,8 @@ const BoolSetting kBoolSettings[] = {
     {"LiquidDepth", &Config::liquidDepth},           {"SunMarker", &Config::sunMarker},
     {"Water", &Config::water},                       {"Multisampling", &Config::multisampling},
     {"DxvkAmdVendor", &Config::dxvkAmdVendor},       {"ClassicNoise", &Config::classicNoise},
-    {"TransparentFog", &Config::transparentFog},
+    {"TransparentFog", &Config::transparentFog},     {"GrassWind", &Config::grassWind},
+    {"GrassParting", &Config::grassParting},
 };
 
 const BoolSetting kWaterBoolSettings[] = {

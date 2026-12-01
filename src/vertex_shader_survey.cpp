@@ -20,7 +20,6 @@ constexpr uint32_t kInstructionLengthMask = 0x0Fu;
 constexpr uint32_t kMajorVersionShift = 8;
 constexpr uint32_t kVersionByteMask = 0xFFu;
 constexpr uint32_t kSizedInstructionsMajor = 2;
-constexpr uint32_t kMaxShaderTokens = 1u << 16;
 constexpr size_t kMaxConstantReports = 8;
 constexpr const char* kShaderCompiler = "d3dcompiler_47.dll";
 
@@ -102,7 +101,7 @@ void SurveyCreatedVertexShader(const uint32_t* code, IDirect3DVertexShader9* sha
     if (!code)
         return;
     Survey& survey = TheSurvey();
-    const uint32_t bytes = ShaderCodeBytes(code, kMaxShaderTokens);
+    const uint32_t bytes = ShaderCodeBytes(code, kMaxSurveyedShaderTokens);
     if (shader)
         survey.bytes[shader] = bytes;
     const bool grass = IsStockGrassVertexShader(code[0], bytes);

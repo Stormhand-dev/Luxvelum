@@ -1491,14 +1491,26 @@ code. GPLv3 continues to apply to CoAVolFog.
 
 Luxvelum is a modified version of CoAVolFog under the same licence and the same additional permission.
 
-## Grass wind (in progress)
+## Grass wind
 
-The plan ports WarcraftXL's GPL-3.0 `wxl-grasswind` module (WarcraftXL-Extensions/wxl-grasswind): the client's
-detail-doodad grass vertex shaders are recognised at `CreateVertexShader` by their version token and exact byte
-length (vs_2_0: 552, 644, 788, 1428, 1520, 1664; vs_3_0: 548, 676, 844, 1328, 1456, 1624), disassembled with
-`d3dcompiler_47.dll`, and given a blade sway and a parting around the player in the free constants c14..c21. Luxvelum
-needs none of the module's client addresses, since its device wrapper sees every vertex shader created. The first
-step only surveys: `src/vertex_shader_survey` logs each new vertex shader's version and length once
-(`vertex shader created: vs_3_0, 548 bytes, a stock grass shader`), whether `d3dcompiler_47.dll` loads, and the first
-client writes into c14..c21 with the length of the shader bound at the time, to show whether the Project Reforged
-patches keep the stock grass shaders and leave that constant block free.
+`src/grass_wind` ports WarcraftXL's GPL-3.0 `wxl-grasswind` module (WarcraftXL-Extensions/wxl-grasswind; its
+copyright notice heads the file). The client's detail-doodad grass vertex shaders are recognised at
+`CreateVertexShader` by their version token and exact byte length (vs_2_0: 552, 644, 788, 1428, 1520, 1664; vs_3_0:
+548, 676, 844, 1328, 1456, 1624), disassembled with `d3dcompiler_47.dll`, given the module's motion block right after
+`add r0, r0, c3` (the blade in view space) and reassembled; the device wrapper creates the reassembled shader instead,
+or the stock one if anything fails. Luxvelum needs none of the module's client addresses.
+
+The motion reads its wind, the camera and the parting unit from c14..c21. The module wrote them into the engine's
+constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every
+client write that touches c14..c21 while one is, and puts back the client's last values there when another shader
+is bound. The survey build of 2026-12-01 showed why: the client uploads whole blocks through c14..c21 (c2..c33,
+c6..c216) for most of its shaders, and the module notes that it zeroes c14 onward each frame before the grass draws.
+The camera position is read when the grass shader is bound, so the world position the motion rebuilds matches the
+view of the same frame; the parting follows the unit the camera follows (`client_camera_focus`), and stops where
+that address could not be verified. `GrassWind`, `GrassWindStrength` and `GrassParting` set the sway; the motion
+block, the module's wind and parting defaults and its constant layout are kept as they are.
+
+`src/vertex_shader_survey` logs each new vertex shader's version and length once (`vertex shader created: vs_3_0,
+548 bytes, a stock grass shader`), whether `d3dcompiler_47.dll` loads, and the first client writes into c14..c21 with
+the length of the shader bound at the time. On the owner's client (2026-12-01, Elwynn) the stock grass shaders of
+844 and 1328 bytes appeared and the compiler loaded.

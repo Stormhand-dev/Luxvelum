@@ -419,6 +419,13 @@ bool DrawWorld(Config& c)
     changed |= Slider("Interior far fog", c.interiorFarFog, 0.0f, 1.0f, "%.2f",
                       "Native distance-fog density retained indoors; outdoor distance fog is unchanged");
     changed |= DrawViewDistance(c);
+    changed |= Toggle("Grass wind", c.grassWind,
+                      "The grass sways in a light wind. The game builds its grass shaders once, so turning this on "
+                      "or off while playing changes the sway, not the shaders");
+    changed |= Slider("Grass wind strength", c.grassWindStrength, 0.0f, 5.0f, "%.2f",
+                      "How far the blades sway; 1 = the WarcraftXL grass wind's default");
+    changed |= Toggle("Grass parts around you", c.grassParting,
+                      "The grass leans away from your character as you walk through it");
     return changed;
 }
 

@@ -8,6 +8,7 @@
 #include "config.h"
 #include "dxvk_vendor.h"
 #include "vertex_shader_survey.h"
+#include "grass_wind.h"
 #include "engine.h"
 #include "fog_data.h"
 #include "fog_data_choice.h"
@@ -3265,6 +3266,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "fog_data_choice_checks.h"
 #include "dxvk_vendor_checks.h"
 #include "vertex_shader_survey_checks.h"
+#include "grass_wind_checks.h"
 #include "client_map_checks.h"
 #include "camera_focus_checks.h"
 #include "noise_variation_checks.h"
@@ -3612,6 +3614,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     fog_data_choice_checks::CheckFogDataChoice();
     dxvk_vendor_checks::CheckDxvkVendor();
     vertex_shader_survey_checks::CheckVertexShaderSurvey();
+    grass_wind_checks::CheckGrassWind();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
         camera_focus_checks::CheckTheCharacterBoxFollowsTheFocus();
@@ -3704,6 +3707,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     fog_data_choice_checks::CheckFogDataChoice();
     dxvk_vendor_checks::CheckDxvkVendor();
     vertex_shader_survey_checks::CheckVertexShaderSurvey();
+    grass_wind_checks::CheckGrassWind();
     client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
     camera_focus_checks::CheckTheFocusFollowsTheClientStores();
     camera_focus_checks::CheckTheCharacterBoxFollowsTheFocus();
