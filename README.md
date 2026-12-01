@@ -1490,3 +1490,15 @@ with the World of Warcraft client, and distribute the resulting combination with
 code. GPLv3 continues to apply to CoAVolFog.
 
 Luxvelum is a modified version of CoAVolFog under the same licence and the same additional permission.
+
+## Grass wind (in progress)
+
+The plan ports WarcraftXL's GPL-3.0 `wxl-grasswind` module (WarcraftXL-Extensions/wxl-grasswind): the client's
+detail-doodad grass vertex shaders are recognised at `CreateVertexShader` by their version token and exact byte
+length (vs_2_0: 552, 644, 788, 1428, 1520, 1664; vs_3_0: 548, 676, 844, 1328, 1456, 1624), disassembled with
+`d3dcompiler_47.dll`, and given a blade sway and a parting around the player in the free constants c14..c21. Luxvelum
+needs none of the module's client addresses, since its device wrapper sees every vertex shader created. The first
+step only surveys: `src/vertex_shader_survey` logs each new vertex shader's version and length once
+(`vertex shader created: vs_3_0, 548 bytes, a stock grass shader`), whether `d3dcompiler_47.dll` loads, and the first
+client writes into c14..c21 with the length of the shader bound at the time, to show whether the Project Reforged
+patches keep the stock grass shaders and leave that constant block free.

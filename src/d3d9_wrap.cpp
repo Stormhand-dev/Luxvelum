@@ -6,6 +6,7 @@
 #include "overlay.h"
 #include "renderer.h"
 #include "water_renderer.h"
+#include "vertex_shader_survey.h"
 
 #include <cstdio>
 
@@ -440,10 +441,14 @@ public:
     HRESULT STDMETHODCALLTYPE GetFVF(DWORD* fvf) override { return m_real->GetFVF(fvf); }
     HRESULT STDMETHODCALLTYPE CreateVertexShader(const DWORD* code, IDirect3DVertexShader9** out) override
     {
-        return m_real->CreateVertexShader(code, out);
+        const HRESULT hr = m_real->CreateVertexShader(code, out);
+        if (SUCCEEDED(hr))
+            SurveyCreatedVertexShader(reinterpret_cast<const uint32_t*>(code), out ? *out : nullptr);
+        return hr;
     }
     HRESULT STDMETHODCALLTYPE SetVertexShader(IDirect3DVertexShader9* s) override
     {
+        SurveyBoundVertexShader(s);
         return m_real->SetVertexShader(s);
     }
     HRESULT STDMETHODCALLTYPE GetVertexShader(IDirect3DVertexShader9** out) override
@@ -452,6 +457,7 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetVertexShaderConstantF(UINT r, const float* d, UINT n) override
     {
+        SurveyVertexConstants(r, n);
         return m_real->SetVertexShaderConstantF(r, d, n);
     }
     HRESULT STDMETHODCALLTYPE GetVertexShaderConstantF(UINT r, float* d, UINT n) override
