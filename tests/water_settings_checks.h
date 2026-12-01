@@ -110,6 +110,29 @@ void CheckMoonGlintStrength()
           "highlight alone");
 }
 
+void CheckGlintTakesTheDiscColour()
+{
+    const float direct[3] = {0.37f, 0.20f, 0.11f};
+    const float sunDisc[3] = {0.67f, 0.22f, 0.12f};
+    float day[3];
+    WaterGlintColour(direct, sunDisc, false, kMoonLightScale, day);
+    float night[3];
+    WaterGlintColour(direct, direct, true, kMoonLightScale, night);
+    const float dayLuminance = LinearLuminance(day);
+    const float directLuminance = LinearLuminance(direct);
+    std::printf("     sunset glint (%.3f %.3f %.3f) from direct (%.2f %.2f %.2f) and disc (%.2f %.2f %.2f); "
+                "night glint (%.3f %.3f %.3f)\n",
+                day[0], day[1], day[2], direct[0], direct[1], direct[2], sunDisc[0], sunDisc[1], sunDisc[2], night[0],
+                night[1], night[2]);
+    const float redPerGreenDisc = sunDisc[0] / sunDisc[1];
+    Check(std::fabs(dayLuminance - directLuminance) < 1.0e-5f &&
+              std::fabs(day[0] / day[1] - redPerGreenDisc) < 1.0e-4f &&
+              std::fabs(night[0] - direct[0] * kMoonLightScale) < 1.0e-6f &&
+              std::fabs(night[2] - direct[2] * kMoonLightScale) < 1.0e-6f,
+          "the sun's glint on the water takes the hue of the sun's disc and halo with the brightness of the direct "
+          "light, as at Auberdine's red sunset, and the moon's keeps the moonlight scaled as before");
+}
+
 void CheckShippedWaterSettings(const std::wstring& shippedIni)
 {
     ConfigStore store;
@@ -485,6 +508,7 @@ void CheckWaterSettings(const std::wstring& outDir, const std::wstring& shippedI
     CheckWaterOnlyEditsKeepFogHistory();
     CheckShippedWaterSettings(shippedIni);
     CheckMoonGlintStrength();
+    CheckGlintTakesTheDiscColour();
     CheckWaterSettingsSave(outDir, shippedIni);
     CheckWaterSettingClamps(outDir, shippedIni);
     CheckLiquidClassification();

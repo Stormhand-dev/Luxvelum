@@ -1386,6 +1386,13 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
 | `WaterDebugView` | 0 | 1 wave normals, 2 foam, 3 transmittance, 4 reflection, 5 liquid class, 6 ripple height |
 
+**Glint colour.** The sun's highlight on the water takes the hue of the sun's colour, which tints its disc and the
+halo the fog draws, at the brightness of the direct light it used before, so `WaterSpecular` keeps its calibration;
+the moon's keeps the moonlight scaled by `kMoonLightScale`. A water pixel brighter than 1 in any channel is scaled
+down as a whole before gamma encoding, so the highlight keeps its hue instead of clipping to white. A Discord
+player's screenshot of Auberdine at sunset (2026-11-30) showed a red disc over a white glint; the owner's log there
+read a sun colour of `FFD68260` and a direct light of `FFA47C5D`.
+
 Turning `FarClipMax` on from 0 needs a restart; other changes, including 0, apply at the next `farclip` change,
 map load or zone change, where raising it shows a loading screen.
 

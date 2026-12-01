@@ -23,6 +23,11 @@ struct Refraction
     float pathDepth;
 };
 
+float3 HueKeepingLimit(float3 colour)
+{
+    return colour / max(1, max(colour.r, max(colour.g, colour.b)));
+}
+
 float FresnelSchlick(float cosine)
 {
     return kWaterF0 + (1 - kWaterF0) * pow(1 - saturate(cosine), 5);

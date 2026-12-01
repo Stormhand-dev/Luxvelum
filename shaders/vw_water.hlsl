@@ -76,13 +76,13 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     float3 environment = reflected * EnvironmentBrdf(envRoughness, NoV) * ReflectionStrength();
     float3 H = normalize(V + L);
     float environmentAttenuation = 1 - FresnelSchlick(dot(H, V)) * SunVisibility();
-    float3 sunSpecular = SunVisibility() * (1 - GlintShadowAt(w.cameraDistance)) * SunColour() * SpecularStrength() *
+    float3 sunSpecular = SunVisibility() * (1 - GlintShadowAt(w.cameraDistance)) * GlintColour() * SpecularStrength() *
                          SunGlint(sunRoughness, N, V, L);
     colour += sunSpecular + environmentAttenuation * environment;
 
     [branch] if (WaterDebugView() > 0.5)
         return float4(DebugColour(N, foamAlbedo, transmittance, reflected, ripples), 1);
-    float3 encoded = LinearToGamma(colour);
+    float3 encoded = LinearToGamma(HueKeepingLimit(colour));
     [branch] if (StockFogApplies())
         encoded = lerp(StockFogColour(), encoded, StockFogVisibility(w.waterZ));
     encoded = lerp(refraction.copied, encoded, saturate(kShoreFadePerYard * refraction.pathDepth));
