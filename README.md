@@ -281,7 +281,10 @@ open sky with the colour beside the character (build 17, the fan brighter still)
 shaft passes reproduced the gap that the open-sky samples leave in the trees' shafts behind the character, and the fan
 with the sun behind it when the character blocks, but not the fan that build 17 still showed, which open samples remove
 in the model. So in the game some of the character's samples likely fail the cylinder test and still occlude; which ones
-has not been seen, and a debug view of the mask is the next step. The code is that of test build 14.
+has not been seen. `DebugView=5` shows it per pixel with the composite's own test, the one the mask makes at each depth
+sample: the own character in magenta, open sky in blue, every other surface that can block the sun in dark grey, the
+character's screen box as a green line, and the god rays added over the sky and the grey. The code is that of test build
+14.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays
@@ -1386,7 +1389,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `Underwater` | 0 | Keep the effect under water |
 | `LiquidDepth` | 1 | Water surfaces write depth so fog uses their distance (always while modern water is drawn) |
 | `Multisampling` | 1 | Keep the game's Multisampling when its depth can be copied; 0 = multisampling off (see below) |
-| `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth |
+| `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth, 4 full-resolution march, 5 god-ray occluders |
 | `SunMarker` | 0 | Red dot where the light direction projects |
 | `LogLevel` | 1 | 0 errors, 1 info (frame summary with the fog's GPU time, depth probe; see Log), 2 debug |
 | `Water` | 1 | Modern water, 0 = the client's own water |
