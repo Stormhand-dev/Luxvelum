@@ -179,7 +179,7 @@ void DrawOrderSurvey::FinishFrame(bool focusReadable)
     ++m_surveys;
     if (!focusReadable)
     {
-        VF_LOG_INFO("draw order survey %d: the camera focus is unreadable; %d M2 batches", m_surveys, m_count);
+        VF_LOG_DEBUG("draw order survey %d: the camera focus is unreadable; %d M2 batches", m_surveys, m_count);
         return;
     }
     const DrawOrderSummary summary = SummariseDrawOrder(m_batches, m_count);
@@ -187,18 +187,19 @@ void DrawOrderSurvey::FinishFrame(bool focusReadable)
     for (int i = 0; i < m_count; ++i)
         if (m_batches[i].kind == DrawnModelKind::OwnCharacter)
             nearestCharacter = std::sqrt(std::max(0.0f, m_batches[i].cameraDistanceSquared));
-    VF_LOG_INFO("draw order survey %d: %d M2 batches (%u past the record), own character %s at %.1f yd from the camera",
-                m_surveys, m_count, m_dropped, summary.characterFound ? "found" : "not among the M2 batches",
-                nearestCharacter);
+    VF_LOG_DEBUG("draw order survey %d: %d M2 batches (%u past the record), own character %s at %.1f yd from the "
+                 "camera",
+                 m_surveys, m_count, m_dropped, summary.characterFound ? "found" : "not among the M2 batches",
+                 nearestCharacter);
     char runs[kRunsTextSize];
     for (int stage = 0; stage < kDrawStages; ++stage)
     {
         const DrawOrderStage& s = summary.stages[stage];
-        VF_LOG_INFO("  %s: %u batches, %u of the character; other batches %u before it and %u after it, from %u "
-                    "models",
-                    kStageNames[stage], s.batches, s.characterBatches, s.otherBatchesBeforeTheCharacter,
-                    s.otherBatchesAfterTheCharacter, s.otherModelsAfterTheCharacter);
+        VF_LOG_DEBUG("  %s: %u batches, %u of the character; other batches %u before it and %u after it, from %u "
+                     "models",
+                     kStageNames[stage], s.batches, s.characterBatches, s.otherBatchesBeforeTheCharacter,
+                     s.otherBatchesAfterTheCharacter, s.otherModelsAfterTheCharacter);
         DescribeDrawOrderRuns(m_batches, m_count, static_cast<DrawStage>(stage), runs, sizeof(runs));
-        VF_LOG_INFO("    order: %s", runs);
+        VF_LOG_DEBUG("    order: %s", runs);
     }
 }

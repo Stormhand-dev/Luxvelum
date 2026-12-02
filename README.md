@@ -319,16 +319,16 @@ has no Direct3D device, and the in-game result is the owner's test.
 Reinstalled, build 23 looked the same to the owner (2026-12-02, screenshots with the sun low behind the character).
 Enlarged, the shafts past his shoulder showed a comb of teeth about 15 pixels apart, the step of the first blur pass
 (7.5% of the distance to the sun) there, and a bright fringe along his face and shoulder. Both follow from dividing by
-the share seen past the character: next to the outline the nearest blur samples, which weigh most, fall on the
-character and are left out, so the average comes from the samples nearer the sun, which are brighter, and each step of
-the first pass that crosses the outline shows as a tooth that jumps as he moves. In the NumPy model with the sun behind
-his shoulder the fringe reached 12% of the shaft brightness; 16 blur samples instead of 8 gave 14%, and the falloff
-applied after the blur 11%. Every estimate of the sky behind the character leaves a mark of its shape, since the frame
-does not hold that sky. The remedy under study is to take the ray source and depth before the client draws the own
-character. All opaque M2 models, trees and units alike, are drawn in one pass (see Opaque M2 order), so a log of the
-order of the batches comes first: each `Luxvelum.log` holds up to twelve `draw order survey` entries, the first 10
-seconds into the session and then every 15 seconds, one frame each. They name the M2 batches of the opaque pass and of
-the passes before and after the liquid in runs of `own` (the model whose root stands within half a yard of the camera
+the share seen past the character: next to the outline the nearest blur samples, which weigh most, fall on the character
+and are left out, so the average comes from the samples nearer the sun, which are brighter, and each step of the first
+pass that crosses the outline shows as a tooth that jumps as he moves. In the NumPy model with the sun behind his
+shoulder the fringe reached 12% of the shaft brightness; 16 blur samples instead of 8 gave 14%, and the falloff applied
+after the blur 11%. Every estimate of the sky behind the character leaves a mark of its shape, since the frame does not
+hold that sky. The remedy under study is to take the ray source and depth before the client draws the own character. All
+opaque M2 models, trees and units alike, are drawn in one pass (see Opaque M2 order), so a log of the order of the
+batches comes first: each `Luxvelum.log` at `LogLevel=2` holds up to twelve `draw order survey` entries, the first
+10 seconds into the session and then every 15 seconds, one frame each. They name the M2 batches of the opaque pass and
+of the passes before and after the liquid in runs of `own` (the model whose root stands within half a yard of the camera
 focus), `attached` (models that share its camera distance within 3 yards of the focus, such as a staff) and `other`,
 with the camera distances of each run, and count the other batches and models drawn after the character in each pass.
 The owner's log of 2026-12-02 answered it: in four surveys the opaque pass drew 57 to 97 other batches, the character's
@@ -360,6 +360,9 @@ the last reason. The harness adds a check with the sun behind the character's sh
 the character (2 pixels around it left out) the rays must match those of the scene without it within 0.5/255 on average
 and 3/255 at most, and none may brighten the character; it was not run here, since the session has no Direct3D device,
 and the in-game result is the owner's test.
+In game (2026-12-02) the owner found the shafts around the character much improved, "practically solved": the log shows
+the source taken before the character in all 2066 frames of a 30-second window, none skipped in the world. From build 30
+the draw order survey runs only at `LogLevel=2`.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays

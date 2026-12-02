@@ -423,7 +423,8 @@ void RefreshCharacterModels()
 void OnFrameBegin()
 {
     g_renderedThisFrame = false;
-    g_drawOrderSurvey.BeginFrame(GetTickCount(), g_transparentFogHooksInstalled && g_objectFogPlacement);
+    g_drawOrderSurvey.BeginFrame(GetTickCount(), g_transparentFogHooksInstalled && g_objectFogPlacement &&
+                                                     LogEnabled(LogLevel::Debug));
     RefreshCharacterModels();
     ForgetGodRaySourceBeforeTheCharacter(g_worldClient->device());
     ResetTransparentFogFrame();
