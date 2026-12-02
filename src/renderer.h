@@ -26,6 +26,8 @@ public:
     bool Render(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in, const Config& cfg,
                 FogPass pass = FogPass::WholeFrame);
     bool RenderGodRaysAfterWorld(IDirect3DDevice9* dev, const SceneDepth& depth);
+    bool TakeGodRaySourceBeforeTheCharacter(IDirect3DDevice9* dev, const SceneDepth& depth);
+    void ForgetGodRaySourceBeforeTheCharacter() { m_raySourceBeforeTheCharacter = false; }
     bool ReadyToRender(IDirect3DDevice9* dev, const SceneDepth& depth, const D3DVIEWPORT9& vp);
 
     const StockFogFit& LastStockFogFit() const { return m_stockFogFit; }
@@ -66,6 +68,7 @@ private:
         float colour[3] = {};
         float glowToCompensate = 0.0f;
         CharacterOnScreen character = {};
+        bool sourceBeforeTheCharacter = false;
     };
 
     template <typename Passes>
@@ -73,6 +76,10 @@ private:
     bool DrawLateGodRays(IDirect3DDevice9* dev, const SceneDepth& depth);
     void PrepareFullscreenPasses(IDirect3DDevice9* dev);
     bool CopySceneForGodRays(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DVIEWPORT9& vp);
+    bool EnsureRayDepthSnapshot(IDirect3DDevice9* dev, UINT w, UINT h);
+    bool SnapshotForGodRays(IDirect3DDevice9* dev, const SceneDepth& depth, IDirect3DSurface9* target,
+                            const D3DSURFACE_DESC& depthDesc);
+    bool RaySourceBeforeTheCharacterFits(const D3DVIEWPORT9& vp) const;
     void DrawGodRayMask(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const GodRayFrame& rays);
     bool DrawGodRaysOverScene(IDirect3DDevice9* dev, const SceneDepth& depth, IDirect3DSurface9* target,
                               const D3DSURFACE_DESC& depthDesc, const GodRayFrame& rays);
@@ -137,6 +144,7 @@ private:
     IDirect3DPixelShader9* m_rayBlur = nullptr;
     IDirect3DPixelShader9* m_rayShafts = nullptr;
     IDirect3DPixelShader9* m_rayComposite = nullptr;
+    IDirect3DPixelShader9* m_depthSnapshot = nullptr;
     IDirect3DPixelShader9* m_probe = nullptr;
     IDirect3DVertexDeclaration9* m_decl = nullptr;
     IDirect3DStateBlock9* m_state = nullptr;
@@ -147,6 +155,11 @@ private:
     IDirect3DTexture9* m_rays[2] = {};
     IDirect3DTexture9* m_raysOpenWithoutTheCharacter[2] = {};
     IDirect3DTexture9* m_raySource = nullptr;
+    IDirect3DTexture9* m_rayDepthSnapshot = nullptr;
+    UINT m_rayDepthSnapshotW = 0;
+    UINT m_rayDepthSnapshotH = 0;
+    bool m_raySourceBeforeTheCharacter = false;
+    D3DVIEWPORT9 m_raySourceBeforeTheCharacterViewport = {};
     IDirect3DTexture9* m_sceneCopy = nullptr;
     IDirect3DTexture9* m_localLightData = nullptr;
     IDirect3DVolumeTexture9* m_densityNoise = nullptr;
@@ -158,6 +171,7 @@ private:
     IDirect3DQuery9* m_probeCopied = nullptr;
     PendingDepthProbe m_pendingProbe;
     GpuTimer m_gpuTimer{"fog"};
+    GpuTimer m_raySourceTimer{"ray source"};
     StockFogFit m_stockFogFit;
     bool m_stockFogFitLogDue = false;
     GodRayFrame m_lateGodRays;

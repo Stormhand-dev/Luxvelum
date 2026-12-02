@@ -92,7 +92,9 @@ reverse-engineering evidence.
   `fog_model` (layer parameters), `renderer` (passes), `light_on_screen` (the sun's or moon's position on screen),
   `celestial_occlusion` (the smoothed share of the sun's or moon's sight line that the world hides, with the farthest
   occluder), `character_on_screen` (the own character's cylinder around the camera focus and its box on screen, kept out
-  of the god rays), `fullscreen_triangle` (the triangle every full-screen pass draws, its edges outside the viewport),
+  of the god rays), `character_last` (the own character's elements drawn last in the opaque M2 pass, where the god
+  rays take their source), `draw_order_survey` (the logged order of the M2 batches), `fullscreen_triangle` (the
+  triangle every full-screen pass draws, its edges outside the viewport),
   `transparent_fog` (linear stock fog fitted to the volumetric fog for see-through models after the early composite),
   `vertex_shader_survey` (each new vertex shader's length logged), `grass_wind` (WarcraftXL's grass sway injected
   into the client's grass shaders, known by their disassembly, its constants c14..c21 kept by the device wrapper),

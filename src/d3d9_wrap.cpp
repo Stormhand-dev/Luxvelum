@@ -143,6 +143,8 @@ public:
     bool ReadSceneDepth(const DepthTexel* texels, int count, float* values);
     bool Render(const FrameInputs& in, const Config& cfg, FogPass pass, const char** skip);
     bool RenderGodRaysAfterWorld(const char** skip);
+    bool TakeGodRaySourceBeforeTheCharacter(const char** skip);
+    void ForgetGodRaySourceBeforeTheCharacter() { m_renderer.ForgetGodRaySourceBeforeTheCharacter(); }
     bool ReadyToRender(const D3DVIEWPORT9& vp, const char** skip);
     const StockFogFit& LastStockFogFit() const { return m_renderer.LastStockFogFit(); }
     bool AdaptiveLightingHistory() const { return m_renderer.AdaptiveLightingHistory(); }
@@ -1265,6 +1267,14 @@ bool FogDevice::RenderGodRaysAfterWorld(const char** skip)
     return ok;
 }
 
+bool FogDevice::TakeGodRaySourceBeforeTheCharacter(const char** skip)
+{
+    const bool ok = FogActive() && m_renderer.TakeGodRaySourceBeforeTheCharacter(m_real, Depth());
+    if (skip)
+        *skip = FogActive() ? m_renderer.LastSkipReason() : "fog inactive";
+    return ok;
+}
+
 bool FogDevice::BeginWater(const FrameInputs& in, const WaterInputs& water, const Config& cfg, const char** skip)
 {
     AbortWater();
@@ -1411,6 +1421,21 @@ bool RenderGodRaysAfterWorld(FogDevice* device, const char** skipReason)
     if (skipReason)
         *skipReason = "no fog device";
     return false;
+}
+
+bool TakeGodRaySourceBeforeTheCharacter(FogDevice* device, const char** skipReason)
+{
+    if (device)
+        return device->TakeGodRaySourceBeforeTheCharacter(skipReason);
+    if (skipReason)
+        *skipReason = "no fog device";
+    return false;
+}
+
+void ForgetGodRaySourceBeforeTheCharacter(FogDevice* device)
+{
+    if (device)
+        device->ForgetGodRaySourceBeforeTheCharacter();
 }
 
 StockFogFit LastStockFogFit(FogDevice* device)

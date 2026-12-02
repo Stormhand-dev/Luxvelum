@@ -164,6 +164,9 @@ struct CharacterLastStats
     unsigned lastMoved;
     unsigned lastRoots;
     unsigned lastAttached;
+    unsigned raySourcesTaken;
+    unsigned raySourcesSkipped;
+    const char* lastRaySourceSkip;
     bool firstMoveLogged;
 };
 
@@ -422,6 +425,7 @@ void OnFrameBegin()
     g_renderedThisFrame = false;
     g_drawOrderSurvey.BeginFrame(GetTickCount(), g_transparentFogHooksInstalled && g_objectFogPlacement);
     RefreshCharacterModels();
+    ForgetGodRaySourceBeforeTheCharacter(g_worldClient->device());
     ResetTransparentFogFrame();
     if (FogDrawsInPlaceOfStockFog())
         PushStockFogOutOfRange();
@@ -514,6 +518,9 @@ void LogCharacterLastStatsWhenDue()
                 s.refusals[static_cast<int>(CharacterLastRefusal::SplitGroup)],
                 s.refusals[static_cast<int>(CharacterLastRefusal::MergingNeighbour)],
                 s.refusals[static_cast<int>(CharacterLastRefusal::UnreadableElement)]);
+    VF_LOG_INFO("  god ray source taken before the own character in %u frames, skipped in %u%s%s", s.raySourcesTaken,
+                s.raySourcesSkipped, s.raySourcesSkipped ? ", last because " : "",
+                s.raySourcesSkipped && s.lastRaySourceSkip ? s.lastRaySourceSkip : "");
     const bool logged = s.firstMoveLogged;
     s = {};
     s.firstMoveLogged = logged;
@@ -1059,10 +1066,24 @@ void NoteCharacterLast(bool wholly)
                 static_cast<unsigned>(g_characterLastPass.lists[1].others.size()), s.lastRoots, s.lastAttached);
 }
 
+void TakeGodRaySourceBeforeTheOwnCharacter()
+{
+    const char* skip = "";
+    if (TakeGodRaySourceBeforeTheCharacter(g_worldClient->device(), &skip))
+    {
+        ++g_characterLastStats.raySourcesTaken;
+        return;
+    }
+    ++g_characterLastStats.raySourcesSkipped;
+    g_characterLastStats.lastRaySourceSkip = skip;
+}
+
 void OnTheOwnCharacterAboutToBeDrawn(bool wholly)
 {
     NoteCharacterLast(wholly);
     g_drawOrderSurvey.EnterStage(DrawStage::OpaqueModelsAfterTheSplit);
+    if (wholly)
+        TakeGodRaySourceBeforeTheOwnCharacter();
 }
 
 void DrawOpaqueList(void* state, uint32_t pass, const void* elements, const uint32_t* indices, uint32_t count,

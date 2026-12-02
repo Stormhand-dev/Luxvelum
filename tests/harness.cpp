@@ -59,6 +59,7 @@ extern "C" __declspec(dllimport) int __cdecl vf_test_get_proc_address_slot_holds
 extern "C" __declspec(dllimport) void __cdecl vf_test_set_config(const Config*);
 extern "C" __declspec(dllimport) void __cdecl vf_test_get_config(Config*);
 extern "C" __declspec(dllimport) int __cdecl vf_test_render(const FrameInputs*, const char**);
+extern "C" __declspec(dllimport) int __cdecl vf_test_take_ray_source_before_the_character();
 extern "C" __declspec(dllimport) int __cdecl vf_test_adaptive_lighting_history();
 extern "C" __declspec(dllimport) void __cdecl vf_test_drawn_fog_shaders(IDirect3DPixelShader9**,
                                                                         IDirect3DPixelShader9**,
@@ -3737,6 +3738,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     god_ray_shafts::CheckTheOwnCharacterCastsNoShafts(h, outDir);
     god_ray_shafts::CheckTrunksBesideTheOwnCharacterKeepTheirShafts(h, outDir);
     god_ray_shafts::CheckTheOwnCharacterInFrontOfTheSunCastsNoShafts(h, outDir);
+    god_ray_shafts::CheckTheRaySourceTakenBeforeTheCharacterKeepsTheShaftsBehindIt(h, outDir);
     classic_phase::CheckSunsetHaloKeepsItsHue(h, FullPath(iniPath));
     water_fft_checks::CheckWaterFft(h.dev);
     water_mask_packing_checks::CheckWaveFoamMaskPacking(h.dev);

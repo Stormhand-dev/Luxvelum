@@ -346,6 +346,20 @@ character's, or when an element cannot be read. The split runs only with god ray
 names the character's runs after it as `opaque M2 pass after the split`, and every 30 seconds the log counts the passes
 drawn so, the elements and models moved and the lists left as built. That build changes nothing on screen: the ray
 source is still taken after the world, and the next step takes it at the split.
+The owner's log of test build 28 (2026-12-02) showed the own character drawn last in every opaque pass that held it, 26
+of its batches from one root and one attached model (the staff) after 194 to 296 others, with no list left as built for
+a split group, a merging neighbour or an unreadable element; a second opaque pass each frame holds no element of the
+character. He saw nothing change on screen. Test build 29 takes the god rays' source there: when the whole character has
+been moved, the DLL copies the scene into the ray source and, after the multisampled depth copy, the depth into an R32F
+texture the size of the depth texture (`vf_depth_snapshot`), under the same state capture as the fog passes, and the
+frame's god rays then build their mask from these, with the character left out of nothing, since it is not in them.
+Where the character was not moved, or the viewport or targets changed, they take the scene after the world and estimate
+the sky behind the character as before. The composites still leave the rays off the character. `Luxvelum.log` times the
+copy as `ray source gpu` on the frame line and counts, every 30 seconds, the frames it was taken in and skipped in, with
+the last reason. The harness adds a check with the sun behind the character's shoulders and trunks behind it: away from
+the character (2 pixels around it left out) the rays must match those of the scene without it within 0.5/255 on average
+and 3/255 at most, and none may brighten the character; it was not run here, since the session has no Direct3D device,
+and the in-game result is the owner's test.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays
