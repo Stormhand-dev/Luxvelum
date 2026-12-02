@@ -1442,15 +1442,14 @@ void Renderer::DrawGodRayMask(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     dev->SetRenderState(D3DRS_COLORWRITEENABLE1, 0xF);
     dev->SetPixelShader(m_rayMask);
     const CharacterMask character = MaskTheCharacter(rays.character);
-    const Float4 mask[6] = {
+    const Float4 mask[5] = {
         {rays.toLightInView[0], rays.toLightInView[1], rays.toLightInView[2], kRayFalloff},
         {0.0f, kRayThreshold, 1.0f / m_rayW, 1.0f / m_rayH},
         character.box,
         character.focus,
         character.heights,
-        {rays.sunPx[0], rays.sunPx[1], 0.0f, 0.0f},
     };
-    dev->SetPixelShaderConstantF(9, &mask[0].x, 6);
+    dev->SetPixelShaderConstantF(9, &mask[0].x, 5);
     BindTexture(dev, 0, depthTexture, false);
     BindTexture(dev, 1, m_raySource, true);
     DrawFullscreenTriangle(dev);

@@ -271,29 +271,17 @@ ground and leaves inside the cylinder count as open sky, and the composites test
 multisampling the rays' edge along the character is not antialiased. An open plain with nothing in front of the sun has
 no shafts by design; the glow around the sun there is Sun scatter's and the client's.
 
-**The own character's mark in the shafts.** The owner saw a remnant of the rays around his character that moved with it,
-at sunset among the trees of Tirisfal Glades, visible only while the camera or the character moved and gone with God
-rays at 0 (2026-12-01); he described it as rays coming out of the character. Counting the character's samples as open
-sky in the arcs, as above, made the region behind it, along the lines away from the sun, look open on both sides of
-every texel there, so the shafts of the trees behind it ended in a gap whose edges were the lines through the
-character's outline, and it followed the character. A first change, which only left the character's samples out of the
-light the blur spreads, kept that gap (test build 15, the owner's video); a simulation of the passes in NumPy, with
-trunks behind a character just below the sun, showed the shafts below the character at no contrast either way. The mask
-now gives each depth sample on the character what the scene shows past it toward the sun: it steps toward the sun's
-pixel in 24 steps and takes the first sample that is not the character's, its sky test and its colour in the ray source;
-a source texel's colour adds those colours to its own, which takes the character as black. Both targets then hold the
-same open share, so the blur and the arcs see the trees' pattern carried through the character along the shafts' own
-direction, and the composites still draw no rays on its pixels; a device without a second target reads the same share
-from the first, so there the character no longer casts shafts either. When the sun lies behind the character, no sample
-is found; test build 16 then counted the sample as blocked, and the owner's video showed the rays fanning out of the
-character's outline into the open sky as if it gave them off (2026-12-01), as the simulation does with an open sky and
-the sun at the character's shoulders. Such a sample now counts as open sky, with the colour of the first sample past the
-character on the side away from the sun, in 24 steps of 16 pixels, so the character neither casts shafts nor ends them.
-In the simulation the contrast across the shafts below the character went from 0 to 88 and 176 of the 185 and 212
-without it. The harness renders the trunks with the character just below the sun and compares the shafts 16 pixels below
-it with the scene without it, at least half the contrast; a second check puts the sun behind the character's shoulders
-over an open sky and allows no more change than the open sky without it (0.5/255 on average, 3/255 at most); neither was
-run for this change, since the session has no Direct3D device, and the in-game result is the owner's test.
+**The own character's mark in the shafts (open).** The owner sees rays that seem to come out of his character and follow
+it, at sunset among the trees of Tirisfal Glades with the sun low behind or beside it, most clearly while the camera or
+the character moves; God rays 0 removes them (2026-12-01, videos). Three changes were tried on 2026-12-01 and reverted:
+leaving the character's samples out of the light the blur spreads, normalised by the share seen past it (test build 15,
+no visible change); giving each of the character's samples the first sample past it toward the sun and counting it as
+blocked when none is found (build 16, rays fanning out of its outline with the sun behind it); and counting those as
+open sky with the colour beside the character (build 17, the fan brighter still). A NumPy model of the mask, blur and
+shaft passes reproduced the gap that the open-sky samples leave in the trees' shafts behind the character, and the fan
+with the sun behind it when the character blocks, but not the fan that build 17 still showed, which open samples remove
+in the model. So in the game some of the character's samples likely fail the cylinder test and still occlude; which ones
+has not been seen, and a debug view of the mask is the next step. The code is that of test build 14.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays

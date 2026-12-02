@@ -35,9 +35,6 @@ constexpr float kNearTrunksBesideTheCharacter = 4.0f;
 constexpr int kNearTrunksPerSide = 5;
 constexpr float kNearShaftRowBelowTheSun = 100.0f;
 constexpr float kMinNearShaftShare = 0.75f;
-constexpr float kRowBelowTheCharacter = 16.0f;
-constexpr float kSunBehindTheShoulders = 1.6f;
-constexpr float kMinShaftShareBelowTheCharacter = 0.5f;
 
 struct CharacterPart
 {
@@ -102,15 +99,6 @@ struct Character
                 return true;
         return false;
     }
-
-    ScreenBox Bounds() const
-    {
-        ScreenBox bounds = parts[0];
-        for (const ScreenBox& part : parts)
-            bounds = {(std::min)(bounds.x0, part.x0), (std::min)(bounds.y0, part.y0), (std::max)(bounds.x1, part.x1),
-                      (std::max)(bounds.y1, part.y1)};
-        return bounds;
-    }
 };
 
 LightOnScreen OnTheWorldViewport(const SunView& v, Vec3 world)
@@ -131,13 +119,12 @@ Vec3 RightOfTheSun(const SunView& v)
     return Norm(Cross(AheadToTheSun(v), {0.0f, 0.0f, 1.0f}));
 }
 
-Character CharacterBelowTheSun(const SunView& v, float besideTheSun, float distance = kCharacterDistance,
-                               float feetBelowTheEye = kCharacterFeetBelowTheEye)
+Character CharacterBelowTheSun(const SunView& v, float besideTheSun, float distance = kCharacterDistance)
 {
     const Vec3 ahead = AheadToTheSun(v);
     const Vec3 right = RightOfTheSun(v);
     Character character;
-    character.feet = Add(Add(v.eye, {ahead.x * distance, ahead.y * distance, -feetBelowTheEye}),
+    character.feet = Add(Add(v.eye, {ahead.x * distance, ahead.y * distance, -kCharacterFeetBelowTheEye}),
                          {right.x * besideTheSun, right.y * besideTheSun, 0.0f});
     character.rawDepth = RawDepthAtViewDistance(v.proj, OnTheWorldViewport(v, character.feet).viewZ);
     for (size_t i = 0; i < kCharacterPartCount; ++i)
@@ -497,74 +484,5 @@ void CheckTrunksBesideTheOwnCharacterKeepTheirShafts(Harness& h, const std::wstr
     Check(withContrast >= kMinShaftContrast && withContrast >= kMinNearShaftShare * withoutContrast &&
               with.dimmest >= -kMaxShaftDarkening,
           "trunks a few yards beside the character the camera follows, at its distance, keep their god-ray shafts");
-}
-
-ArcContrast BelowTheCharacter(const Character& character, const Image& before, const Image& after)
-{
-    const ScreenBox bounds = character.Bounds();
-    const UINT y = static_cast<UINT>((std::min)(bounds.y1 + kRowBelowTheCharacter, kWorld.Height - 1.0f));
-    ArcContrast row = {-1, 1};
-    for (float x = (std::max)(bounds.x0, 0.0f); x < (std::min)(bounds.x1, static_cast<float>(kWorld.Width)); x += 1)
-    {
-        const float change = after.Luma(static_cast<UINT>(x), y) - before.Luma(static_cast<UINT>(x), y);
-        row.brightest = (std::max)(row.brightest, change);
-        row.dimmest = (std::min)(row.dimmest, change);
-    }
-    return row;
-}
-
-void CheckTheShaftsBehindTheOwnCharacterGoOn(Harness& h, const std::wstring& outDir)
-{
-    Config saved;
-    vf_test_get_config(&saved);
-    const SunView v;
-    const Character below = CharacterBelowTheSun(v, 0.0f);
-    const Image withTheCharacter[2] = {Render(h, v, kStrengths[0], Occluders::Trunks, Sky::Clear, &below),
-                                       Render(h, v, kStrengths[2], Occluders::Trunks, Sky::Clear, &below)};
-    const Image withoutTheCharacter[2] = {Render(h, v, kStrengths[0], Occluders::Trunks),
-                                          Render(h, v, kStrengths[2], Occluders::Trunks)};
-    vf_test_set_config(&saved);
-    SavePng(outDir + L"\\god-rays-character-trunks-below-4.png", withTheCharacter[1].w, withTheCharacter[1].h,
-            withTheCharacter[1].bgra);
-    const ArcContrast with = BelowTheCharacter(below, withTheCharacter[0], withTheCharacter[1]);
-    const ArcContrast without = BelowTheCharacter(below, withoutTheCharacter[0], withoutTheCharacter[1]);
-    const float withContrast = with.brightest - with.dimmest;
-    const float withoutContrast = without.brightest - without.dimmest;
-    std::printf("     god rays 4 over trunks, %.0f px below the own character just below the sun: %.3f to %.3f across "
-                "the shafts, %.3f to %.3f without the character\n",
-                kRowBelowTheCharacter, with.dimmest, with.brightest, without.dimmest, without.brightest);
-    Check(withoutContrast >= kMinShaftContrast &&
-              withContrast >= kMinShaftShareBelowTheCharacter * withoutContrast &&
-              with.dimmest >= -kMaxShaftDarkening,
-          "the shafts of trunks behind the character the camera follows go on below it, as if it were not there, "
-          "instead of ending in a gap that follows it");
-}
-
-Character CharacterInFrontOfTheSun(const SunView& v)
-{
-    const float sunAboveTheEye =
-        kCharacterDistance * v.in.toLight[2] / std::hypot(v.in.toLight[0], v.in.toLight[1]);
-    return CharacterBelowTheSun(v, 0.0f, kCharacterDistance, kSunBehindTheShoulders - sunAboveTheEye);
-}
-
-void CheckTheOwnCharacterInFrontOfTheSunCastsNoShafts(Harness& h, const std::wstring& outDir)
-{
-    Config saved;
-    vf_test_get_config(&saved);
-    const SunView v;
-    const Character inFront = CharacterInFrontOfTheSun(v);
-    const Image overTheSun[2] = {Render(h, v, kStrengths[0], Occluders::None, Sky::Clear, &inFront),
-                                 Render(h, v, kStrengths[2], Occluders::None, Sky::Clear, &inFront)};
-    vf_test_set_config(&saved);
-    SavePng(outDir + L"\\god-rays-character-over-the-sun-4.png", overTheSun[1].w, overTheSun[1].h,
-            overTheSun[1].bgra);
-    const Change around = Compare(overTheSun[0], overTheSun[1]);
-    const bool covered = inFront.Covers(v.sunX, v.sunY);
-    std::printf("     god rays 4 with the sun behind the own character's shoulders (%s): the open sky around it "
-                "changes by %.2f/255 on average, at most %d/255\n",
-                covered ? "covered" : "not covered", around.mean * 255.0, around.largest);
-    Check(covered && around.mean <= kOpenSkyMeanLimit && around.largest <= kOpenSkyLargestLimit,
-          "the character the camera follows casts no god-ray shafts with the sun right behind it, so the rays do not "
-          "seem to come out of it");
 }
 }
