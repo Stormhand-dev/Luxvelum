@@ -3,6 +3,7 @@
 #include "client_ripple_sprites.h"
 #include "config.h"
 #include "d3d9_wrap.h"
+#include "draw_order_survey.h"
 #include "engine.h"
 #include "fog_model.h"
 #include "forever_look.h"
@@ -128,6 +129,7 @@ struct TransparentFogStats
 };
 
 TransparentFogStats g_transparentFogStats = {};
+DrawOrderSurvey g_drawOrderSurvey;
 DWORD g_transparentFogStatsTicks = 0;
 bool g_transparentFogStatsDue = false;
 
@@ -343,7 +345,9 @@ bool TransparentFogStatsCounted()
 
 void ObserveM2BatchFog()
 {
-    g_m2BatchFogObserved = g_transparentFog.armed || TransparentFogStatsCounted() ? 1 : 0;
+    const bool observed =
+        g_transparentFog.armed || TransparentFogStatsCounted() || g_drawOrderSurvey.Surveying();
+    g_m2BatchFogObserved = observed ? 1 : 0;
 }
 
 void DisarmTransparentFog()
@@ -369,6 +373,7 @@ void LeaveTransparentFogWorld()
 void OnFrameBegin()
 {
     g_renderedThisFrame = false;
+    g_drawOrderSurvey.BeginFrame(GetTickCount(), g_transparentFogHooksInstalled && g_objectFogPlacement);
     ResetTransparentFogFrame();
     if (FogDrawsInPlaceOfStockFog())
         PushStockFogOutOfRange();
@@ -731,6 +736,7 @@ void ArmTransparentFog(FogDevice* device)
 void OnTransparentsBegin()
 {
     g_transparentFog.pastLiquid = true;
+    g_drawOrderSurvey.EnterStage(DrawStage::AfterTheLiquid);
     if (g_failed)
         return;
     ReloadConfigAfterInterval();
@@ -831,8 +837,28 @@ void ApplyFogOfBatch(const void* batch, M2BatchFogArgs& args)
     ApplyStockFogFit(g_transparentFog.fit, args);
 }
 
+void SurveyDrawnBatch(const void* batch)
+{
+    if (!g_drawOrderSurvey.Surveying())
+        return;
+    engine::M2ModelPlacement placement;
+    if (engine::ReadM2BatchModelPlacement(batch, placement))
+        g_drawOrderSurvey.Record(placement.model, placement.world, placement.cameraDistanceSquared);
+}
+
+void FinishDrawOrderSurvey()
+{
+    if (!g_drawOrderSurvey.Surveying())
+        return;
+    float focus[3] = {};
+    const bool focusReadable = engine::ReadCameraFocus(focus);
+    g_drawOrderSurvey.FinishFrame(focus, focusReadable);
+    ObserveM2BatchFog();
+}
+
 void OnM2BatchFog(const void* batch, M2BatchFogArgs& args)
 {
+    SurveyDrawnBatch(batch);
     if (TransparentFogStatsCounted())
         CountM2BatchFog(args);
     if (!g_transparentFog.armed)
@@ -843,6 +869,7 @@ void OnM2BatchFog(const void* batch, M2BatchFogArgs& args)
 
 void OnM2UnfoggedBatch(const void* batch, int& fogOn)
 {
+    SurveyDrawnBatch(batch);
     if (TransparentFogStatsCounted())
         ++g_transparentFogStats.unfoggedBatches;
     if (!g_transparentFog.armed || !g_transparentFog.fit.fogs)
@@ -873,6 +900,7 @@ void FailTransparentFog()
 
 void OnOpaqueDone()
 {
+    g_drawOrderSurvey.EnterStage(DrawStage::BeforeTheLiquid);
     FogDevice* device = g_worldClient->device();
     if (!device)
         return;
@@ -900,6 +928,7 @@ void DrawFogAtWorldDone()
 
 void OnWorldDone()
 {
+    FinishDrawOrderSurvey();
     DrawFogAtWorldDone();
     DisarmTransparentFog();
     g_worldClient->endWorld();

@@ -316,6 +316,21 @@ reverted; the code is that of build 23. Without a second target the passes treat
 log says. The harness adds a check with the sun behind the character's shoulders over an open sky, allowing no more
 change than the open sky alone (0.5/255 on average, 3/255 at most); it was not run for this change, since the session
 has no Direct3D device, and the in-game result is the owner's test.
+Reinstalled, build 23 looked the same to the owner (2026-12-02, screenshots with the sun low behind the character).
+Enlarged, the shafts past his shoulder showed a comb of teeth about 15 pixels apart, the step of the first blur pass
+(7.5% of the distance to the sun) there, and a bright fringe along his face and shoulder. Both follow from dividing by
+the share seen past the character: next to the outline the nearest blur samples, which weigh most, fall on the
+character and are left out, so the average comes from the samples nearer the sun, which are brighter, and each step of
+the first pass that crosses the outline shows as a tooth that jumps as he moves. In the NumPy model with the sun behind
+his shoulder the fringe reached 12% of the shaft brightness; 16 blur samples instead of 8 gave 14%, and the falloff
+applied after the blur 11%. Every estimate of the sky behind the character leaves a mark of its shape, since the frame
+does not hold that sky. The remedy under study is to take the ray source and depth before the client draws the own
+character. All opaque M2 models, trees and units alike, are drawn in one pass (see Opaque M2 order), so a log of the
+order of the batches comes first: each `Luxvelum.log` holds up to twelve `draw order survey` entries, the first 10
+seconds into the session and then every 15 seconds, one frame each. They name the M2 batches of the opaque pass and of
+the passes before and after the liquid in runs of `own` (the model whose root stands within half a yard of the camera
+focus), `attached` (models that share its camera distance within 3 yards of the focus, such as a staff) and `other`,
+with the camera distances of each run, and count the other batches and models drawn after the character in each pass.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays
@@ -912,6 +927,16 @@ Engine notes behind the code:
   00`), as `+0x88` (`0x82E3A2 D9 9E 88 00 00 00`), or a parent's `+0x88` for an attached model. The DLL reads the
   translation row of `+0xB4` (`+0xE4`) as the model's world position and uses it only where its squared distance to
   the camera matches `+0x88` within 2% (at least 1 yd²), so an attached model keeps the screen's line.
+- Opaque M2 order. The opaque M2 pass `0x823CB0` (thiscall on the M2 scene, the pass index `p` on the stack) draws, when
+  bit `p` of scene `+0x144` is set (`0x823CC9 85 86 44 01 00 00`), the index list of count `[scene + 0x58 + 16p]` and
+  array `[scene + 0x5C + 16p]` over the draw elements at scene `+0x3C` through `0x823130` (`0x823D1F`), and for pass 0 a
+  second list, count `+0x48` and array `+0x4C` (`0x823D28`–`0x823D3B`). Trees and other doodads, units and their
+  attachments are all elements of that scene, so the own character is drawn among them. `0x823130`'s loop at `0x8239E0`
+  takes each element through the index array (`8B 04 BA`, element `= base + 0x44·index`), skips elements whose model
+  has `0x2000` at `+0x10` unless the type is 2 or 4 (`0x823A00 F7 42 10 00 20 00 00`), and dispatches the type 0..5
+  through the jump table `0x823C90` to `0x8203B0`, `0x820720`, `0x820AE0`, `0x820F40`, `0x8214E0` and `0x8230D0`. Each
+  batch's state passes `0x81FB10`, which runs without an early return to either the fog setter call `0x81FD15` or the
+  unfogged upload call `0x81FD29`; the draw order survey reads the model at `+0x60` in both hooks.
 - M2 unfogged batch. The batch is `esi` throughout `0x81FB10` (`0x81FB18 8B F1`); seven calls reach it (`0x82040D`,
   `0x8209E6`, `0x820B3E`, `0x820FA6`, `0x8210CD`, `0x821606`, `0x82307D`). It reads the material
   (`0x81FB58 8B 8E 98 00 00 00`), takes mode 0 when its flags have 0x2 (`0x81FB61 F6 01 02`) or the lighting's fog
