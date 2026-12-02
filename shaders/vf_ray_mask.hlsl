@@ -14,6 +14,7 @@ static const float kThresholdRampSlope = 4;
 static const int kSourceTexelsPerRayTexel = 2;
 static const int kDepthTapsPerSourceTexel = 2;
 static const int kDepthTapsPerRayTexel = kSourceTexelsPerRayTexel * kDepthTapsPerSourceTexel;
+static const int kTouchReachInTaps = 1;
 
 float3 DirectionToSunView()
 {
@@ -46,18 +47,39 @@ struct RayMask
     float4 openWithoutTheCharacter : COLOR1;
 };
 
-float2 SkyShareWithAndWithoutTheCharacter(float2 firstPixel, float2 pixelsPerDepthTap)
+bool OnTheCharacter(float2 pixel, float depth)
 {
-    float2 share = 0;
+    return OnTheOwnCharacter(pixel, depth, cCharacterBox, cCharacterFocus, cCharacterHeights);
+}
+
+float2 ClampedToTheViewport(float2 pixel)
+{
+    return clamp(pixel, ViewportOrigin() + 0.5, ViewportLastPixelCentre());
+}
+
+bool TheCharacterTouches(float2 firstPixel, float2 pixelsPerDepthTap)
+{
+    bool touches = false;
+    [unroll] for (int y = -kTouchReachInTaps; y < kDepthTapsPerSourceTexel + kTouchReachInTaps; y++)
+    {
+        [unroll] for (int x = -kTouchReachInTaps; x < kDepthTapsPerSourceTexel + kTouchReachInTaps; x++)
+        {
+            float2 pixel = ClampedToTheViewport(firstPixel + float2(x, y) * pixelsPerDepthTap);
+            touches = touches || OnTheCharacter(pixel, SampleDepth(sDepth, pixel));
+        }
+    }
+    return touches;
+}
+
+float SkyShare(float2 firstPixel, float2 pixelsPerDepthTap)
+{
+    float share = 0;
     [unroll] for (int y = 0; y < kDepthTapsPerSourceTexel; y++)
     {
         [unroll] for (int x = 0; x < kDepthTapsPerSourceTexel; x++)
         {
-            float2 pixel = min(firstPixel + float2(x, y) * pixelsPerDepthTap, ViewportLastPixelCentre());
-            float depth = SampleDepth(sDepth, pixel);
-            bool sky = IsSky(depth);
-            bool character = OnTheOwnCharacter(pixel, depth, cCharacterBox, cCharacterFocus, cCharacterHeights);
-            share += float2(sky ? 1 : 0, sky || character ? 1 : 0);
+            float2 pixel = ClampedToTheViewport(firstPixel + float2(x, y) * pixelsPerDepthTap);
+            share += IsSky(SampleDepth(sDepth, pixel)) ? 1 : 0;
         }
     }
     return share / (kDepthTapsPerSourceTexel * kDepthTapsPerSourceTexel);
@@ -69,18 +91,6 @@ float3 BrightSky(float3 scene, float skyShare)
     return scene * skyShare * saturate((luminance - LuminanceThreshold()) * kThresholdRampSlope);
 }
 
-float ShareSeenPastTheCharacter(float2 skyShare)
-{
-    return KeepsTheCharacterApart() ? 1 - (skyShare.y - skyShare.x) : 1;
-}
-
-float3 BrightSkySeenPastTheCharacter(float3 scene, float skyShare, float seen)
-{
-    if (seen <= 0)
-        return 0;
-    return BrightSky(scene / seen, skyShare / seen) * seen;
-}
-
 RayMask main(float2 rayTexel : VPOS)
 {
     float2 fullPixelsPerRayTexel = ViewportSize() * RayTexelSize();
@@ -90,7 +100,7 @@ RayMask main(float2 rayTexel : VPOS)
     float3 viewDirection = normalize(ViewRayAtUnitDepth(centre));
     float sunFalloff = pow(saturate(dot(viewDirection, DirectionToSunView())), AngularFalloffExponent());
     float3 brightSky = 0;
-    float2 openSky = 0;
+    float openSky = 0;
     float seenPastTheCharacter = 0;
     [unroll] for (int y = 0; y < kSourceTexelsPerRayTexel; y++)
     {
@@ -98,18 +108,20 @@ RayMask main(float2 rayTexel : VPOS)
         {
             float2 sourceTexel = float2(x, y);
             float2 sourceUv = (rayTexel + (sourceTexel + 0.5) / kSourceTexelsPerRayTexel) * RayTexelSize();
-            float3 scene = tex2Dlod(sRaySource, float4(sourceUv, 0, 0)).rgb;
             float2 firstPixel = footprintOrigin + (sourceTexel * kDepthTapsPerSourceTexel + 0.5) * pixelsPerDepthTap;
-            float2 skyShare = SkyShareWithAndWithoutTheCharacter(firstPixel, pixelsPerDepthTap);
-            float seen = ShareSeenPastTheCharacter(skyShare);
-            brightSky += BrightSkySeenPastTheCharacter(scene, skyShare.x, seen);
-            openSky += skyShare;
-            seenPastTheCharacter += seen;
+            [branch] if (!KeepsTheCharacterApart() || !TheCharacterTouches(firstPixel, pixelsPerDepthTap))
+            {
+                float3 scene = tex2Dlod(sRaySource, float4(sourceUv, 0, 0)).rgb;
+                float skyShare = SkyShare(firstPixel, pixelsPerDepthTap);
+                brightSky += BrightSky(scene, skyShare);
+                openSky += skyShare;
+                seenPastTheCharacter += 1;
+            }
         }
     }
     float sourceTexels = kSourceTexelsPerRayTexel * kSourceTexelsPerRayTexel;
     RayMask mask;
-    mask.rays = float4(brightSky * sunFalloff / sourceTexels, openSky.x / sourceTexels);
-    mask.openWithoutTheCharacter = float4(seenPastTheCharacter / sourceTexels, 0, 0, openSky.x / sourceTexels);
+    mask.rays = float4(brightSky * sunFalloff / sourceTexels, openSky / sourceTexels);
+    mask.openWithoutTheCharacter = float4(seenPastTheCharacter / sourceTexels, 0, 0, openSky / sourceTexels);
     return mask;
 }
