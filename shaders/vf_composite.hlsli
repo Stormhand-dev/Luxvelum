@@ -355,15 +355,30 @@ float CharacterCoverage(float2 pixel, float depth)
     return coverage;
 }
 
+float3 GodRaysAt(float2 viewportUv)
+{
+    return tex2Dlod(sGodRays, float4(viewportUv, 0, 0)).rgb * cGodRayColour.rgb * GodRayStrength();
+}
+
 float3 DisplaySpaceGodRays(float2 viewportUv, float2 pixel, float depth)
+{
+    float3 godRays = 0;
+    [branch] if (GodRayStrength() > 0)
+    {
+        [branch] if (!OnTheOwnCharacter(pixel, depth, cCharacterBox, cCharacterFocus, cCharacterHeights))
+            godRays = GodRaysAt(viewportUv);
+    }
+    return godRays;
+}
+
+float3 GodRaysFadedOverTheCharacterEdge(float2 viewportUv, float2 pixel, float depth)
 {
     float3 godRays = 0;
     [branch] if (GodRayStrength() > 0)
     {
         float uncovered = 1 - CharacterCoverage(pixel, depth);
         [branch] if (uncovered > 0)
-            godRays = tex2Dlod(sGodRays, float4(viewportUv, 0, 0)).rgb * cGodRayColour.rgb * GodRayStrength() *
-                      uncovered;
+            godRays = GodRaysAt(viewportUv) * uncovered;
     }
     return godRays;
 }
