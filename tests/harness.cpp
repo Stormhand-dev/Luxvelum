@@ -6,6 +6,7 @@
 #include "client_map.h"
 #include "client_ripple_sprites.h"
 #include "config.h"
+#include "character_last.h"
 #include "draw_order_survey.h"
 #include "dxvk_vendor.h"
 #include "vertex_shader_survey.h"
@@ -3617,6 +3618,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     dxvk_vendor_checks::CheckDxvkVendor();
     vertex_shader_survey_checks::CheckVertexShaderSurvey();
     draw_order_survey_checks::CheckTheOwnCharacterIsFoundInTheDrawOrder();
+    draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
     grass_wind_checks::CheckGrassWind();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
@@ -3711,6 +3713,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     dxvk_vendor_checks::CheckDxvkVendor();
     vertex_shader_survey_checks::CheckVertexShaderSurvey();
     draw_order_survey_checks::CheckTheOwnCharacterIsFoundInTheDrawOrder();
+    draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
     grass_wind_checks::CheckGrassWind();
     client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
     camera_focus_checks::CheckTheFocusFollowsTheClientStores();

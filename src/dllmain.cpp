@@ -116,6 +116,7 @@ void Attach(HMODULE module)
     {
         PrepareAuthoredNoise();
         InstallTransparentFogHooks();
+        InstallCharacterLastHooks();
         EnableForeverLookOnHookedClient();
     }
     if (engineHooks && InstallWaterHooks())

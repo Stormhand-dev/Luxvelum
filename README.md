@@ -331,6 +331,21 @@ seconds into the session and then every 15 seconds, one frame each. They name th
 the passes before and after the liquid in runs of `own` (the model whose root stands within half a yard of the camera
 focus), `attached` (models that share its camera distance within 3 yards of the focus, such as a staff) and `other`,
 with the camera distances of each run, and count the other batches and models drawn after the character in each pass.
+The owner's log of 2026-12-02 answered it: in four surveys the opaque pass drew 57 to 97 other batches, the character's
+24, then 32 to 79 others, one more of the character's and 183 to 229 others, at 0 to 1500 yards in no order of distance,
+so the character is drawn among the trees and taking the scene before its first batch would lose most of them; no model
+counted as attached, the staff among the others at 3 yards. Since the opaque pass draws with depth test and depth
+writes, its order does not change the picture, so test build 28 draws the character last instead: hooks on the pass's
+two list calls (see Opaque M2 order) hand each list to the DLL, which keeps the other elements in their order, draws
+them, and after the second list draws the character's elements of both. An element belongs to the character when the
+model it draws, or the model at the end of its parents (model `+0x48`, at most four steps), stands within half a yard of
+the camera focus; the survey uses the same test, so the staff counts as attached. A list stays as the client built it
+when an instanced group (type 2, which draws the next `+0x1C` indices as one) mixes the character with other models,
+when an element of type 4, which may merge with the next ones of its type, would meet another of that type or touch the
+character's, or when an element cannot be read. The split runs only with god rays on and a readable focus; the survey
+names the character's runs after it as `opaque M2 pass after the split`, and every 30 seconds the log counts the passes
+drawn so, the elements and models moved and the lists left as built. That build changes nothing on screen: the ray
+source is still taken after the world, and the next step takes it at the split.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays
@@ -936,7 +951,12 @@ Engine notes behind the code:
   has `0x2000` at `+0x10` unless the type is 2 or 4 (`0x823A00 F7 42 10 00 20 00 00`), and dispatches the type 0..5
   through the jump table `0x823C90` to `0x8203B0`, `0x820720`, `0x820AE0`, `0x820F40`, `0x8214E0` and `0x8230D0`. Each
   batch's state passes `0x81FB10`, which runs without an early return to either the fog setter call `0x81FD15` or the
-  unfogged upload call `0x81FD29`; the draw order survey reads the model at `+0x60` in both hooks.
+  unfogged upload call `0x81FD29`; the draw order survey reads the model at `+0x60` in both hooks. `0x823130` is a
+  thiscall on the render state built at `[ebp − 0xBC]` of `0x823CB0` with four stack arguments (pass, elements, index
+  array, count; `ret 0x10`), returns at once for a count of 0 (`0x823139 83 7D 14 00`), and brackets its loop with the
+  Gx matrix stack pushes and pops, so the DLL calls it again for the parts of a list. The calls at `0x823D1F`
+  (`E8 0C F4 FF FF`) and `0x823D3B` (`E8 F0 F3 FF FF`) are the hooked sites. An attached model keeps its parent at
+  `+0x48` and takes the parent's `+0x88` (`0x82E36A 8B 46 48 85 C0 74 0E F6 40 04 01 75 08`).
 - M2 unfogged batch. The batch is `esi` throughout `0x81FB10` (`0x81FB18 8B F1`); seven calls reach it (`0x82040D`,
   `0x8209E6`, `0x820B3E`, `0x820FA6`, `0x8210CD`, `0x821606`, `0x82307D`). It reads the material
   (`0x81FB58 8B 8E 98 00 00 00`), takes mode 0 when its flags have 0x2 (`0x81FB61 F6 01 02`) or the lighting's fog

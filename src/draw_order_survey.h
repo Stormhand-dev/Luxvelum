@@ -6,11 +6,12 @@
 enum class DrawStage : uint8_t
 {
     OpaqueModels,
+    OpaqueModelsAfterTheSplit,
     BeforeTheLiquid,
     AfterTheLiquid,
 };
 
-constexpr int kDrawStages = 3;
+constexpr int kDrawStages = 4;
 
 enum class DrawnModelKind : uint8_t
 {
@@ -20,8 +21,6 @@ enum class DrawnModelKind : uint8_t
 };
 
 constexpr int kSurveyedBatchesPerFrame = 4096;
-constexpr float kCharacterRootFromFocus = 0.5f;
-constexpr float kAttachedModelFromFocus = 3.0f;
 constexpr unsigned long kFirstDrawOrderSurveyMs = 10000;
 constexpr unsigned long kDrawOrderSurveyIntervalMs = 15000;
 constexpr int kDrawOrderSurveysPerSession = 12;
@@ -30,7 +29,7 @@ constexpr int kDescribedRunsPerStage = 16;
 struct SurveyedBatch
 {
     uintptr_t model;
-    float world[3];
+    DrawnModelKind kind;
     float cameraDistanceSquared;
     DrawStage stage;
 };
@@ -50,11 +49,8 @@ struct DrawOrderSummary
     DrawOrderStage stages[kDrawStages];
 };
 
-int CharacterRootIndex(const SurveyedBatch* batches, int count, const float* focus);
-DrawnModelKind KindOfDrawnModel(const SurveyedBatch& batch, const float* focus, const SurveyedBatch* characterRoot);
-DrawOrderSummary SummariseDrawOrder(const SurveyedBatch* batches, int count, const float* focus);
-void DescribeDrawOrderRuns(const SurveyedBatch* batches, int count, const float* focus, DrawStage stage, char* text,
-                           size_t size);
+DrawOrderSummary SummariseDrawOrder(const SurveyedBatch* batches, int count);
+void DescribeDrawOrderRuns(const SurveyedBatch* batches, int count, DrawStage stage, char* text, size_t size);
 
 class DrawOrderSurvey
 {
@@ -62,8 +58,8 @@ public:
     void BeginFrame(unsigned long nowMs, bool hooksReady);
     bool Surveying() const { return m_surveying; }
     void EnterStage(DrawStage stage) { m_stage = stage; }
-    void Record(uintptr_t model, const float* world, float cameraDistanceSquared);
-    void FinishFrame(const float* focus, bool focusReadable);
+    void Record(uintptr_t model, DrawnModelKind kind, float cameraDistanceSquared);
+    void FinishFrame(bool focusReadable);
 
 private:
     bool m_surveying = false;

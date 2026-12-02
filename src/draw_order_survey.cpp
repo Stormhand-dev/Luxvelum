@@ -12,14 +12,9 @@ namespace
 {
 constexpr size_t kRunsTextSize = 1024;
 
-const char* const kStageNames[kDrawStages] = {"opaque M2 pass", "M2 before the liquid", "M2 after the liquid"};
+const char* const kStageNames[kDrawStages] = {"opaque M2 pass", "opaque M2 pass after the split",
+                                              "M2 before the liquid", "M2 after the liquid"};
 const char* const kKindNames[] = {"own", "attached", "other"};
-
-float SquaredDistance(const float* a, const float* b)
-{
-    const float d[3] = {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
-    return d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-}
 
 bool IsCharacter(DrawnModelKind kind)
 {
@@ -58,39 +53,9 @@ void AppendRun(char* text, size_t size, size_t& used, const Run& run)
 }
 }
 
-int CharacterRootIndex(const SurveyedBatch* batches, int count, const float* focus)
-{
-    int root = -1;
-    float nearest = kCharacterRootFromFocus * kCharacterRootFromFocus;
-    for (int i = 0; i < count; ++i)
-    {
-        const float d = SquaredDistance(batches[i].world, focus);
-        if (d <= nearest)
-        {
-            nearest = d;
-            root = i;
-        }
-    }
-    return root;
-}
-
-DrawnModelKind KindOfDrawnModel(const SurveyedBatch& batch, const float* focus, const SurveyedBatch* characterRoot)
-{
-    if (!characterRoot)
-        return DrawnModelKind::Other;
-    if (batch.model == characterRoot->model)
-        return DrawnModelKind::OwnCharacter;
-    const bool sharesTheRootDistance = batch.cameraDistanceSquared == characterRoot->cameraDistanceSquared;
-    const bool nearTheFocus = SquaredDistance(batch.world, focus) <= kAttachedModelFromFocus * kAttachedModelFromFocus;
-    return sharesTheRootDistance && nearTheFocus ? DrawnModelKind::AttachedToTheCharacter : DrawnModelKind::Other;
-}
-
-DrawOrderSummary SummariseDrawOrder(const SurveyedBatch* batches, int count, const float* focus)
+DrawOrderSummary SummariseDrawOrder(const SurveyedBatch* batches, int count)
 {
     DrawOrderSummary summary = {};
-    const int rootIndex = CharacterRootIndex(batches, count, focus);
-    const SurveyedBatch* root = rootIndex >= 0 ? &batches[rootIndex] : nullptr;
-    summary.characterFound = root != nullptr;
     bool characterSeen[kDrawStages] = {};
     std::vector<uintptr_t> modelsAfter[kDrawStages];
     for (int i = 0; i < count; ++i)
@@ -98,8 +63,9 @@ DrawOrderSummary SummariseDrawOrder(const SurveyedBatch* batches, int count, con
         const int stage = StageIndex(batches[i].stage);
         DrawOrderStage& s = summary.stages[stage];
         ++s.batches;
-        if (IsCharacter(KindOfDrawnModel(batches[i], focus, root)))
+        if (IsCharacter(batches[i].kind))
         {
+            summary.characterFound = true;
             ++s.characterBatches;
             characterSeen[stage] = true;
         }
@@ -123,14 +89,11 @@ DrawOrderSummary SummariseDrawOrder(const SurveyedBatch* batches, int count, con
     return summary;
 }
 
-void DescribeDrawOrderRuns(const SurveyedBatch* batches, int count, const float* focus, DrawStage stage, char* text,
-                           size_t size)
+void DescribeDrawOrderRuns(const SurveyedBatch* batches, int count, DrawStage stage, char* text, size_t size)
 {
     if (!size)
         return;
     text[0] = '\0';
-    const int rootIndex = CharacterRootIndex(batches, count, focus);
-    const SurveyedBatch* root = rootIndex >= 0 ? &batches[rootIndex] : nullptr;
     size_t used = 0;
     int runs = 0;
     int hiddenRuns = 0;
@@ -150,7 +113,7 @@ void DescribeDrawOrderRuns(const SurveyedBatch* batches, int count, const float*
     {
         if (batches[i].stage != stage)
             continue;
-        const DrawnModelKind kind = KindOfDrawnModel(batches[i], focus, root);
+        const DrawnModelKind kind = batches[i].kind;
         const float distance = std::sqrt(std::max(0.0f, batches[i].cameraDistanceSquared));
         if (open && run.kind == kind)
         {
@@ -192,7 +155,7 @@ void DrawOrderSurvey::BeginFrame(unsigned long nowMs, bool hooksReady)
         m_lastSurveyMs = nowMs;
 }
 
-void DrawOrderSurvey::Record(uintptr_t model, const float* world, float cameraDistanceSquared)
+void DrawOrderSurvey::Record(uintptr_t model, DrawnModelKind kind, float cameraDistanceSquared)
 {
     if (!m_surveying)
         return;
@@ -203,12 +166,12 @@ void DrawOrderSurvey::Record(uintptr_t model, const float* world, float cameraDi
     }
     SurveyedBatch& batch = m_batches[m_count++];
     batch.model = model;
-    std::copy(world, world + 3, batch.world);
+    batch.kind = kind;
     batch.cameraDistanceSquared = cameraDistanceSquared;
     batch.stage = m_stage;
 }
 
-void DrawOrderSurvey::FinishFrame(const float* focus, bool focusReadable)
+void DrawOrderSurvey::FinishFrame(bool focusReadable)
 {
     if (!m_surveying)
         return;
@@ -219,14 +182,14 @@ void DrawOrderSurvey::FinishFrame(const float* focus, bool focusReadable)
         VF_LOG_INFO("draw order survey %d: the camera focus is unreadable; %d M2 batches", m_surveys, m_count);
         return;
     }
-    const DrawOrderSummary summary = SummariseDrawOrder(m_batches, m_count, focus);
-    const int rootIndex = CharacterRootIndex(m_batches, m_count, focus);
-    const float rootDistance =
-        rootIndex >= 0 ? std::sqrt(std::max(0.0f, m_batches[rootIndex].cameraDistanceSquared)) : 0.0f;
-    VF_LOG_INFO("draw order survey %d: %d M2 batches (%u past the record), focus (%.1f %.1f %.1f), own character %s "
-                "at %.1f yd from the camera",
-                m_surveys, m_count, m_dropped, focus[0], focus[1], focus[2],
-                summary.characterFound ? "found" : "not among the M2 batches", rootDistance);
+    const DrawOrderSummary summary = SummariseDrawOrder(m_batches, m_count);
+    float nearestCharacter = 0.0f;
+    for (int i = 0; i < m_count; ++i)
+        if (m_batches[i].kind == DrawnModelKind::OwnCharacter)
+            nearestCharacter = std::sqrt(std::max(0.0f, m_batches[i].cameraDistanceSquared));
+    VF_LOG_INFO("draw order survey %d: %d M2 batches (%u past the record), own character %s at %.1f yd from the camera",
+                m_surveys, m_count, m_dropped, summary.characterFound ? "found" : "not among the M2 batches",
+                nearestCharacter);
     char runs[kRunsTextSize];
     for (int stage = 0; stage < kDrawStages; ++stage)
     {
@@ -235,7 +198,7 @@ void DrawOrderSurvey::FinishFrame(const float* focus, bool focusReadable)
                     "models",
                     kStageNames[stage], s.batches, s.characterBatches, s.otherBatchesBeforeTheCharacter,
                     s.otherBatchesAfterTheCharacter, s.otherModelsAfterTheCharacter);
-        DescribeDrawOrderRuns(m_batches, m_count, focus, static_cast<DrawStage>(stage), runs, sizeof(runs));
+        DescribeDrawOrderRuns(m_batches, m_count, static_cast<DrawStage>(stage), runs, sizeof(runs));
         VF_LOG_INFO("    order: %s", runs);
     }
 }
