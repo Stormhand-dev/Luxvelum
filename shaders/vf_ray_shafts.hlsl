@@ -7,6 +7,8 @@ sampler2D sOpenWithoutTheCharacter : register(s1);
 static const int kArcSamplesPerSide = 12;
 static const float kArcStepRadians = 0.044;
 static const float kLeastOpenSky = 1.0 / 255;
+static const float kLeastSeenPastTheCharacter = 4.0 / 255;
+static const float kNoSampleSeen = 2;
 
 float2 SunTexel()
 {
@@ -23,9 +25,17 @@ float4 RaysAt(float2 texel)
     return tex2Dlod(sRays, float4(texel * TargetTexelSize(), 0, 0));
 }
 
-float OpenSkyWithoutTheCharacterAt(float2 texel)
+bool KeepsTheCharacterApart()
 {
-    return tex2Dlod(sOpenWithoutTheCharacter, float4(texel * TargetTexelSize(), 0, 0)).a;
+    return cShaftArc.z > 0.5;
+}
+
+float OpenSkySeenPastTheCharacterAt(float2 texel)
+{
+    float4 open = tex2Dlod(sOpenWithoutTheCharacter, float4(texel * TargetTexelSize(), 0, 0));
+    if (!KeepsTheCharacterApart())
+        return open.a;
+    return open.r > kLeastSeenPastTheCharacter ? open.a / open.r : kNoSampleSeen;
 }
 
 float2 RotatedAboutTheSun(float2 fromSun, float angle)
@@ -38,10 +48,10 @@ float2 RotatedAboutTheSun(float2 fromSun, float angle)
 
 float LeastOpenSkyOnOneSide(float2 fromSun, float turn)
 {
-    float least = OpenSkyWithoutTheCharacterAt(RotatedAboutTheSun(fromSun, turn));
-    [unroll] for (int k = 2; k <= kArcSamplesPerSide; k++)
-        least = min(least, OpenSkyWithoutTheCharacterAt(RotatedAboutTheSun(fromSun, k * turn)));
-    return least;
+    float least = kNoSampleSeen;
+    [unroll] for (int k = 1; k <= kArcSamplesPerSide; k++)
+        least = min(least, OpenSkySeenPastTheCharacterAt(RotatedAboutTheSun(fromSun, k * turn)));
+    return least < kNoSampleSeen ? least : 0;
 }
 
 float4 main(float2 rayTexel : VPOS) : COLOR0

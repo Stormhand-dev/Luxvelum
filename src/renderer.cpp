@@ -1437,6 +1437,7 @@ void Renderer::DrawGodRayMask(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     const D3DVIEWPORT9& vp = rays.viewport;
     IDirect3DTexture9* const* openWithoutTheCharacter =
         m_raysOpenWithoutTheCharacter[0] ? m_raysOpenWithoutTheCharacter : m_rays;
+    const float keepsTheCharacterApart = m_raysOpenWithoutTheCharacter[0] ? 1.0f : 0.0f;
     SetTarget(dev, m_rays[1]);
     SetSecondTarget(dev, m_raysOpenWithoutTheCharacter[1]);
     dev->SetRenderState(D3DRS_COLORWRITEENABLE1, 0xF);
@@ -1479,7 +1480,7 @@ void Renderer::DrawGodRayMask(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     SetTarget(dev, m_rays[kShaftRays]);
     dev->SetPixelShader(m_rayShafts);
     const Float4 shafts[2] = {
-        {sunUv[0] * m_rayW, sunUv[1] * m_rayH, 0.0f, 0.0f},
+        {sunUv[0] * m_rayW, sunUv[1] * m_rayH, keepsTheCharacterApart, 0.0f},
         {static_cast<float>(m_rayW), static_cast<float>(m_rayH), 1.0f / m_rayW, 1.0f / m_rayH},
     };
     dev->SetPixelShaderConstantF(9, &shafts[0].x, 2);

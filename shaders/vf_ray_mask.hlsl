@@ -90,6 +90,7 @@ RayMask main(float2 rayTexel : VPOS)
     float sourceTexels = kSourceTexelsPerRayTexel * kSourceTexelsPerRayTexel;
     RayMask mask;
     mask.rays = float4(brightSky * sunFalloff / sourceTexels, openSky.x / sourceTexels);
-    mask.openWithoutTheCharacter = openSky.y / sourceTexels;
+    float seenPastTheCharacter = 1 - (openSky.y - openSky.x) / sourceTexels;
+    mask.openWithoutTheCharacter = float4(seenPastTheCharacter, 0, 0, openSky.x / sourceTexels);
     return mask;
 }

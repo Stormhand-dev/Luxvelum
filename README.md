@@ -271,20 +271,30 @@ ground and leaves inside the cylinder count as open sky, and the composites test
 multisampling the rays' edge along the character is not antialiased. An open plain with nothing in front of the sun has
 no shafts by design; the glow around the sun there is Sun scatter's and the client's.
 
-**The own character's mark in the shafts (open).** The owner sees rays that seem to come out of his character and follow
-it, at sunset among the trees of Tirisfal Glades with the sun low behind or beside it, most clearly while the camera or
-the character moves; God rays 0 removes them (2026-12-01, videos). Three changes were tried on 2026-12-01 and reverted:
-leaving the character's samples out of the light the blur spreads, normalised by the share seen past it (test build 15,
-no visible change); giving each of the character's samples the first sample past it toward the sun and counting it as
-blocked when none is found (build 16, rays fanning out of its outline with the sun behind it); and counting those as
-open sky with the colour beside the character (build 17, the fan brighter still). A NumPy model of the mask, blur and
-shaft passes reproduced the gap that the open-sky samples leave in the trees' shafts behind the character, and the fan
-with the sun behind it when the character blocks, but not the fan that build 17 still showed, which open samples remove
-in the model. So in the game some of the character's samples likely fail the cylinder test and still occlude; which ones
-has not been seen. `DebugView=5` shows it per pixel with the composite's own test, the one the mask makes at each depth
-sample: the own character in magenta, open sky in blue, every other surface that can block the sun in dark grey, the
-character's screen box as a green line, and the god rays added over the sky and the grey. The code is that of test build
-14.
+**The own character's mark in the shafts.** The owner saw rays that seemed to come out of his character and follow it,
+at sunset among the trees of Tirisfal Glades with the sun low behind or beside it, most clearly while the camera or the
+character moved; God rays 0 removed them (2026-12-01, videos). Three changes tried that day were reverted: leaving the
+character's samples out of the light the blur spreads (test build 15, no visible change); giving each of them the first
+sample past it toward the sun and counting it as blocked when none is found (build 16, rays fanning out of its outline
+with the sun behind it); and counting those as open sky with the colour beside the character (build 17, the fan brighter
+still). `DebugView=5` (build 19) paints, with the composite's own test, the one the mask makes at each depth sample, the
+own character in magenta, open sky in blue, every other surface that can block the sun in dark grey, the character's
+screen box as a green line and the god rays over the sky and the grey. The owner's screenshots with the sun low behind
+the character showed the whole character magenta, with the ground within 3 yards of its feet, and the box the whole
+viewport, the camera being that close; to him the character carried an aura that covered the rays. A NumPy model of the
+mask, blur and shaft passes with the sun at a tree line behind the character showed why: counted as open sky in the
+arcs, the character and that ground hid the trees behind them from the arcs, so the arcs beside the character found no
+shadow on that side and the trees' shafts near it went out (shaft energy 92 against 203 without the character). The
+second target now holds the share of each ray texel seen past the character (red) and its sky share (alpha), both
+carried by the blur; the shaft pass takes an arc sample's open sky as alpha over red and leaves samples with less than
+4/255 seen out of the minimum, and a side with none left adds no shadow. The texel's own share still counts the
+character as blocking, so the character never makes a shaft and can only darken the shafts behind it, as an object in
+front of the light would. In the model the shaft energy at the tree line rose to 133, the shafts 16 texels below a
+character in front of trunks kept 82 of 212 and 45 of 185 (0 with the open sky), and a character in front of the sun
+over an open sky cast none. Without a second target the shaft pass reads the first, where the character blocks, which
+the log says. The harness adds a check with the sun behind the character's shoulders over an open sky, allowing no more
+change than the open sky alone (0.5/255 on average, 3/255 at most); it was not run for this change, since the session
+has no Direct3D device, and the in-game result is the owner's test.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays
