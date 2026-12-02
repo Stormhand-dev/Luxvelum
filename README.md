@@ -306,16 +306,16 @@ pixel (one half) and its four neighbours (one eighth each), so the edge fades ov
 outside the character's screen box only the pixel is tested. The fog composite, which draws them under water, with a
 debug view or without the early composite, keeps the single test: with four more character tests its full-resolution lit
 variant exceeds the 32 temporary registers of ps_3_0. The owner saw no change with test build 23, and in his video of
-2026-12-02 the tip of the staff cast rays at moments while the character seemed to give off rays that followed it. The
-mask had judged each depth sample alone: the client antialiases the silhouette with 4x multisampling while the depth
-copied by RESZ holds one sample per pixel, so along the outline, and on a staff one or two pixels wide, pixels that the
-depth calls sky carry part of the character's dark colour in the half-resolution ray source, sometimes and sometimes not
-as it moves. Counted as dim sky, they spread dark streaks from the outline away from the sun. The mask now leaves out a
-whole source texel (2x2 pixels) when any depth sample within one sample of it is the character's, so the colour it reads
-never mixes the character in; the share seen past it counts those texels as unseen. Without a second target the passes
-treat the character as blocking, which the log says. The harness adds a check with the sun behind the character's
-shoulders over an open sky, allowing no more change than the open sky alone (0.5/255 on average, 3/255 at most); it was
-not run for this change, since the session has no Direct3D device, and the in-game result is the owner's test.
+2026-12-02 the tip of the staff cast rays at moments while the character seemed to give off rays that followed it. Test
+build 24 left out of the mask every source texel (2x2 pixels) with a depth sample of the character's within one sample,
+so that the half-resolution ray source, whose colour the client's 4x multisampling blends along the outline while the
+RESZ depth holds one sample, would never mix the character's colour into the sky. It was much worse (his video, the
+camera low behind the character with the sun behind it): bright shafts ran from the outline wherever the sky beside it
+showed, since the brightest sky near the hidden sun lies right at the outline and the share seen there is small. It was
+reverted; the code is that of build 23. Without a second target the passes treat the character as blocking, which the
+log says. The harness adds a check with the sun behind the character's shoulders over an open sky, allowing no more
+change than the open sky alone (0.5/255 on average, 3/255 at most); it was not run for this change, since the session
+has no Direct3D device, and the in-game result is the owner's test.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays
