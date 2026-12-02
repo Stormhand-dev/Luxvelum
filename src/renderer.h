@@ -65,7 +65,6 @@ private:
         float strength = 0.0f;
         float colour[3] = {};
         float glowToCompensate = 0.0f;
-        float smoothingAroundTheCharacter = 0.0f;
         CharacterOnScreen character = {};
     };
 

@@ -73,7 +73,6 @@ struct Config
     float noiseWindSpeed = 0.5f;
     bool classicNoise = false;
     float godRays = 0.0f;
-    float godRayCharacterSmoothing = 0.0f;
     bool glowCompensation = true;
     int foreverGlow = 0;
     float colorGrading = 0.0f;

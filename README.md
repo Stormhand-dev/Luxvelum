@@ -296,17 +296,10 @@ colour with the character black, the blur carries them premultiplied, and the sh
 before it compares. In the model, with the sun at the tree line, the shaft energy was 92 with the character counted
 open, 133 with build 20 and 183 now against 203 without the character; with the sun behind it over an open sky none, and
 with the sun just beside it at most 5/255 at God rays 4; the shafts 16 texels below a character in front of trunks kept
-231 of 212 and 114 of 185. With test build 21 the owner still saw artefacts around the character while he or the camera
-moved (2026-12-02); fog gpu 2.64 to 3.43 ms. In the model, with the character moving a quarter ray texel per frame, the
-shafts changed most in the band of ray texels next to it: 3.2/255 on average and up to 130/255 at God rays 4 in the
-first, 1.1 in the fourth and 0.75 in the eighth, against none far from it. `GodRayCharacterSmoothing` multiplies the
-shafts by a smoothstep of the blurred share seen past the character from 0.5 to 0.9 times its value, so the owner can
-weigh that flicker against the rays it takes; at 1 the model's first band fell to 0.23 on average and 12 at most, and
-the shaft energy at the tree line from 192 to 136 of 203, as the share is low behind the character as well. Without a
-second target the passes treat the character as blocking, which the log says. The harness adds a check with the sun
-behind the character's shoulders over an open sky, allowing no more change than the open sky alone (0.5/255 on average,
-3/255 at most); it was not run for this change, since the session has no Direct3D device, and the in-game result is the
-owner's test.
+231 of 212 and 114 of 185. Without a second target the passes treat the character as blocking, which the log says. The
+harness adds a check with the sun behind the character's shoulders over an open sky, allowing no more change than the
+open sky alone (0.5/255 on average, 3/255 at most); it was not run for this change, since the session has no Direct3D
+device, and the in-game result is the owner's test.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays
@@ -1402,7 +1395,6 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Shafts of light through gaps in trees, buildings and terrain in front of the sun, 0 = off |
-| `GodRayCharacterSmoothing` | 0 | Fades the god rays where the own character hides most of what lies behind it, 0..1 |
 | `GlowCompensation` | 1 | Pre-compensate for the client's glow: the fog with `ColorSpace=1`, else only the god rays |
 | `ForeverGlow` | 0 | 1 gives the client's glow Forever's per-light amount where Classic lights cover the camera |
 | `ColorGrading` | 0 | Strength 0..1 of Forever's per-light colour curve over the 3D view; 0 = off |

@@ -1480,7 +1480,7 @@ void Renderer::DrawGodRayMask(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     SetTarget(dev, m_rays[kShaftRays]);
     dev->SetPixelShader(m_rayShafts);
     const Float4 shafts[2] = {
-        {sunUv[0] * m_rayW, sunUv[1] * m_rayH, keepsTheCharacterApart, rays.smoothingAroundTheCharacter},
+        {sunUv[0] * m_rayW, sunUv[1] * m_rayH, keepsTheCharacterApart, 0.0f},
         {static_cast<float>(m_rayW), static_cast<float>(m_rayH), 1.0f / m_rayW, 1.0f / m_rayH},
     };
     dev->SetPixelShaderConstantF(9, &shafts[0].x, 2);
@@ -1607,7 +1607,6 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     godRays.strength = rayStrength;
     std::memcpy(godRays.colour, fog.rayColor, sizeof(godRays.colour));
     godRays.glowToCompensate = cfg.glowCompensation ? in.clientGlowAmount : 0.0f;
-    godRays.smoothingAroundTheCharacter = cfg.godRayCharacterSmoothing;
     godRays.character = ProjectCharacterOntoViewport(in.cameraFocus, in.camPos, in.cameraRelativeView, proj, vp);
 
     LogFrameSummary(dev, now, in, cfg, fog, authored, depthDesc, viewToWorld, toLightInView, sunPx, rayStrength);
