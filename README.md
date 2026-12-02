@@ -284,17 +284,22 @@ the character showed the whole character magenta, with the ground within 3 yards
 viewport, the camera being that close; to him the character carried an aura that covered the rays. A NumPy model of the
 mask, blur and shaft passes with the sun at a tree line behind the character showed why: counted as open sky in the
 arcs, the character and that ground hid the trees behind them from the arcs, so the arcs beside the character found no
-shadow on that side and the trees' shafts near it went out (shaft energy 92 against 203 without the character). The
-second target now holds the share of each ray texel seen past the character (red) and its sky share (alpha), both
-carried by the blur; the shaft pass takes an arc sample's open sky as alpha over red and leaves samples with less than
-4/255 seen out of the minimum, and a side with none left adds no shadow. The texel's own share still counts the
-character as blocking, so the character never makes a shaft and can only darken the shafts behind it, as an object in
-front of the light would. In the model the shaft energy at the tree line rose to 133, the shafts 16 texels below a
-character in front of trunks kept 82 of 212 and 45 of 185 (0 with the open sky), and a character in front of the sun
-over an open sky cast none. Without a second target the shaft pass reads the first, where the character blocks, which
-the log says. The harness adds a check with the sun behind the character's shoulders over an open sky, allowing no more
-change than the open sky alone (0.5/255 on average, 3/255 at most); it was not run for this change, since the session
-has no Direct3D device, and the in-game result is the owner's test.
+shadow on that side and the trees' shafts near it went out (shaft energy 92 against 203 without the character). Test
+build 20 left the character's samples out of the arcs only: the second target held the share of each ray texel seen past
+the character (red) and its sky share (alpha), and the shaft pass took an arc sample's open sky as alpha over red,
+leaving samples with less than 4/255 seen out of the minimum and a side with none left without shadow. The owner found
+it a little better (2026-12-01, videos): the texel's own share still counted the character as blocking, so the sky
+between the character and the trees beside it made a gap with the character as one edge, and its shafts still started at
+the character's outline. Now the light is kept apart too, as test build 15 did: the mask premultiplies the bright sky
+and the sky share by the share seen past the character, taking a source texel's colour over that share as the sky's
+colour with the character black, the blur carries them premultiplied, and the shaft pass divides by the blurred share
+before it compares. In the model, with the sun at the tree line, the shaft energy was 92 with the character counted
+open, 133 with build 20 and 183 now against 203 without the character; with the sun behind it over an open sky none, and
+with the sun just beside it at most 5/255 at God rays 4; the shafts 16 texels below a character in front of trunks kept
+231 of 212 and 114 of 185. Without a second target the passes treat the character as blocking, which the log says. The
+harness adds a check with the sun behind the character's shoulders over an open sky, allowing no more change than the
+open sky alone (0.5/255 on average, 3/255 at most); it was not run for this change, since the session has no Direct3D
+device, and the in-game result is the owner's test.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays

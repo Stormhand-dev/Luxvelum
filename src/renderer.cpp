@@ -1445,7 +1445,7 @@ void Renderer::DrawGodRayMask(IDirect3DDevice9* dev, IDirect3DTexture9* depthTex
     const CharacterMask character = MaskTheCharacter(rays.character);
     const Float4 mask[5] = {
         {rays.toLightInView[0], rays.toLightInView[1], rays.toLightInView[2], kRayFalloff},
-        {0.0f, kRayThreshold, 1.0f / m_rayW, 1.0f / m_rayH},
+        {keepsTheCharacterApart, kRayThreshold, 1.0f / m_rayW, 1.0f / m_rayH},
         character.box,
         character.focus,
         character.heights,
