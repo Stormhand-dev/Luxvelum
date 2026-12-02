@@ -117,6 +117,7 @@ const FloatSetting kFloatSettings[] = {
     {"NoiseScale", &Config::noiseScale, 0.001f, 1.0f},
     {"NoiseWindSpeed", &Config::noiseWindSpeed, 0.0f, 10.0f},
     {"GodRays", &Config::godRays, 0.0f, 4.0f},
+    {"GodRayCharacterSmoothing", &Config::godRayCharacterSmoothing, 0.0f, 1.0f},
     {"FarClipMax", &Config::farClipMax, 0.0f, kEngineFarClipMax},
     {"MaxDistance", &Config::maxDistance, 200.0f, 5000.0f},
     {"Temporal", &Config::temporal, 0.0f, 0.97f},

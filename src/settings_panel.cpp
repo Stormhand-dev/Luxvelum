@@ -353,6 +353,10 @@ bool DrawLight(Config& c)
     changed |= Slider("God rays", c.godRays, 0.0f, 4.0f, "%.2f",
                       "Shafts of light through gaps in trees, buildings and terrain in front of the sun, 0 = off. An "
                       "open sky, its clouds included, gets none; the glow around the sun is Sun scatter's");
+    changed |= Slider("God rays around you", c.godRayCharacterSmoothing, 0.0f, 1.0f, "%.2f",
+                      "Fades the god rays where your own character hides most of what lies behind it, which calms "
+                      "their flicker around it while you or the camera move; 0 = no fade, 1 = the most, at the cost "
+                      "of fewer rays just around and behind it");
     changed |= Toggle("Glow compensation", c.glowCompensation,
                       "Pre-compensate the fog for the client's full-screen glow, which otherwise bleaches bright fog "
                       "around the sun to white. The fog itself only with linear light, while it blends over a copy "

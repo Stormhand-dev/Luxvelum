@@ -9,6 +9,8 @@ static const float kArcStepRadians = 0.044;
 static const float kLeastOpenSky = 1.0 / 255;
 static const float kLeastSeenPastTheCharacter = 4.0 / 255;
 static const float kNoSampleSeen = 2;
+static const float kFadeStartsSeen = 0.5;
+static const float kFadeEndsSeen = 0.9;
 
 float2 SunTexel()
 {
@@ -23,6 +25,20 @@ float2 TargetTexelSize()
 bool KeepsTheCharacterApart()
 {
     return cShaftArc.z > 0.5;
+}
+
+float SmoothingAroundTheCharacter()
+{
+    return cShaftArc.w;
+}
+
+float FadeAroundTheCharacter(float2 texel)
+{
+    if (!KeepsTheCharacterApart() || SmoothingAroundTheCharacter() <= 0)
+        return 1;
+    float seen = tex2Dlod(sOpenWithoutTheCharacter, float4(texel * TargetTexelSize(), 0, 0)).r;
+    float smoothing = SmoothingAroundTheCharacter();
+    return smoothstep(kFadeStartsSeen * smoothing, kFadeEndsSeen * smoothing, seen);
 }
 
 float4 RaysSeenPastTheCharacterAt(float2 texel)
@@ -67,5 +83,5 @@ float4 main(float2 rayTexel : VPOS) : COLOR0
     float shadowEitherSide =
         max(LeastOpenSkyOnOneSide(fromSun, kArcStepRadians), LeastOpenSkyOnOneSide(fromSun, -kArcStepRadians));
     float shaftShare = saturate((rays.a - shadowEitherSide) / max(rays.a, kLeastOpenSky));
-    return float4(rays.rgb * shaftShare, 1);
+    return float4(rays.rgb * shaftShare * FadeAroundTheCharacter(texel), 1);
 }
