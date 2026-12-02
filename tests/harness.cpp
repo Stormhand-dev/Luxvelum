@@ -2328,6 +2328,8 @@ void CheckTheDllStaysLoadedAfterFreeLibrary(const std::wstring& outDir)
           "cannot unmap the code its hooks call");
 }
 
+constexpr float kGodRaysCeiling = 8.0f;
+
 void CheckSettingsSaveKeepsTheIni(const std::wstring& outDir, const std::wstring& shippedIni)
 {
     const std::wstring savedIni = FullPath(outDir + L"\\saved.ini");
@@ -2360,8 +2362,8 @@ void CheckSettingsSaveKeepsTheIni(const std::wstring& outDir, const std::wstring
     edited.godRays = 99.0f;
     store.Apply(edited);
     const Config applied = store.Get();
-    Check(applied.enable == shipped.enable && applied.overlay == shipped.overlay && applied.godRays == 4.0f &&
-              store.HasUnsavedChanges(),
+    Check(applied.enable == shipped.enable && applied.overlay == shipped.overlay &&
+              applied.godRays == kGodRaysCeiling && store.HasUnsavedChanges(),
           "overlay edits keep the restart-only switches and are clamped like the INI");
     Check(store.Save() && !store.HasUnsavedChanges(), "overlay settings save to the INI");
 
