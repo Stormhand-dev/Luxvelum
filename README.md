@@ -296,10 +296,17 @@ colour with the character black, the blur carries them premultiplied, and the sh
 before it compares. In the model, with the sun at the tree line, the shaft energy was 92 with the character counted
 open, 133 with build 20 and 183 now against 203 without the character; with the sun behind it over an open sky none, and
 with the sun just beside it at most 5/255 at God rays 4; the shafts 16 texels below a character in front of trunks kept
-231 of 212 and 114 of 185. Without a second target the passes treat the character as blocking, which the log says. The
-harness adds a check with the sun behind the character's shoulders over an open sky, allowing no more change than the
-open sky alone (0.5/255 on average, 3/255 at most); it was not run for this change, since the session has no Direct3D
-device, and the in-game result is the owner's test.
+231 of 212 and 114 of 185. With test build 21 the owner still saw a flicker around the character while he or the camera
+moved, at every value of a fade tried in build 22, while the shafts between the trees, with the camera zoomed into the
+character's eyes, behave naturally (2026-12-02). The composites drew the rays on every pixel whose one depth sample
+missed the character and on none whose sample hit it, while the scene they blend over carries the client's multisampled,
+antialiased silhouette: the rays' edge was aliased, a staircase along the outline that crawls as it moves. They now
+weigh the rays by the share of the character among the pixel (one half) and its four neighbours (one eighth each), so
+the edge fades over about a pixel like the silhouette; outside the character's screen box only the pixel is tested.
+Without a second target the passes treat the character as blocking, which the log says. The harness adds a check with
+the sun behind the character's shoulders over an open sky, allowing no more change than the open sky alone (0.5/255 on
+average, 3/255 at most); it was not run for this change, since the session has no Direct3D device, and the in-game
+result is the owner's test.
 
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays

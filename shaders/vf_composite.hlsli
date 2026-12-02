@@ -24,6 +24,9 @@ static const float3 kOpenSkyColour = float3(0.25, 0.45, 0.9);
 static const float3 kOccluderColour = float3(0.12, 0.12, 0.12);
 static const float3 kCharacterBoxColour = float3(0, 1, 0);
 static const float kCharacterBoxLineWidth = 2;
+static const float kCentreCoverage = 0.5;
+static const float kNeighbourCoverage = 0.125;
+static const float kCharacterEdgeReach = 1;
 static const float4 kFullResolutionMarchColour = float4(1, 0, 1, 1);
 static bool gMarchedAtFullResolution = false;
 static const float kSameSurfaceAbsoluteDepth = 0.5;
@@ -333,13 +336,34 @@ float4 DepthAwareUpsample(float2 pixel, float depth, float viewZ)
     return FogWithoutMatchingTap(pixel, depth, viewZ);
 }
 
+bool OnTheCharacterAt(float2 pixel)
+{
+    float2 clamped = clamp(pixel, ViewportOrigin() + 0.5, ViewportOrigin() + ViewportSize() - 0.5);
+    return OnTheOwnCharacter(clamped, SampleDepth(sDepth, clamped), cCharacterBox, cCharacterFocus, cCharacterHeights);
+}
+
+float CharacterCoverage(float2 pixel, float depth)
+{
+    bool centre = OnTheOwnCharacter(pixel, depth, cCharacterBox, cCharacterFocus, cCharacterHeights);
+    if (any(pixel < cCharacterBox.xy - kCharacterEdgeReach) || any(pixel > cCharacterBox.zw + kCharacterEdgeReach))
+        return centre ? 1 : 0;
+    float coverage = centre ? kCentreCoverage : 0;
+    coverage += OnTheCharacterAt(pixel + float2(-1, 0)) ? kNeighbourCoverage : 0;
+    coverage += OnTheCharacterAt(pixel + float2(1, 0)) ? kNeighbourCoverage : 0;
+    coverage += OnTheCharacterAt(pixel + float2(0, -1)) ? kNeighbourCoverage : 0;
+    coverage += OnTheCharacterAt(pixel + float2(0, 1)) ? kNeighbourCoverage : 0;
+    return coverage;
+}
+
 float3 DisplaySpaceGodRays(float2 viewportUv, float2 pixel, float depth)
 {
     float3 godRays = 0;
     [branch] if (GodRayStrength() > 0)
     {
-        [branch] if (!OnTheOwnCharacter(pixel, depth, cCharacterBox, cCharacterFocus, cCharacterHeights))
-            godRays = tex2Dlod(sGodRays, float4(viewportUv, 0, 0)).rgb * cGodRayColour.rgb * GodRayStrength();
+        float uncovered = 1 - CharacterCoverage(pixel, depth);
+        [branch] if (uncovered > 0)
+            godRays = tex2Dlod(sGodRays, float4(viewportUv, 0, 0)).rgb * cGodRayColour.rgb * GodRayStrength() *
+                      uncovered;
     }
     return godRays;
 }
