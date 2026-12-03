@@ -1635,8 +1635,8 @@ A player's log of 2026-12-03 showed the same 844-byte shader taken for grass and
 e", "Error \"syntax error\" from bison". That message is Wine's own shader assembler
 (`dlls/d3dcompiler_43/asmshader.y`), so the game ran under Wine or Proton with Wine's built-in `d3dcompiler_47.dll`,
 whose disassembly writes the `def c13` floats with exponents its assembler cannot read (Wine bug reports quote the same
-message). Since test build v1.2.0-test.1 a failed assembly is logged with the line it names and retried once with every float
-written as a plain decimal; Microsoft's compiler, which writes plain decimals, never takes the retry. Under Wine,
+message). Since test build v1.2.0-test.1 a failed assembly is logged with the line it names and retried once with every
+float written as a plain decimal; Microsoft's compiler, which writes plain decimals, never takes the retry. Under Wine,
 Microsoft's compiler (`winetricks d3dcompiler_47`, or protontricks for the game's prefix) makes the first attempt
 succeed.
 
