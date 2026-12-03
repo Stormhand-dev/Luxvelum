@@ -942,6 +942,21 @@ int CurrentMapId()
     }
 }
 
+bool ReadCameraFocus(float* position)
+{
+    if (g_cameraFocus != kCameraFocus)
+        return false;
+    __try
+    {
+        ReadFloats(kCameraFocus, position, 3);
+        return Finite(position, 3);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
 bool ReadCameraPosition(float* position)
 {
     __try

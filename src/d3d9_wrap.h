@@ -32,6 +32,8 @@ bool RenderFog(FogDevice* device, const FrameInputs& in, const Config& cfg, cons
 bool RenderFog(FogDevice* device, const FrameInputs& in, const Config& cfg, FogPass pass, const char** skipReason);
 bool FogReadyToRender(FogDevice* device, const D3DVIEWPORT9& vp, const char** skipReason);
 bool RenderGodRaysAfterWorld(FogDevice* device, const char** skipReason);
+bool TakeGodRaySourceBeforeTheCharacter(FogDevice* device, const char** skipReason);
+void ForgetGodRaySourceBeforeTheCharacter(FogDevice* device);
 StockFogFit LastStockFogFit(FogDevice* device);
 bool AdaptiveLightingHistory(FogDevice* device);
 bool FogHistoryValid(FogDevice* device);

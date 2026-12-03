@@ -67,7 +67,7 @@ struct BoolSetting
 const IntSetting kIntSettings[] = {
     {"Quality", &Config::quality, 1, 3},     {"StockFog", &Config::stockFog, 0, 1},
     {"DataMode", &Config::dataMode, 0, 1},   {"ColorSpace", &Config::colorSpace, 0, 1},
-    {"DebugView", &Config::debugView, 0, 4}, {"LogLevel", &Config::logLevel, 0, 2},
+    {"DebugView", &Config::debugView, 0, 5}, {"LogLevel", &Config::logLevel, 0, 2},
     {"ClassicPhase", &Config::classicPhase, 0, 1},
     {"OutlandClassicFog", &Config::outlandClassicFog, 0, 1},
     {"NorthrendClassicFog", &Config::northrendClassicFog, 0, 1},
@@ -88,6 +88,7 @@ const IntSetting kWaterIntSettings[] = {
 
 const FloatSetting kFloatSettings[] = {
     {"Density", &Config::density, 0.0f, 10.0f},
+    {"GrassWindStrength", &Config::grassWindStrength, 0.0f, 5.0f},
     {"AzerothDensity", &Config::azerothDensity, 0.0f, 10.0f},
     {"OutlandDensity", &Config::outlandDensity, 0.0f, 10.0f},
     {"NorthrendDensity", &Config::northrendDensity, 0.0f, 10.0f},
@@ -115,7 +116,7 @@ const FloatSetting kFloatSettings[] = {
     {"NoiseAmount", &Config::noiseAmount, 0.0f, 1.0f},
     {"NoiseScale", &Config::noiseScale, 0.001f, 1.0f},
     {"NoiseWindSpeed", &Config::noiseWindSpeed, 0.0f, 10.0f},
-    {"GodRays", &Config::godRays, 0.0f, 4.0f},
+    {"GodRays", &Config::godRays, 0.0f, 8.0f},
     {"FarClipMax", &Config::farClipMax, 0.0f, kEngineFarClipMax},
     {"MaxDistance", &Config::maxDistance, 200.0f, 5000.0f},
     {"Temporal", &Config::temporal, 0.0f, 0.97f},
@@ -129,6 +130,7 @@ const FloatSetting kWaterFloatSettings[] = {
     {"WaterReflectionWaviness", &Config::waterReflectionWaviness, 0.0f, 1.0f},
     {"WaterSpecular", &Config::waterSpecular, 0.0f, 4.0f},
     {"WaterMoonGlint", &Config::waterMoonGlint, 0.0f, 10.0f},
+    {"WaterGlintWidth", &Config::waterGlintWidth, 0.0f, 10.0f},
     {"WaterClarity", &Config::waterClarity, 0.25f, 4.0f},
     {"WaterZoneColors", &Config::waterZoneColors, 0.0f, 1.0f},
     {"WaterRipples", &Config::waterRipples, 0.0f, 2.0f},
@@ -140,7 +142,8 @@ const BoolSetting kBoolSettings[] = {
     {"LiquidDepth", &Config::liquidDepth},           {"SunMarker", &Config::sunMarker},
     {"Water", &Config::water},                       {"Multisampling", &Config::multisampling},
     {"DxvkAmdVendor", &Config::dxvkAmdVendor},       {"ClassicNoise", &Config::classicNoise},
-    {"TransparentFog", &Config::transparentFog},
+    {"TransparentFog", &Config::transparentFog},     {"GrassWind", &Config::grassWind},
+    {"GrassParting", &Config::grassParting},
 };
 
 const BoolSetting kWaterBoolSettings[] = {

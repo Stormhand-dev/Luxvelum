@@ -83,6 +83,9 @@ struct Config
     bool liquidDepth = true;
     bool multisampling = true;
     bool dxvkAmdVendor = true;
+    bool grassWind = true;
+    bool grassParting = true;
+    float grassWindStrength = 1.0f;
     int debugView = 0;
     bool sunMarker = false;
     int logLevel = 1;
@@ -95,6 +98,7 @@ struct Config
     float waterReflectionWaviness = 0.35f;
     float waterSpecular = 1.0f;
     float waterMoonGlint = 6.0f;
+    float waterGlintWidth = 1.0f;
     float waterClarity = 1.0f;
     float waterZoneColors = 0.5f;
     float waterRipples = 0.5f;

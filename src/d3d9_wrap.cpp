@@ -1,13 +1,20 @@
 #include "d3d9_wrap.h"
 
 #include "client_ripple_sprites.h"
+#include "engine.h"
+#include "grass_wind.h"
 #include "log.h"
+#include "luxvelum_switch.h"
 #include "msaa_depth.h"
 #include "overlay.h"
 #include "renderer.h"
+#include "vertex_shader_survey.h"
 #include "water_renderer.h"
 
 #include <cstdio>
+#include <cstring>
+#include <unordered_set>
+#include <vector>
 
 namespace
 {
@@ -136,6 +143,8 @@ public:
     bool ReadSceneDepth(const DepthTexel* texels, int count, float* values);
     bool Render(const FrameInputs& in, const Config& cfg, FogPass pass, const char** skip);
     bool RenderGodRaysAfterWorld(const char** skip);
+    bool TakeGodRaySourceBeforeTheCharacter(const char** skip);
+    void ForgetGodRaySourceBeforeTheCharacter() { m_renderer.ForgetGodRaySourceBeforeTheCharacter(); }
     bool ReadyToRender(const D3DVIEWPORT9& vp, const char** skip);
     const StockFogFit& LastStockFogFit() const { return m_renderer.LastStockFogFit(); }
     bool AdaptiveLightingHistory() const { return m_renderer.AdaptiveLightingHistory(); }
@@ -440,11 +449,29 @@ public:
     HRESULT STDMETHODCALLTYPE GetFVF(DWORD* fvf) override { return m_real->GetFVF(fvf); }
     HRESULT STDMETHODCALLTYPE CreateVertexShader(const DWORD* code, IDirect3DVertexShader9** out) override
     {
-        return m_real->CreateVertexShader(code, out);
+        const std::vector<uint32_t>* swaying = SwayingGrassShader(code);
+        HRESULT hr = swaying ? m_real->CreateVertexShader(reinterpret_cast<const DWORD*>(swaying->data()), out)
+                             : E_FAIL;
+        const bool sways = SUCCEEDED(hr);
+        if (!sways)
+            hr = m_real->CreateVertexShader(code, out);
+        if (SUCCEEDED(hr))
+            SurveyCreatedVertexShader(reinterpret_cast<const uint32_t*>(code), out ? *out : nullptr);
+        if (sways && out && *out)
+            m_grassShaders.insert(*out);
+        return hr;
     }
     HRESULT STDMETHODCALLTYPE SetVertexShader(IDirect3DVertexShader9* s) override
     {
-        return m_real->SetVertexShader(s);
+        SurveyBoundVertexShader(s);
+        const HRESULT hr = m_real->SetVertexShader(s);
+        const bool grass = s && m_grassShaders.count(s) > 0;
+        if (grass)
+            WriteGrassWind();
+        else if (m_grassBound)
+            RestoreClientGrassBlock();
+        m_grassBound = grass;
+        return hr;
     }
     HRESULT STDMETHODCALLTYPE GetVertexShader(IDirect3DVertexShader9** out) override
     {
@@ -452,7 +479,12 @@ public:
     }
     HRESULT STDMETHODCALLTYPE SetVertexShaderConstantF(UINT r, const float* d, UINT n) override
     {
-        return m_real->SetVertexShaderConstantF(r, d, n);
+        SurveyVertexConstants(r, n);
+        KeepClientGrassBlock(r, d, n);
+        const HRESULT hr = m_real->SetVertexShaderConstantF(r, d, n);
+        if (m_grassBound && OverlapsGrassConstants(r, n))
+            WriteGrassWind();
+        return hr;
     }
     HRESULT STDMETHODCALLTYPE GetVertexShaderConstantF(UINT r, float* d, UINT n) override
     {
@@ -542,6 +574,43 @@ public:
 
 private:
     ~FogDevice();
+    static const std::vector<uint32_t>* SwayingGrassShader(const DWORD* code)
+    {
+        if (!code)
+            return nullptr;
+        const uint32_t* tokens = reinterpret_cast<const uint32_t*>(code);
+        const uint32_t bytes = ShaderCodeBytes(tokens, kMaxSurveyedShaderTokens);
+        return SwayingGrassShaderFor(tokens, bytes);
+    }
+    void KeepClientGrassBlock(UINT start, const float* data, UINT count)
+    {
+        if (!data)
+            return;
+        for (UINT i = 0; i < count; ++i)
+        {
+            const UINT reg = start + i;
+            if (reg >= kGrassConstantFirst && reg <= kGrassConstantLast)
+                std::memcpy(m_clientGrassBlock[reg - kGrassConstantFirst], data + 4 * i, 4 * sizeof(float));
+        }
+    }
+    void RestoreClientGrassBlock()
+    {
+        m_real->SetVertexShaderConstantF(kGrassConstantFirst, &m_clientGrassBlock[0][0], kGrassConstantCount);
+    }
+    void WriteGrassWind()
+    {
+        GrassWindFrame frame = {};
+        if (!engine::ReadCameraPosition(frame.camera))
+            return;
+        frame.focusValid = engine::ReadCameraFocus(frame.focus);
+        frame.seconds = static_cast<double>(GetTickCount64()) * kSecondsPerTick;
+        const Config& cfg = GlobalConfig().Get();
+        const bool on = !LuxvelumSwitchedOff();
+        const GrassWindTuning tuning = {on && cfg.grassWind, on && cfg.grassParting, cfg.grassWindStrength};
+        float rows[kGrassConstantCount][4];
+        GrassWindConstants(frame, tuning, rows);
+        m_real->SetVertexShaderConstantF(kGrassConstantFirst, &rows[0][0], kGrassConstantCount);
+    }
     void ReleaseDepth();
     bool BindFallbackDepth();
     HRESULT ResetUnchanged(D3DPRESENT_PARAMETERS* pp, const D3DPRESENT_PARAMETERS& requested);
@@ -583,6 +652,9 @@ private:
     Renderer m_renderer;
     WaterRenderer m_water;
     GradingRenderer m_grading;
+    std::unordered_set<IDirect3DVertexShader9*> m_grassShaders;
+    bool m_grassBound = false;
+    float m_clientGrassBlock[kGrassConstantCount][4] = {};
 };
 
 namespace
@@ -1195,6 +1267,14 @@ bool FogDevice::RenderGodRaysAfterWorld(const char** skip)
     return ok;
 }
 
+bool FogDevice::TakeGodRaySourceBeforeTheCharacter(const char** skip)
+{
+    const bool ok = FogActive() && m_renderer.TakeGodRaySourceBeforeTheCharacter(m_real, Depth());
+    if (skip)
+        *skip = FogActive() ? m_renderer.LastSkipReason() : "fog inactive";
+    return ok;
+}
+
 bool FogDevice::BeginWater(const FrameInputs& in, const WaterInputs& water, const Config& cfg, const char** skip)
 {
     AbortWater();
@@ -1341,6 +1421,21 @@ bool RenderGodRaysAfterWorld(FogDevice* device, const char** skipReason)
     if (skipReason)
         *skipReason = "no fog device";
     return false;
+}
+
+bool TakeGodRaySourceBeforeTheCharacter(FogDevice* device, const char** skipReason)
+{
+    if (device)
+        return device->TakeGodRaySourceBeforeTheCharacter(skipReason);
+    if (skipReason)
+        *skipReason = "no fog device";
+    return false;
+}
+
+void ForgetGodRaySourceBeforeTheCharacter(FogDevice* device)
+{
+    if (device)
+        device->ForgetGodRaySourceBeforeTheCharacter();
 }
 
 StockFogFit LastStockFogFit(FogDevice* device)

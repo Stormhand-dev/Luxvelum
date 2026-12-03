@@ -6,7 +6,11 @@
 #include "client_map.h"
 #include "client_ripple_sprites.h"
 #include "config.h"
+#include "character_last.h"
+#include "draw_order_survey.h"
 #include "dxvk_vendor.h"
+#include "vertex_shader_survey.h"
+#include "grass_wind.h"
 #include "engine.h"
 #include "fog_data.h"
 #include "fog_data_choice.h"
@@ -55,6 +59,7 @@ extern "C" __declspec(dllimport) int __cdecl vf_test_get_proc_address_slot_holds
 extern "C" __declspec(dllimport) void __cdecl vf_test_set_config(const Config*);
 extern "C" __declspec(dllimport) void __cdecl vf_test_get_config(Config*);
 extern "C" __declspec(dllimport) int __cdecl vf_test_render(const FrameInputs*, const char**);
+extern "C" __declspec(dllimport) int __cdecl vf_test_take_ray_source_before_the_character();
 extern "C" __declspec(dllimport) int __cdecl vf_test_adaptive_lighting_history();
 extern "C" __declspec(dllimport) void __cdecl vf_test_drawn_fog_shaders(IDirect3DPixelShader9**,
                                                                         IDirect3DPixelShader9**,
@@ -2323,6 +2328,8 @@ void CheckTheDllStaysLoadedAfterFreeLibrary(const std::wstring& outDir)
           "cannot unmap the code its hooks call");
 }
 
+constexpr float kGodRaysCeiling = 8.0f;
+
 void CheckSettingsSaveKeepsTheIni(const std::wstring& outDir, const std::wstring& shippedIni)
 {
     const std::wstring savedIni = FullPath(outDir + L"\\saved.ini");
@@ -2355,8 +2362,8 @@ void CheckSettingsSaveKeepsTheIni(const std::wstring& outDir, const std::wstring
     edited.godRays = 99.0f;
     store.Apply(edited);
     const Config applied = store.Get();
-    Check(applied.enable == shipped.enable && applied.overlay == shipped.overlay && applied.godRays == 4.0f &&
-              store.HasUnsavedChanges(),
+    Check(applied.enable == shipped.enable && applied.overlay == shipped.overlay &&
+              applied.godRays == kGodRaysCeiling && store.HasUnsavedChanges(),
           "overlay edits keep the restart-only switches and are clamped like the INI");
     Check(store.Save() && !store.HasUnsavedChanges(), "overlay settings save to the INI");
 
@@ -3263,6 +3270,9 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "client_light_stay_checks.h"
 #include "fog_data_choice_checks.h"
 #include "dxvk_vendor_checks.h"
+#include "vertex_shader_survey_checks.h"
+#include "draw_order_survey_checks.h"
+#include "grass_wind_checks.h"
 #include "client_map_checks.h"
 #include "camera_focus_checks.h"
 #include "noise_variation_checks.h"
@@ -3609,6 +3619,10 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     fog_data_choice_checks::CheckClientIntBandReads();
     fog_data_choice_checks::CheckFogDataChoice();
     dxvk_vendor_checks::CheckDxvkVendor();
+    vertex_shader_survey_checks::CheckVertexShaderSurvey();
+    draw_order_survey_checks::CheckTheOwnCharacterIsFoundInTheDrawOrder();
+    draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
+    grass_wind_checks::CheckGrassWind();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
         camera_focus_checks::CheckTheCharacterBoxFollowsTheFocus();
@@ -3700,6 +3714,10 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     fog_data_choice_checks::CheckClientIntBandReads();
     fog_data_choice_checks::CheckFogDataChoice();
     dxvk_vendor_checks::CheckDxvkVendor();
+    vertex_shader_survey_checks::CheckVertexShaderSurvey();
+    draw_order_survey_checks::CheckTheOwnCharacterIsFoundInTheDrawOrder();
+    draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
+    grass_wind_checks::CheckGrassWind();
     client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
     camera_focus_checks::CheckTheFocusFollowsTheClientStores();
     camera_focus_checks::CheckTheCharacterBoxFollowsTheFocus();
@@ -3721,6 +3739,8 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     god_ray_shafts::CheckGodRaysAddOnlyShafts(h, outDir);
     god_ray_shafts::CheckTheOwnCharacterCastsNoShafts(h, outDir);
     god_ray_shafts::CheckTrunksBesideTheOwnCharacterKeepTheirShafts(h, outDir);
+    god_ray_shafts::CheckTheOwnCharacterInFrontOfTheSunCastsNoShafts(h, outDir);
+    god_ray_shafts::CheckTheRaySourceTakenBeforeTheCharacterKeepsTheShaftsBehindIt(h, outDir);
     classic_phase::CheckSunsetHaloKeepsItsHue(h, FullPath(iniPath));
     water_fft_checks::CheckWaterFft(h.dev);
     water_mask_packing_checks::CheckWaveFoamMaskPacking(h.dev);

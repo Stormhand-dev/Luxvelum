@@ -83,7 +83,7 @@ fog lights that flickered or went out:
 - **See-through effects in the fog** (`TransparentFog=1`, on by default): the fog is drawn before particles, spell
   effects and other see-through models, which take a linear fog fitted to it by their own distance, as in the stock
   client, instead of the fog of the scene behind them; lamp glows fade with distance (see Transparent fog).
-- **Opt-in** (all off when the key is missing; the shipped INI grades at `ColorGrading=0.5`): Forever's per-light glow
+- **Opt-in** (all off when the key is missing; the shipped INI grades at `ColorGrading=1`): Forever's per-light glow
   amount (`ForeverGlow`) and colour curve (`ColorGrading`) where Classic lights cover the camera, and an
   energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`).
 
@@ -271,6 +271,99 @@ ground and leaves inside the cylinder count as open sky, and the composites test
 multisampling the rays' edge along the character is not antialiased. An open plain with nothing in front of the sun has
 no shafts by design; the glow around the sun there is Sun scatter's and the client's.
 
+**The own character's mark in the shafts.** The owner saw rays that seemed to come out of his character and follow it,
+at sunset among the trees of Tirisfal Glades with the sun low behind or beside it, most clearly while the camera or the
+character moved; God rays 0 removed them (2026-12-01, videos). Three changes tried that day were reverted: leaving the
+character's samples out of the light the blur spreads (test build 15, no visible change); giving each of them the first
+sample past it toward the sun and counting it as blocked when none is found (build 16, rays fanning out of its outline
+with the sun behind it); and counting those as open sky with the colour beside the character (build 17, the fan brighter
+still). `DebugView=5` (build 19) paints, with the composite's own test, the one the mask makes at each depth sample, the
+own character in magenta, open sky in blue, every other surface that can block the sun in dark grey, the character's
+screen box as a green line and the god rays over the sky and the grey. The owner's screenshots with the sun low behind
+the character showed the whole character magenta, with the ground within 3 yards of its feet, and the box the whole
+viewport, the camera being that close; to him the character carried an aura that covered the rays. A NumPy model of the
+mask, blur and shaft passes with the sun at a tree line behind the character showed why: counted as open sky in the
+arcs, the character and that ground hid the trees behind them from the arcs, so the arcs beside the character found no
+shadow on that side and the trees' shafts near it went out (shaft energy 92 against 203 without the character). Test
+build 20 left the character's samples out of the arcs only: the second target held the share of each ray texel seen past
+the character (red) and its sky share (alpha), and the shaft pass took an arc sample's open sky as alpha over red,
+leaving samples with less than 4/255 seen out of the minimum and a side with none left without shadow. The owner found
+it a little better (2026-12-01, videos): the texel's own share still counted the character as blocking, so the sky
+between the character and the trees beside it made a gap with the character as one edge, and its shafts still started at
+the character's outline. Now the light is kept apart too, as test build 15 did: the mask premultiplies the bright sky
+and the sky share by the share seen past the character, taking a source texel's colour over that share as the sky's
+colour with the character black, the blur carries them premultiplied, and the shaft pass divides by the blurred share
+before it compares. In the model, with the sun at the tree line, the shaft energy was 92 with the character counted
+open, 133 with build 20 and 183 now against 203 without the character; with the sun behind it over an open sky none, and
+with the sun just beside it at most 5/255 at God rays 4; the shafts 16 texels below a character in front of trunks kept
+231 of 212 and 114 of 185. With test build 21 the owner still saw a flicker around the character while he or the camera
+moved, at every value of a fade tried in build 22, while the shafts between the trees, with the camera zoomed into the
+character's eyes, behave naturally (2026-12-02). The composites drew the rays on every pixel whose one depth sample
+missed the character and on none whose sample hit it, while the scene they blend over carries the client's multisampled,
+antialiased silhouette: the rays' edge was aliased, a staircase along the outline that crawls as it moves. The late
+composite, which draws the rays after the early fog composite, now weighs them by the share of the character among the
+pixel (one half) and its four neighbours (one eighth each), so the edge fades over about a pixel like the silhouette;
+outside the character's screen box only the pixel is tested. The fog composite, which draws them under water, with a
+debug view or without the early composite, keeps the single test: with four more character tests its full-resolution lit
+variant exceeds the 32 temporary registers of ps_3_0. The owner saw no change with test build 23, and in his video of
+2026-12-02 the tip of the staff cast rays at moments while the character seemed to give off rays that followed it. Test
+build 24 left out of the mask every source texel (2x2 pixels) with a depth sample of the character's within one sample,
+so that the half-resolution ray source, whose colour the client's 4x multisampling blends along the outline while the
+RESZ depth holds one sample, would never mix the character's colour into the sky. It was much worse (his video, the
+camera low behind the character with the sun behind it): bright shafts ran from the outline wherever the sky beside it
+showed, since the brightest sky near the hidden sun lies right at the outline and the share seen there is small. It was
+reverted; the code is that of build 23. Without a second target the passes treat the character as blocking, which the
+log says. The harness adds a check with the sun behind the character's shoulders over an open sky, allowing no more
+change than the open sky alone (0.5/255 on average, 3/255 at most); it was not run for this change, since the session
+has no Direct3D device, and the in-game result is the owner's test.
+Reinstalled, build 23 looked the same to the owner (2026-12-02, screenshots with the sun low behind the character).
+Enlarged, the shafts past his shoulder showed a comb of teeth about 15 pixels apart, the step of the first blur pass
+(7.5% of the distance to the sun) there, and a bright fringe along his face and shoulder. Both follow from dividing by
+the share seen past the character: next to the outline the nearest blur samples, which weigh most, fall on the character
+and are left out, so the average comes from the samples nearer the sun, which are brighter, and each step of the first
+pass that crosses the outline shows as a tooth that jumps as he moves. In the NumPy model with the sun behind his
+shoulder the fringe reached 12% of the shaft brightness; 16 blur samples instead of 8 gave 14%, and the falloff applied
+after the blur 11%. Every estimate of the sky behind the character leaves a mark of its shape, since the frame does not
+hold that sky. The remedy under study is to take the ray source and depth before the client draws the own character. All
+opaque M2 models, trees and units alike, are drawn in one pass (see Opaque M2 order), so a log of the order of the
+batches comes first: each `Luxvelum.log` at `LogLevel=2` holds up to twelve `draw order survey` entries, the first
+10 seconds into the session and then every 15 seconds, one frame each. They name the M2 batches of the opaque pass and
+of the passes before and after the liquid in runs of `own` (the model whose root stands within half a yard of the camera
+focus), `attached` (models that share its camera distance within 3 yards of the focus, such as a staff) and `other`,
+with the camera distances of each run, and count the other batches and models drawn after the character in each pass.
+The owner's log of 2026-12-02 answered it: in four surveys the opaque pass drew 57 to 97 other batches, the character's
+24, then 32 to 79 others, one more of the character's and 183 to 229 others, at 0 to 1500 yards in no order of distance,
+so the character is drawn among the trees and taking the scene before its first batch would lose most of them; no model
+counted as attached, the staff among the others at 3 yards. Since the opaque pass draws with depth test and depth
+writes, its order does not change the picture, so test build 28 draws the character last instead: hooks on the pass's
+two list calls (see Opaque M2 order) hand each list to the DLL, which keeps the other elements in their order, draws
+them, and after the second list draws the character's elements of both. An element belongs to the character when the
+model it draws, or the model at the end of its parents (model `+0x48`, at most four steps), stands within half a yard of
+the camera focus; the survey uses the same test, so the staff counts as attached. A list stays as the client built it
+when an instanced group (type 2, which draws the next `+0x1C` indices as one) mixes the character with other models,
+when an element of type 4, which may merge with the next ones of its type, would meet another of that type or touch the
+character's, or when an element cannot be read. The split runs only with god rays on and a readable focus; the survey
+names the character's runs after it as `opaque M2 pass after the split`, and every 30 seconds the log counts the passes
+drawn so, the elements and models moved and the lists left as built. That build changes nothing on screen: the ray
+source is still taken after the world, and the next step takes it at the split.
+The owner's log of test build 28 (2026-12-02) showed the own character drawn last in every opaque pass that held it, 26
+of its batches from one root and one attached model (the staff) after 194 to 296 others, with no list left as built for
+a split group, a merging neighbour or an unreadable element; a second opaque pass each frame holds no element of the
+character. He saw nothing change on screen. Test build 29 takes the god rays' source there: when the whole character has
+been moved, the DLL copies the scene into the ray source and, after the multisampled depth copy, the depth into an R32F
+texture the size of the depth texture (`vf_depth_snapshot`), under the same state capture as the fog passes, and the
+frame's god rays then build their mask from these, with the character left out of nothing, since it is not in them.
+Where the character was not moved, or the viewport or targets changed, they take the scene after the world and estimate
+the sky behind the character as before. The composites still leave the rays off the character. `Luxvelum.log` times the
+copy as `ray source gpu` on the frame line and counts, every 30 seconds, the frames it was taken in and skipped in, with
+the last reason. The harness adds a check with the sun behind the character's shoulders and trunks behind it: away from
+the character (2 pixels around it left out) the rays must match those of the scene without it within 0.5/255 on average
+and 3/255 at most, and none may brighten the character; it was not run here, since the session has no Direct3D device,
+and the in-game result is the owner's test.
+In game (2026-12-02) the owner found the shafts around the character much improved, "practically solved": the log shows
+the source taken before the character in all 2066 frames of a 30-second window, none skipped in the world. From build 30
+the draw order survey runs only at `LogLevel=2`.
+
 **Hidden sun and moon.** A tester saw the moon's glow and the sun's glint on water shine through mountains
 (2026-11). The fog's forward scattering and the water's glint followed the light's direction alone; only the god rays
 saw occluders. The DLL now traces the client's own sight line every 0.05 s, with the world intersection the glare's
@@ -399,6 +492,14 @@ between the scene and the sky while the camera tilted, and stretched the piers a
 The march stops at the left and right edges too: before, a ray past them read the clamped edge column, so the ship
 at the screen's edge ghosted in the water while the camera turned. The gradient also fades in as a ray turns
 parallel to the screen, and takes over for rays toward the camera.
+The owner's Mulgore screenshots of 2026-12-02, taken with the camera low behind the character on the lake's bank, showed
+the staff mirrored in the water beside him: the march skipped the character as a hit, but the binary refinement between
+the last step in front of a hit and the hit itself still tested every depth, so a staff between those two steps on
+screen took the refinement and became the reflection; and a ray that stayed in front of the scene took the pixel where
+it left the screen even when that pixel was the character. Since test build 32 the refinement tests only geometry deeper
+than nine tenths of the water's depth too, and such a ray takes the last step that met that geometry, or the sky
+gradient where none did. The harness repeats its pole check with a low camera looking up past the pole at the far wall;
+it was not run here, since the session has no Direct3D device.
 
 **Ripples.** Units in the water drive Forever's local displacement recurrence, `next = 0.97·edge·(0.5·(L + D + R +
 U) − C.g)`, output `(next, C.r)` (R the height, G the previous one, edge `saturate(16·min(u, 1 − u, v, 1 − v))`), on
@@ -616,26 +717,31 @@ nearest keys that set one, wrapping past midnight (inferred). Glow and grading b
 placed light.
 
 The converted maps depend on the client's `LightIntBand`. Project Reforged ships it in two variants, with its optional
-"darker nights" patch and without; the darker variant scales the night keys of 10735 of its 15568 bands to about 0.66
-(median of the changed channels, as low as 0.09) and never empties the sun and moon band 9 of a light params that keeps
-it in the other, so the sunless decision is the same in both (2026-11-19, the owner's `LightIntBand_darker_nights` and
-`LightIntBand_sem_darker_nights`). Fog converted from one variant is therefore about a third too dark or too bright at
-night for a client with the other. `tools/convert_client_lights.py` writes 64 band probes into the file it makes: id,
-key 0 and colour of every n-th band (by id) whose first key is at midnight with a colour other than black, from the
-`LightIntBand` it converted from. Of the darker variant's 64 probes one matches the other variant. The package ships
-the darker variant as `fogdata.bin` and the other as `fogdata-without-darker-nights.bin` (2026-11-22, both from the
-owner's tables of 2026-11-18). With the variants converted into `fogdata.bin` and further `fogdata*.bin` files in
-`Data\Luxvelum`, Luxvelum reads the probes of every such file at start-up, scores each against the client's loaded
-`LightIntBand` at the first world frame after the table is loaded, and loads the file whose probes match best if more
-than half match; otherwise, and with a single file, `fogdata.bin` stays. The log names every file's score. The client
-keeps the table as a `WowClientDB` at `0x00AF49BC`, vtable `0x00A419E0`; its exit destructor at `0x009DCB90` installs
-that vtable and releases the table through `0x007EB1B0`. The loader at `0x007EB540` (vtable slot 2) checks the file's 34
-fields of 0x88 bytes (`DBFilesClient\LightIntBand.dbc` from `0x008BE100`), keeps the record count at `+0x08`, sets
-`+0x0C` to 0 and `+0x10` to `0x0FFFFFFF` before the records come in, and marks the table loaded at `+0x04`. Its record
-lookup at `0x007EB210` takes an id between `+0x10` (lowest) and `+0x0C` (highest) and reads the record pointer from the
-index at `+0x20`, `[+0x20 + (id − lowest)·4]`; a record is the file's: id, key count, 16 times, 16 colours at `+0x48`.
-The fog code calls it at `0x007EBF5D` with `ecx = 0x00AF49BC` and the id `params·18 − 17 + band`, the converter's
-numbering.
+"darker nights" patch and without. The darker variant 2.0 (2026-11-30) changes 5515 of its 15568 bands; at midnight the
+changed channels hold about 0.5 of the other variant's (median, as low as 0.44). It never empties the sun and moon band
+9 of a light params that keeps it in the other, so the sunless decision is the same in both (2026-12-01, the owner's
+`LightIntBand_darker_nights` and `LightIntBand_sem_darker_nights`). Fog converted from one variant is therefore too dark
+or too bright at night for a client with the other. `tools/convert_client_lights.py` writes 64 band probes into the file
+it makes: id, key 0 and colour of every n-th band (by id) whose first key is at midnight with a colour other than black,
+from the `LightIntBand` it converted from. The darker file's probes match all 64 of its own variant's bands and 34 of
+the other's; the other file's match 63 and 35. The fog data of 2026-11-22 came from the first darker variant; with the
+variant 2.0 its probes matched 1 of 64, the other file's 35, so Luxvelum loaded the fog for the nights without darker
+nights. Since 2026-12-01 Project Reforged's tables carry the WoW Forever direct and ambient light (bands 0 and 1) on the
+Classic maps, except Ashenvale, Duskwood, Teldrassil and Darnassus; none of the probes falls on those bands, and the
+converted maps take their templates' direct colour from bands 0 and 1, so the package converts from the tables of
+2026-11-30 before that change (median shift of the Northrend layers' diffuse colour otherwise: 26 of 255). The package
+ships the darker variant as `fogdata.bin` and the other as `fogdata-without-darker-nights.bin` (2026-12-01). With the
+variants converted into `fogdata.bin` and further `fogdata*.bin` files in `Data\Luxvelum`, Luxvelum reads the probes of
+every such file at start-up, scores each against the client's loaded `LightIntBand` at the first world frame after the
+table is loaded, and loads the file whose probes match best if more than half match; otherwise, and with a single file,
+`fogdata.bin` stays. The log names every file's score. The client keeps the table as a `WowClientDB` at `0x00AF49BC`,
+vtable `0x00A419E0`; its exit destructor at `0x009DCB90` installs that vtable and releases the table through
+`0x007EB1B0`. The loader at `0x007EB540` (vtable slot 2) checks the file's 34 fields of 0x88 bytes
+(`DBFilesClient\LightIntBand.dbc` from `0x008BE100`), keeps the record count at `+0x08`, sets `+0x0C` to 0 and `+0x10`
+to `0x0FFFFFFF` before the records come in, and marks the table loaded at `+0x04`. Its record lookup at `0x007EB210`
+takes an id between `+0x10` (lowest) and `+0x0C` (highest) and reads the record pointer from the index at `+0x20`,
+`[+0x20 + (id − lowest)·4]`; a record is the file's: id, key count, 16 times, 16 colours at `+0x48`. The fog code calls
+it at `0x007EBF5D` with `ecx = 0x00AF49BC` and the id `params·18 − 17 + band`, the converter's numbering.
 
 ## Forever water data
 
@@ -861,6 +967,21 @@ Engine notes behind the code:
   00`), as `+0x88` (`0x82E3A2 D9 9E 88 00 00 00`), or a parent's `+0x88` for an attached model. The DLL reads the
   translation row of `+0xB4` (`+0xE4`) as the model's world position and uses it only where its squared distance to
   the camera matches `+0x88` within 2% (at least 1 yd²), so an attached model keeps the screen's line.
+- Opaque M2 order. The opaque M2 pass `0x823CB0` (thiscall on the M2 scene, the pass index `p` on the stack) draws, when
+  bit `p` of scene `+0x144` is set (`0x823CC9 85 86 44 01 00 00`), the index list of count `[scene + 0x58 + 16p]` and
+  array `[scene + 0x5C + 16p]` over the draw elements at scene `+0x3C` through `0x823130` (`0x823D1F`), and for pass 0 a
+  second list, count `+0x48` and array `+0x4C` (`0x823D28`–`0x823D3B`). Trees and other doodads, units and their
+  attachments are all elements of that scene, so the own character is drawn among them. `0x823130`'s loop at `0x8239E0`
+  takes each element through the index array (`8B 04 BA`, element `= base + 0x44·index`), skips elements whose model
+  has `0x2000` at `+0x10` unless the type is 2 or 4 (`0x823A00 F7 42 10 00 20 00 00`), and dispatches the type 0..5
+  through the jump table `0x823C90` to `0x8203B0`, `0x820720`, `0x820AE0`, `0x820F40`, `0x8214E0` and `0x8230D0`. Each
+  batch's state passes `0x81FB10`, which runs without an early return to either the fog setter call `0x81FD15` or the
+  unfogged upload call `0x81FD29`; the draw order survey reads the model at `+0x60` in both hooks. `0x823130` is a
+  thiscall on the render state built at `[ebp − 0xBC]` of `0x823CB0` with four stack arguments (pass, elements, index
+  array, count; `ret 0x10`), returns at once for a count of 0 (`0x823139 83 7D 14 00`), and brackets its loop with the
+  Gx matrix stack pushes and pops, so the DLL calls it again for the parts of a list. The calls at `0x823D1F`
+  (`E8 0C F4 FF FF`) and `0x823D3B` (`E8 F0 F3 FF FF`) are the hooked sites. An attached model keeps its parent at
+  `+0x48` and takes the parent's `+0x88` (`0x82E36A 8B 46 48 85 C0 74 0E F6 40 04 01 75 08`).
 - M2 unfogged batch. The batch is `esi` throughout `0x81FB10` (`0x81FB18 8B F1`); seven calls reach it (`0x82040D`,
   `0x8209E6`, `0x820B3E`, `0x820FA6`, `0x8210CD`, `0x821606`, `0x82307D`). It reads the material
   (`0x81FB58 8B 8E 98 00 00 00`), takes mode 0 when its flags have 0x2 (`0x81FB61 F6 01 02`) or the lighting's fog
@@ -1324,8 +1445,8 @@ The Default column holds the built-in value that a key missing from the file tak
 from it in `FarClipMax=1583` and, since it took a tester's settings (2026-11-16), in `OverlayKey=Insert`, `Quality=1`,
 `Density=0.8`, `Haze=0.4`, `FarFog=0`, `NoiseAmount=0`, `NoiseScale=0.001`, `NoiseWindSpeed=0`, `ClassicNoise=1`,
 `OutlandDensity=0.5`, `NorthrendDensity=0.7`, `AzerothSkyColor=0.5`, `OutlandSkyColor=1`, `NorthrendSkyColor=1`,
-`TBCStartSkyColor=0.5`, `SunScatter=0.44`, `MoonScatter=0.5`, `ClassicExposure=0.6`, `LocalLightIntensity=1.4`,
-`OutlandLocalLights=4`, `LocalLightPhase=0.4`, `GodRays=2.5`, `ColorGrading=0.5`, `WaterWaves=0.5`, `WaterWind=1`,
+`TBCStartSkyColor=0.5`, `SunScatter=0.44`, `MoonScatter=0.5`, `ClassicExposure=1`, `LocalLightIntensity=1.4`,
+`OutlandLocalLights=4`, `LocalLightPhase=0.4`, `GodRays=4.84`, `ColorGrading=1`, `WaterWaves=0.5`, `WaterWind=1`,
 `WaterFoam=0.3`, `WaterReflections=0.5`, `WaterSpecular=1.5` and `WaterClarity=1.4`; since 2026-11-18, at the owner's
 choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering of `Quality=1` with `Temporal=0.85`.
 
@@ -1359,7 +1480,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
-| `GodRays` | 0 | Shafts of light through gaps in trees, buildings and terrain in front of the sun, 0 = off |
+| `GodRays` | 0 | Shafts of light through gaps in trees, buildings and terrain in front of the sun, 0 = off, up to 8 |
 | `GlowCompensation` | 1 | Pre-compensate for the client's glow: the fog with `ColorSpace=1`, else only the god rays |
 | `ForeverGlow` | 0 | 1 gives the client's glow Forever's per-light amount where Classic lights cover the camera |
 | `ColorGrading` | 0 | Strength 0..1 of Forever's per-light colour curve over the 3D view; 0 = off |
@@ -1369,7 +1490,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `Underwater` | 0 | Keep the effect under water |
 | `LiquidDepth` | 1 | Water surfaces write depth so fog uses their distance (always while modern water is drawn) |
 | `Multisampling` | 1 | Keep the game's Multisampling when its depth can be copied; 0 = multisampling off (see below) |
-| `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth |
+| `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth, 4 full-resolution march, 5 god-ray occluders |
 | `SunMarker` | 0 | Red dot where the light direction projects |
 | `LogLevel` | 1 | 0 errors, 1 info (frame summary with the fog's GPU time, depth probe; see Log), 2 debug |
 | `Water` | 1 | Modern water, 0 = the client's own water |
@@ -1379,12 +1500,30 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterFoam`, `WaterReflections` | 1, 1 | Foam and reflection strength 0..2 |
 | `WaterReflectionWaviness` | 0.35 | How far the wave slope bends the reflection rays 0..1; 0 = a mirror, 1 = the full wave normal. It leaves the waves alone, unlike `WaterWaves`; first labelled "Reflection distortion", renamed after the owner took it for a second wave height (2026-11-25), and not "ripple" because `WaterRipples` are the units' wakes |
 | `WaterSpecular` | 1 | Sun or moon glint 0..4 |
-| `WaterMoonGlint` | 6 | The moon's glint 0..10, on top of `WaterSpecular`: the night's direct light the water is lit by is dim (and scaled by 0.35), while the moon's disc is bright, so at 1 the moon's path on the lake was barely visible (owner, Mulgore, 2026-11-24) |
+| `WaterMoonGlint` | 6 (shipped 1.5, the owner's value of 2026-11-30) | The moon's glint 0..10, on top of `WaterSpecular`: the night's direct light the water is lit by is dim (and scaled by 0.35), while the moon's disc is bright, so at 1 the moon's path on the lake was barely visible (owner, Mulgore, 2026-11-24) |
+| `WaterGlintWidth` | 1 (shipped 4.15, the owner's value of 2026-12-01) | How wide the sun's or moon's highlight spreads sideways on the water 0..10, the streak's length unchanged; at 4.15 the Auberdine sunset streak matched the disc, and the owner found 20 too much |
 | `WaterClarity` | 1 | How far you see into the water 0.25..4 |
 | `WaterZoneColors` | 0.5 | Tint by the zone's own water colours 0..1 |
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
 | `WaterDebugView` | 0 | 1 wave normals, 2 foam, 3 transmittance, 4 reflection, 5 liquid class, 6 ripple height |
+
+**Glint colour.** The sun's highlight on the water takes the hue of the sun's colour, which tints its disc and the
+halo the fog draws, at the brightness of the direct light it used before, so `WaterSpecular` keeps its calibration;
+the moon's keeps the moonlight scaled by `kMoonLightScale`. A water pixel brighter than 1 in any channel is scaled
+down as a whole before gamma encoding, so the highlight keeps its hue instead of clipping to white. A Discord
+player's screenshot of Auberdine at sunset (2026-11-30) showed a red disc over a white glint; the owner's log there
+read a sun colour of `FFD68260` and a direct light of `FFA47C5D`. The glint is also dimmed by the fog's transmittance along the
+light's direction from the water up to the sky's end, the path the sky reflection already fogs, so a sun or moon the
+haze hides no longer sends a full highlight across the water. The glint lobe is anisotropic: along the view it is
+widened by the disc (alpha 0.02) as before, across it by that times `WaterGlintWidth` (1), since the client draws its
+sun and moon far wider than the real ones. The owner's Auberdine screenshots of 2026-12-01 showed a narrow streak
+over the mirrored circle of the disc; a first, isotropic widening only lengthened the streak, because at grazing
+angles a step of the half-vector along the view spans many more screen rows than a step across it. Widening across
+keeps the glint's energy, its peak falling as the lobe widens; the first anisotropic build also took the disc's
+steeper energy factor across, so at 5, the top of its range then, the streak dimmed more than it widened. The glint's
+strongest channel is then eased toward 0.8 (`1 - exp`), so its core near the horizon, where Fresnel and the
+visibility term peak, keeps a gradient instead of a flat saturated block.
 
 Turning `FarClipMax` on from 0 needs a restart; other changes, including 0, apply at the next `farclip` change,
 map load or zone change, where raising it shows a loading screen.
@@ -1401,8 +1540,8 @@ https://news.blizzard.com/en-gb/article/24303862/world-of-warcraft-forever-whats
 describes mist over water and moonlight through trees; matching those scenes needs matched camera, time, weather
 and exposure captures. Surface lighting and bloom remain the client's own; the modern client's glow amounts and
 colour grading can be applied with `ForeverGlow` and `ColorGrading`. Neither has been compared with Forever in the
-game: both are off when their keys are missing, and the shipped INI keeps `ForeverGlow` off and grades at half strength
-(`ColorGrading=0.5`), so colours still differ from Classic.
+game: both are off when their keys are missing, and the shipped INI keeps `ForeverGlow` off and grades at full strength
+(`ColorGrading=1`, the owner's choice of 2026-12-02), so colours still differ from Classic.
 
 - The fog has been tested in the client with native D3D9 on an RTX 2060 laptop. A first modern-water build ran
   there on Elwynn lakes and the Darkshore coast; the review fixes since (direct-light shading, narrower shore
@@ -1472,3 +1611,36 @@ with the World of Warcraft client, and distribute the resulting combination with
 code. GPLv3 continues to apply to CoAVolFog.
 
 Luxvelum is a modified version of CoAVolFog under the same licence and the same additional permission.
+
+## Grass wind
+
+`src/grass_wind` ports WarcraftXL's GPL-3.0 `wxl-grasswind` module (WarcraftXL-Extensions/wxl-grasswind; its
+copyright notice heads the file): the module's motion block goes right after `add r0, r0, c3` (the blade in view
+space) of the client's grass vertex shader, which is reassembled with `d3dcompiler_47.dll`; the device wrapper creates
+the reassembled shader instead, or the stock one if anything fails. Luxvelum needs none of the module's client
+addresses.
+
+The module knows the grass shaders by their byte lengths (vs_2_0: 552, 644, 788, 1428, 1520, 1664; vs_3_0: 548, 676,
+844, 1328, 1456, 1624), the length its client's shader wrapper records. On the owner's client (2026-12-01, Elwynn)
+shaders of 844 and 1328 token bytes did appear, but their disassembly showed a skinned M2 shader (bone palette
+`c31[a0.x]`, lights in c17, eye in c21) and a shader with texture transforms in c13..c16, neither with the anchor.
+Luxvelum therefore disassembles every new vertex shader once (keyed by an FNV-1a hash of its tokens) and takes for
+grass only one that holds the anchor, defines c13 (the motion reads `c13.y = 1`), reads the blade texcoord v3 and does
+not read c14..c21 itself; each shader with the anchor gets a log line with the verdict. On the owner's client
+(2026-12-01, Goldshire) eleven shaders held the anchor; only one, another shader of 844 bytes, passed and became
+1716 bytes with the motion, and the owner saw the grass sway and part with characters unchanged. The test build
+before logged each candidate's full disassembly (1180 lines a session); that was dropped once the grass was found.
+`GrassWindStrength` ships at 2, the owner's value.
+
+The motion reads its wind, the camera and the parting unit from c14..c21. The module wrote them into the engine's
+constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every
+client write that touches c14..c21 while one is, and puts back the client's last values there when another shader
+is bound. The survey build showed why: the client uploads whole blocks through c14..c21 (c2..c33, c6..c216) for
+most of its shaders. The camera position is read when the grass shader is bound, so the world position the motion
+rebuilds matches the view of the same frame; the parting follows the unit the camera follows
+(`client_camera_focus`), and stops where that address could not be verified. `GrassWind`, `GrassWindStrength` and
+`GrassParting` set the sway; the motion block, the module's wind and parting defaults and its constant layout are
+kept as they are.
+
+`src/vertex_shader_survey` logs each new vertex shader's version and token length once and the first client writes
+into c14..c21 with the length of the shader bound at the time.

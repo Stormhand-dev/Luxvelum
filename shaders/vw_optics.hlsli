@@ -14,6 +14,9 @@ static const float kMinCosine = 1e-5;
 static const float kMinPhaseDenominator = 1e-6;
 static const float kMinSunAlpha = 1e-3;
 static const float kSunDiscAlpha = 0.02;
+static const float kGlintShoulder = 0.8;
+static const float kMinGlintPeak = 1e-6;
+static const float kMinAcrossLength = 1e-4;
 static const float kMinVisibilityDenominator = 1e-5;
 
 struct Refraction
@@ -22,6 +25,11 @@ struct Refraction
     float3 scene;
     float pathDepth;
 };
+
+float3 HueKeepingLimit(float3 colour)
+{
+    return colour / max(1, max(colour.r, max(colour.g, colour.b)));
+}
 
 float FresnelSchlick(float cosine)
 {
@@ -91,6 +99,13 @@ float3 FoamLight(float3 N, float foamState)
     return lerp(Ambient(), SunColour(), diffuse);
 }
 
+float3 AcrossTheView(float3 N, float3 V)
+{
+    float3 across = cross(float3(0, 0, 1), V);
+    across = length(across) > kMinAcrossLength ? across : float3(1, 0, 0);
+    return normalize(across - N * dot(across, N));
+}
+
 float SunGlint(float roughness, float3 N, float3 V, float3 L)
 {
     float3 H = normalize(V + L);
@@ -98,12 +113,23 @@ float SunGlint(float roughness, float3 N, float3 V, float3 L)
     float NoL = saturate(dot(N, L));
     float NoV = max(dot(N, V), kMinCosine);
     float alpha = max(roughness * roughness, kMinSunAlpha);
-    float widened = saturate(alpha + kSunDiscAlpha);
-    float widened2 = widened * widened;
-    float lobe = NoH * NoH * (widened2 - 1) + 1;
-    float energy = alpha / widened;
-    float distribution = widened2 / (kPi * lobe * lobe) * energy * energy;
+    float alongAlpha = saturate(alpha + kSunDiscAlpha);
+    float discAlpha = alongAlpha;
+    float acrossAlpha = saturate(alpha + GlintDiscAlpha());
+    float3 across = AcrossTheView(N, V);
+    float3 along = cross(N, across);
+    float hAcross = dot(H, across) / acrossAlpha;
+    float hAlong = dot(H, along) / alongAlpha;
+    float lobe = hAcross * hAcross + hAlong * hAlong + NoH * NoH;
+    float distribution = alpha * alpha / (kPi * discAlpha * acrossAlpha * alongAlpha * alongAlpha * lobe * lobe);
     float visibility = 0.5 / max(NoL * (NoV * (1 - alpha) + alpha) + NoV * (NoL * (1 - alpha) + alpha),
                                  kMinVisibilityDenominator);
     return distribution * visibility * FresnelSchlick(dot(V, H)) * NoL;
+}
+
+float3 SoftGlint(float3 glint)
+{
+    float peak = max(glint.r, max(glint.g, glint.b));
+    float softened = kGlintShoulder * (1 - exp(-peak / kGlintShoulder));
+    return glint * (peak > kMinGlintPeak ? softened / peak : 0);
 }

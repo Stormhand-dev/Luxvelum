@@ -107,6 +107,7 @@ vf_shader(ps_silhouette_mask vf_silhouette_mask.hlsl ps_3_0 /DLOCAL_LIGHTS=0)
 vf_shader(ps_ray_mask vf_ray_mask.hlsl ps_3_0)
 vf_shader(ps_ray_blur vf_ray_blur.hlsl ps_3_0)
 vf_shader(ps_ray_shafts vf_ray_shafts.hlsl ps_3_0)
+vf_shader(ps_depth_snapshot vf_depth_snapshot.hlsl ps_3_0)
 vf_shader(ps_ray_composite vf_ray_composite.hlsl ps_3_0 /DSTEPS=16 /DLOCAL_LIGHTS=0)
 vf_shader(ps_probe vf_probe.hlsl ps_3_0)
 vf_shader(ps_depth_check vf_depth_check.hlsl ps_3_0)
@@ -158,7 +159,11 @@ add_library(Luxvelum SHARED
     src/config.cpp
     src/d3d9_wrap.cpp
     src/dllmain.cpp
+    src/character_last.cpp
+    src/draw_order_survey.cpp
     src/dxvk_vendor.cpp
+    src/vertex_shader_survey.cpp
+    src/grass_wind.cpp
     src/engine.cpp
     src/engine_actors.cpp
     src/engine_lights.cpp
@@ -207,7 +212,9 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/gpu_timing.cpp src/install_paths.cpp src/log.cpp src/noise_volume.cpp src/transparent_fog.cpp
                src/water_contacts.cpp src/water_data.cpp src/water_spectrum.cpp src/water_fft.cpp
                src/water_ripples.cpp src/status_log.cpp src/zone_halo.cpp src/client_light_bands.cpp
-               src/fog_data_choice.cpp src/dxvk_vendor.cpp)
+               src/fog_data_choice.cpp src/dxvk_vendor.cpp src/vertex_shader_survey.cpp
+               src/draw_order_survey.cpp src/character_last.cpp
+               src/grass_wind.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})
 target_compile_definitions(vfog_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(vfog_harness PRIVATE Luxvelum user32 ole32 windowscodecs)

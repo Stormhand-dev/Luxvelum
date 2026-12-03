@@ -33,8 +33,8 @@ const ImVec4 kErrorColour = {1.0f, 0.4f, 0.4f, 1.0f};
 
 const char* const kQualityNames[] = {"Low: quarter resolution, 16 steps", "Medium: half resolution, 24 steps",
                                      "High: half resolution, 32 steps"};
-const char* const kDebugViewNames[] = {"Off", "Fog radiance", "Transmittance", "Linear depth",
-                                       "Full-resolution march"};
+const char* const kDebugViewNames[] = {"Off",          "Fog radiance",          "Transmittance",
+                                       "Linear depth", "Full-resolution march", "God-ray occluders"};
 const char* const kLogLevelNames[] = {"Errors", "Info", "Debug"};
 const char* const kWaterQualityNames[] = {"Low: 128 waves, sky reflections only",
                                           "Medium: 256 waves, scene reflections",
@@ -350,7 +350,7 @@ bool DrawLight(Config& c)
                       "How every point light scatters in the fog: 0 evenly in all directions; toward 0.9 mostly in "
                       "the fog between you and the light; below 0 the fog behind the light, steeply brighter toward "
                       "-0.9. The modern client uses one such value for all its lights; 0.3 is a calibration");
-    changed |= Slider("God rays", c.godRays, 0.0f, 4.0f, "%.2f",
+    changed |= Slider("God rays", c.godRays, 0.0f, 8.0f, "%.2f",
                       "Shafts of light through gaps in trees, buildings and terrain in front of the sun, 0 = off. An "
                       "open sky, its clouds included, gets none; the glow around the sun is Sun scatter's");
     changed |= Toggle("Glow compensation", c.glowCompensation,
@@ -419,6 +419,13 @@ bool DrawWorld(Config& c)
     changed |= Slider("Interior far fog", c.interiorFarFog, 0.0f, 1.0f, "%.2f",
                       "Native distance-fog density retained indoors; outdoor distance fog is unchanged");
     changed |= DrawViewDistance(c);
+    changed |= Toggle("Grass wind", c.grassWind,
+                      "The grass sways in a light wind. The game builds its grass shaders once, so turning this on "
+                      "or off while playing changes the sway, not the shaders");
+    changed |= Slider("Grass wind strength", c.grassWindStrength, 0.0f, 5.0f, "%.2f",
+                      "How far the blades sway; 1 = the WarcraftXL grass wind's default");
+    changed |= Toggle("Grass parts around you", c.grassParting,
+                      "The grass leans away from your character as you walk through it");
     return changed;
 }
 
@@ -466,6 +473,9 @@ bool DrawWater(Config& c)
     changed |= Slider("Moon highlight", c.waterMoonGlint, 0.0f, 10.0f, "%.2f",
                       "The moon's highlight on the water at night, on top of Sun highlight: the night's light is "
                       "dim, while the moon's disc is bright. 1 = as dim as the night's light");
+    changed |= Slider("Highlight width", c.waterGlintWidth, 0.0f, 10.0f, "%.2f",
+                      "How wide the sun's or moon's highlight spreads sideways on the water, for discs that look "
+                      "larger in the sky; it leaves the streak's length alone. 1 = as before");
     changed |= Slider("Clarity", c.waterClarity, 0.25f, 4.0f, "%.2f",
                       "How far you see into the water; larger is clearer", ImGuiSliderFlags_Logarithmic);
     changed |= Slider("Zone colours", c.waterZoneColors, 0.0f, 1.0f, "%.2f",

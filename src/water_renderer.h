@@ -121,6 +121,7 @@ private:
         Float4 rippleShape;
         Float4 rippleFade;
         Float4 glintShadow;
+        Float4 glintColour;
     };
 
     struct FoamMaskTexture

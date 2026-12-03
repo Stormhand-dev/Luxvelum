@@ -1,8 +1,10 @@
 #include "hooks.h"
 
+#include "character_last.h"
 #include "client_ripple_sprites.h"
 #include "config.h"
 #include "d3d9_wrap.h"
+#include "draw_order_survey.h"
 #include "engine.h"
 #include "fog_model.h"
 #include "forever_look.h"
@@ -128,6 +130,49 @@ struct TransparentFogStats
 };
 
 TransparentFogStats g_transparentFogStats = {};
+DrawOrderSurvey g_drawOrderSurvey;
+CharacterModels g_characterModels;
+
+using OpaqueListDrawFn = void(__thiscall*)(void* state, uint32_t pass, const void* elements, const uint32_t* indices,
+                                           uint32_t count);
+
+constexpr uint32_t kOpaquePass = 0;
+constexpr DWORD kCharacterLastStatsIntervalMs = 30000;
+
+uintptr_t g_opaqueListDrawTarget = kOpaqueListDraw;
+bool g_characterLastInstalled = false;
+
+struct CharacterLastList
+{
+    CharacterLastRefusal refusal;
+    std::vector<uint32_t> others;
+    std::vector<uint32_t> character;
+};
+
+struct CharacterLastPass
+{
+    CharacterLastList lists[2];
+    std::vector<OpaqueElement> described;
+};
+
+struct CharacterLastStats
+{
+    unsigned passes;
+    unsigned wholly;
+    unsigned partly;
+    unsigned refusals[kCharacterLastRefusals];
+    unsigned lastMoved;
+    unsigned lastRoots;
+    unsigned lastAttached;
+    unsigned raySourcesTaken;
+    unsigned raySourcesSkipped;
+    const char* lastRaySourceSkip;
+    bool firstMoveLogged;
+};
+
+CharacterLastPass g_characterLastPass;
+CharacterLastStats g_characterLastStats = {};
+DWORD g_characterLastStatsTicks = 0;
 DWORD g_transparentFogStatsTicks = 0;
 bool g_transparentFogStatsDue = false;
 
@@ -343,7 +388,9 @@ bool TransparentFogStatsCounted()
 
 void ObserveM2BatchFog()
 {
-    g_m2BatchFogObserved = g_transparentFog.armed || TransparentFogStatsCounted() ? 1 : 0;
+    const bool observed =
+        g_transparentFog.armed || TransparentFogStatsCounted() || g_drawOrderSurvey.Surveying();
+    g_m2BatchFogObserved = observed ? 1 : 0;
 }
 
 void DisarmTransparentFog()
@@ -366,9 +413,20 @@ void LeaveTransparentFogWorld()
     DisarmTransparentFog();
 }
 
+void RefreshCharacterModels()
+{
+    float focus[3] = {};
+    const bool focusReadable = engine::ReadCameraFocus(focus);
+    g_characterModels.BeginFrame(focus, focusReadable);
+}
+
 void OnFrameBegin()
 {
     g_renderedThisFrame = false;
+    g_drawOrderSurvey.BeginFrame(GetTickCount(), g_transparentFogHooksInstalled && g_objectFogPlacement &&
+                                                     LogEnabled(LogLevel::Debug));
+    RefreshCharacterModels();
+    ForgetGodRaySourceBeforeTheCharacter(g_worldClient->device());
     ResetTransparentFogFrame();
     if (FogDrawsInPlaceOfStockFog())
         PushStockFogOutOfRange();
@@ -442,8 +500,36 @@ void LogTransparentFogStatsWhenDue()
     g_transparentFogStats = {};
 }
 
+void LogCharacterLastStatsWhenDue()
+{
+    if (!g_characterLastInstalled)
+        return;
+    const DWORD now = GetTickCount();
+    if (now - g_characterLastStatsTicks < kCharacterLastStatsIntervalMs)
+        return;
+    g_characterLastStatsTicks = now;
+    CharacterLastStats& s = g_characterLastStats;
+    if (!s.passes)
+        return;
+    VF_LOG_INFO("own character drawn last in %u of %u opaque M2 passes, partly in %u; last pass moved %u elements of "
+                "%u root and %u attached models; lists left as built: %u without the character, %u split groups, %u "
+                "merging neighbours, %u unreadable",
+                s.wholly, s.passes, s.partly, s.lastMoved, s.lastRoots, s.lastAttached,
+                s.refusals[static_cast<int>(CharacterLastRefusal::NoCharacterElements)],
+                s.refusals[static_cast<int>(CharacterLastRefusal::SplitGroup)],
+                s.refusals[static_cast<int>(CharacterLastRefusal::MergingNeighbour)],
+                s.refusals[static_cast<int>(CharacterLastRefusal::UnreadableElement)]);
+    VF_LOG_INFO("  god ray source taken before the own character in %u frames, skipped in %u%s%s", s.raySourcesTaken,
+                s.raySourcesSkipped, s.raySourcesSkipped ? ", last because " : "",
+                s.raySourcesSkipped && s.lastRaySourceSkip ? s.lastRaySourceSkip : "");
+    const bool logged = s.firstMoveLogged;
+    s = {};
+    s.firstMoveLogged = logged;
+}
+
 void OnFrameEnd()
 {
+    LogCharacterLastStatsWhenDue();
     OnLiquidSurfaceEnd();
     LeaveTransparentFogWorld();
     RestorePushedStockFog();
@@ -731,6 +817,7 @@ void ArmTransparentFog(FogDevice* device)
 void OnTransparentsBegin()
 {
     g_transparentFog.pastLiquid = true;
+    g_drawOrderSurvey.EnterStage(DrawStage::AfterTheLiquid);
     if (g_failed)
         return;
     ReloadConfigAfterInterval();
@@ -831,8 +918,40 @@ void ApplyFogOfBatch(const void* batch, M2BatchFogArgs& args)
     ApplyStockFogFit(g_transparentFog.fit, args);
 }
 
+DrawnModelKind SurveyedKind(CharacterModelKind kind)
+{
+    switch (kind)
+    {
+    case CharacterModelKind::Root:
+        return DrawnModelKind::OwnCharacter;
+    case CharacterModelKind::Attached:
+        return DrawnModelKind::AttachedToTheCharacter;
+    default:
+        return DrawnModelKind::Other;
+    }
+}
+
+void SurveyDrawnBatch(const void* batch)
+{
+    if (!g_drawOrderSurvey.Surveying())
+        return;
+    engine::M2ModelPlacement placement;
+    if (engine::ReadM2BatchModelPlacement(batch, placement))
+        g_drawOrderSurvey.Record(placement.model, SurveyedKind(g_characterModels.KindOf(placement.model)),
+                                 placement.cameraDistanceSquared);
+}
+
+void FinishDrawOrderSurvey()
+{
+    if (!g_drawOrderSurvey.Surveying())
+        return;
+    g_drawOrderSurvey.FinishFrame(g_characterModels.FocusReadable());
+    ObserveM2BatchFog();
+}
+
 void OnM2BatchFog(const void* batch, M2BatchFogArgs& args)
 {
+    SurveyDrawnBatch(batch);
     if (TransparentFogStatsCounted())
         CountM2BatchFog(args);
     if (!g_transparentFog.armed)
@@ -843,6 +962,7 @@ void OnM2BatchFog(const void* batch, M2BatchFogArgs& args)
 
 void OnM2UnfoggedBatch(const void* batch, int& fogOn)
 {
+    SurveyDrawnBatch(batch);
     if (TransparentFogStatsCounted())
         ++g_transparentFogStats.unfoggedBatches;
     if (!g_transparentFog.armed || !g_transparentFog.fit.fogs)
@@ -871,8 +991,134 @@ void FailTransparentFog()
     DisarmTransparentFog();
 }
 
+bool CharacterLastWanted()
+{
+    return g_characterLastInstalled && !g_failed && !LuxvelumSwitchedOff() && GlobalConfig().Get().godRays > 0.0f &&
+           g_characterModels.FocusReadable();
+}
+
+CharacterLastRefusal PlanCharacterLast(const void* elements, const uint32_t* indices, uint32_t count,
+                                       CharacterLastList& list)
+{
+    if (!DescribeOpaqueList(elements, indices, count, g_characterModels, g_characterLastPass.described))
+        return CharacterLastRefusal::UnreadableElement;
+    return SplitCharacterLast(g_characterLastPass.described.data(), indices, count, list.others, list.character);
+}
+
+CharacterLastRefusal PlanCharacterLastGuarded(const void* elements, const uint32_t* indices, uint32_t count,
+                                              CharacterLastList& list)
+{
+    __try
+    {
+        return PlanCharacterLast(elements, indices, count, list);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return CharacterLastRefusal::UnreadableElement;
+    }
+}
+
+void PlanOpaqueList(int list, const void* elements, const uint32_t* indices, uint32_t count)
+{
+    CharacterLastList& planned = g_characterLastPass.lists[list];
+    planned.others.clear();
+    planned.character.clear();
+    planned.refusal = CharacterLastWanted() ? PlanCharacterLastGuarded(elements, indices, count, planned)
+                                            : CharacterLastRefusal::NoCharacterElements;
+    if (planned.refusal != CharacterLastRefusal::None)
+        ++g_characterLastStats.refusals[static_cast<int>(planned.refusal)];
+}
+
+bool Moved(const CharacterLastList& list)
+{
+    return list.refusal == CharacterLastRefusal::None;
+}
+
+bool HoldsNoCharacter(const CharacterLastList& list)
+{
+    return Moved(list) || list.refusal == CharacterLastRefusal::NoCharacterElements;
+}
+
+void DrawPlannedOthers(OpaqueListDrawFn draw, void* state, const void* elements, const uint32_t* indices,
+                       uint32_t count, const CharacterLastList& list)
+{
+    if (Moved(list))
+        draw(state, kOpaquePass, elements, list.others.data(), static_cast<uint32_t>(list.others.size()));
+    else
+        draw(state, kOpaquePass, elements, indices, count);
+}
+
+void NoteCharacterLast(bool wholly)
+{
+    CharacterLastStats& s = g_characterLastStats;
+    ++(wholly ? s.wholly : s.partly);
+    s.lastMoved = static_cast<unsigned>(g_characterLastPass.lists[0].character.size() +
+                                        g_characterLastPass.lists[1].character.size());
+    s.lastRoots = g_characterModels.Count(CharacterModelKind::Root);
+    s.lastAttached = g_characterModels.Count(CharacterModelKind::Attached);
+    if (s.firstMoveLogged)
+        return;
+    s.firstMoveLogged = true;
+    VF_LOG_INFO("own character drawn last in the opaque M2 pass: %u elements of the first list and %u of the second "
+                "moved after %u and %u others (%u root and %u attached models)",
+                static_cast<unsigned>(g_characterLastPass.lists[0].character.size()),
+                static_cast<unsigned>(g_characterLastPass.lists[1].character.size()),
+                static_cast<unsigned>(g_characterLastPass.lists[0].others.size()),
+                static_cast<unsigned>(g_characterLastPass.lists[1].others.size()), s.lastRoots, s.lastAttached);
+}
+
+void TakeGodRaySourceBeforeTheOwnCharacter()
+{
+    const char* skip = "";
+    if (TakeGodRaySourceBeforeTheCharacter(g_worldClient->device(), &skip))
+    {
+        ++g_characterLastStats.raySourcesTaken;
+        return;
+    }
+    ++g_characterLastStats.raySourcesSkipped;
+    g_characterLastStats.lastRaySourceSkip = skip;
+}
+
+void OnTheOwnCharacterAboutToBeDrawn(bool wholly)
+{
+    NoteCharacterLast(wholly);
+    g_drawOrderSurvey.EnterStage(DrawStage::OpaqueModelsAfterTheSplit);
+    if (wholly)
+        TakeGodRaySourceBeforeTheOwnCharacter();
+}
+
+void DrawOpaqueList(void* state, uint32_t pass, const void* elements, const uint32_t* indices, uint32_t count,
+                    int list)
+{
+    const auto draw = reinterpret_cast<OpaqueListDrawFn>(g_opaqueListDrawTarget);
+    if (pass != kOpaquePass)
+    {
+        draw(state, pass, elements, indices, count);
+        return;
+    }
+    if (list == 0)
+    {
+        ++g_characterLastStats.passes;
+        RefreshCharacterModels();
+    }
+    PlanOpaqueList(list, elements, indices, count);
+    DrawPlannedOthers(draw, state, elements, indices, count, g_characterLastPass.lists[list]);
+    if (list == 0)
+        return;
+    const CharacterLastList& first = g_characterLastPass.lists[0];
+    const CharacterLastList& second = g_characterLastPass.lists[1];
+    if (!Moved(first) && !Moved(second))
+        return;
+    OnTheOwnCharacterAboutToBeDrawn(HoldsNoCharacter(first) && HoldsNoCharacter(second));
+    if (Moved(first))
+        draw(state, kOpaquePass, elements, first.character.data(), static_cast<uint32_t>(first.character.size()));
+    if (Moved(second))
+        draw(state, kOpaquePass, elements, second.character.data(), static_cast<uint32_t>(second.character.size()));
+}
+
 void OnOpaqueDone()
 {
+    g_drawOrderSurvey.EnterStage(DrawStage::BeforeTheLiquid);
     FogDevice* device = g_worldClient->device();
     if (!device)
         return;
@@ -900,6 +1146,7 @@ void DrawFogAtWorldDone()
 
 void OnWorldDone()
 {
+    FinishDrawOrderSurvey();
     DrawFogAtWorldDone();
     DisarmTransparentFog();
     g_worldClient->endWorld();
@@ -1363,6 +1610,12 @@ extern "C" void __cdecl vf_on_m2_unfogged_batch(const void* batch, int* fogOn)
     }
 }
 
+extern "C" void __cdecl vf_draw_opaque_list(void* state, uint32_t pass, const void* elements,
+                                            const uint32_t* indices, uint32_t count, int list)
+{
+    DrawOpaqueList(state, pass, elements, indices, count, list);
+}
+
 extern "C" void __cdecl vf_on_opaque_done()
 {
     __try
@@ -1411,6 +1664,36 @@ __declspec(naked) static void OpaqueM2PassThunk()
         call vf_on_opaque_done
         popad
         ret 4
+    }
+}
+
+__declspec(naked) static void OpaqueFirstListThunk()
+{
+    __asm {
+        push 0
+        push dword ptr [esp + 0x14]
+        push dword ptr [esp + 0x14]
+        push dword ptr [esp + 0x14]
+        push dword ptr [esp + 0x14]
+        push ecx
+        call vf_draw_opaque_list
+        add esp, 0x18
+        ret 0x10
+    }
+}
+
+__declspec(naked) static void OpaqueSecondListThunk()
+{
+    __asm {
+        push 1
+        push dword ptr [esp + 0x14]
+        push dword ptr [esp + 0x14]
+        push dword ptr [esp + 0x14]
+        push dword ptr [esp + 0x14]
+        push ecx
+        call vf_draw_opaque_list
+        add esp, 0x18
+        ret 0x10
     }
 }
 
@@ -1781,6 +2064,26 @@ void InstallUnfoggedM2BatchHook()
         return;
     }
     VF_LOG_INFO("unfogged M2 batch hook installed at 0x%08X", static_cast<unsigned>(engine::kM2UnfoggedBatchSite));
+}
+
+void InstallCharacterLastHooks()
+{
+    const CallSite sites[] = {
+        {kOpaqueFirstListSite, kOpaqueListDraw, &OpaqueFirstListThunk},
+        {kOpaqueSecondListSite, kOpaqueListDraw, &OpaqueSecondListThunk},
+    };
+    if (!engine::OpaqueListLayoutMatches({}))
+    {
+        VF_LOG_ERROR("opaque M2 list hooks not installed: the client's opaque list code differs from the 12340 client; "
+                     "the own character is drawn in the client's order");
+        return;
+    }
+    if (!SitesHoldTheClientCalls(sites, "opaque M2 list") || !PatchCallSites(sites))
+        return;
+    g_characterLastInstalled = true;
+    VF_LOG_INFO("opaque M2 list hooks installed at 0x%08X and 0x%08X; the own character is drawn last while god rays "
+                "are on",
+                static_cast<unsigned>(kOpaqueFirstListSite), static_cast<unsigned>(kOpaqueSecondListSite));
 }
 
 bool InstallTransparentFogHooks()

@@ -116,6 +116,7 @@ void Attach(HMODULE module)
     {
         PrepareAuthoredNoise();
         InstallTransparentFogHooks();
+        InstallCharacterLastHooks();
         EnableForeverLookOnHookedClient();
     }
     if (engineHooks && InstallWaterHooks())
@@ -189,6 +190,11 @@ extern "C" void __cdecl vf_test_force_depth_write(int force)
 extern "C" int __cdecl vf_test_render(const FrameInputs* in, const char** skipReason)
 {
     return RenderFog(LatestFogDevice(), *in, GlobalConfig().Get(), skipReason) ? 1 : 0;
+}
+
+extern "C" int __cdecl vf_test_take_ray_source_before_the_character()
+{
+    return TakeGodRaySourceBeforeTheCharacter(LatestFogDevice(), nullptr) ? 1 : 0;
 }
 
 extern "C" void __cdecl vf_test_suppress_depth_write(int suppress)
