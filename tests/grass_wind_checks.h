@@ -51,6 +51,17 @@ void CheckGrassWind()
           "constant c13 and the blade texcoord v3, and never when it reads c14..c21 itself, as the 844-byte M2 "
           "shader of the owner's client does (its length matched one of the module's grass shaders)");
 
+    const std::string exponents = "vs_3_0\n    def c13, 1.00000000e+00, 5.00000000e-01, -2.5e-05, 0\n"
+                                  "    dcl_texcoord1 v3\n    add r0, r0, c3\n    mov o1.xy, v3\n";
+    const std::string plain = WithoutExponentFloats(exponents);
+    std::printf("     grass shader floats without exponents: %s", plain.substr(0, plain.find("\n    dcl")).c_str());
+    std::printf("\n");
+    Check(plain == "vs_3_0\n    def c13, 1.0, 0.5, -0.000025, 0\n    dcl_texcoord1 v3\n    add r0, r0, c3\n"
+                   "    mov o1.xy, v3\n" &&
+              WithoutExponentFloats(grass) == grass,
+          "a disassembly whose floats carry exponents, which Wine's shader assembler refuses, is rewritten with plain "
+          "decimals, registers and plain floats left alone");
+
     float on[kGrassConstantCount][4];
     GrassWindConstants(Standing(), {true, true, 1.0f}, on);
     float stronger[kGrassConstantCount][4];

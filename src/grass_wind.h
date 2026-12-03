@@ -25,5 +25,6 @@ struct GrassWindTuning
 void GrassWindConstants(const GrassWindFrame& frame, const GrassWindTuning& tuning,
                         float out[kGrassConstantCount][4]);
 std::string InjectGrassMotion(const std::string& disassembly);
+std::string WithoutExponentFloats(const std::string& source);
 bool IsGrassDisassembly(const std::string& disassembly);
 const std::vector<uint32_t>* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes);

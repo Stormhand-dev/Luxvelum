@@ -1631,6 +1631,14 @@ not read c14..c21 itself; each shader with the anchor gets a log line with the v
 1716 bytes with the motion, and the owner saw the grass sway and part with characters unchanged. The test build
 before logged each candidate's full disassembly (1180 lines a session); that was dropped once the grass was found.
 `GrassWindStrength` ships at 2, the owner's value.
+A player's log of 2026-12-03 showed the same 844-byte shader taken for grass and then refused: "Line 2: Unexpected input
+e", "Error \"syntax error\" from bison". That message is Wine's own shader assembler
+(`dlls/d3dcompiler_43/asmshader.y`), so the game ran under Wine or Proton with Wine's built-in `d3dcompiler_47.dll`,
+whose disassembly writes the `def c13` floats with exponents its assembler cannot read (Wine bug reports quote the same
+message). Since test build 34 a failed assembly is logged with the line it names and retried once with every float
+written as a plain decimal; Microsoft's compiler, which writes plain decimals, never takes the retry. Under Wine,
+Microsoft's compiler (`winetricks d3dcompiler_47`, or protontricks for the game's prefix) makes the first attempt
+succeed.
 
 The motion reads its wind, the camera and the parting unit from c14..c21. The module wrote them into the engine's
 constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every
