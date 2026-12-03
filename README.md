@@ -83,7 +83,7 @@ fog lights that flickered or went out:
 - **See-through effects in the fog** (`TransparentFog=1`, on by default): the fog is drawn before particles, spell
   effects and other see-through models, which take a linear fog fitted to it by their own distance, as in the stock
   client, instead of the fog of the scene behind them; lamp glows fade with distance (see Transparent fog).
-- **Opt-in** (all off when the key is missing; the shipped INI grades at `ColorGrading=0.5`): Forever's per-light glow
+- **Opt-in** (all off when the key is missing; the shipped INI grades at `ColorGrading=1`): Forever's per-light glow
   amount (`ForeverGlow`) and colour curve (`ColorGrading`) where Classic lights cover the camera, and an
   energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`).
 
@@ -1445,8 +1445,8 @@ The Default column holds the built-in value that a key missing from the file tak
 from it in `FarClipMax=1583` and, since it took a tester's settings (2026-11-16), in `OverlayKey=Insert`, `Quality=1`,
 `Density=0.8`, `Haze=0.4`, `FarFog=0`, `NoiseAmount=0`, `NoiseScale=0.001`, `NoiseWindSpeed=0`, `ClassicNoise=1`,
 `OutlandDensity=0.5`, `NorthrendDensity=0.7`, `AzerothSkyColor=0.5`, `OutlandSkyColor=1`, `NorthrendSkyColor=1`,
-`TBCStartSkyColor=0.5`, `SunScatter=0.44`, `MoonScatter=0.5`, `ClassicExposure=0.6`, `LocalLightIntensity=1.4`,
-`OutlandLocalLights=4`, `LocalLightPhase=0.4`, `GodRays=2.5`, `ColorGrading=0.5`, `WaterWaves=0.5`, `WaterWind=1`,
+`TBCStartSkyColor=0.5`, `SunScatter=0.44`, `MoonScatter=0.5`, `ClassicExposure=1`, `LocalLightIntensity=1.4`,
+`OutlandLocalLights=4`, `LocalLightPhase=0.4`, `GodRays=4.84`, `ColorGrading=1`, `WaterWaves=0.5`, `WaterWind=1`,
 `WaterFoam=0.3`, `WaterReflections=0.5`, `WaterSpecular=1.5` and `WaterClarity=1.4`; since 2026-11-18, at the owner's
 choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering of `Quality=1` with `Temporal=0.85`.
 
@@ -1540,8 +1540,8 @@ https://news.blizzard.com/en-gb/article/24303862/world-of-warcraft-forever-whats
 describes mist over water and moonlight through trees; matching those scenes needs matched camera, time, weather
 and exposure captures. Surface lighting and bloom remain the client's own; the modern client's glow amounts and
 colour grading can be applied with `ForeverGlow` and `ColorGrading`. Neither has been compared with Forever in the
-game: both are off when their keys are missing, and the shipped INI keeps `ForeverGlow` off and grades at half strength
-(`ColorGrading=0.5`), so colours still differ from Classic.
+game: both are off when their keys are missing, and the shipped INI keeps `ForeverGlow` off and grades at full strength
+(`ColorGrading=1`, the owner's choice of 2026-12-02), so colours still differ from Classic.
 
 - The fog has been tested in the client with native D3D9 on an RTX 2060 laptop. A first modern-water build ran
   there on Elwynn lakes and the Darkshore coast; the review fixes since (direct-light shading, narrower shore
