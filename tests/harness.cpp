@@ -3589,7 +3589,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     CheckTheVersionDllLoader();
     CheckFogDataBounds(outDir, dataPath);
     fog_data_choice_checks::CheckFogDataFilesAreChosen(outDir, dataPath);
-    forever_look_checks::CheckForeverGlow();
+    forever_look_checks::CheckGlowByteRead();
     forever_look_checks::CheckLookSettings(outDir, FullPath(iniPath));
     water_data_checks::CheckWaterData(outDir, waterDataPath);
     water_settings_checks::CheckWaterSettings(outDir, FullPath(iniPath));

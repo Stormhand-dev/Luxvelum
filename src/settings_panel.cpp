@@ -360,22 +360,16 @@ bool DrawLight(Config& c)
     return changed;
 }
 
-bool DrawGlowAndGrading(Config& c)
+bool DrawColourGrading(Config& c)
 {
-    const Section section("Glow and colour grading");
+    const Section section("Colour grading");
     if (!section)
         return false;
-    bool changed = Toggle("Forever glow", c.foreverGlow,
-                          "Use the modern client's glow amount where Classic lights cover the camera: 0 on most "
-                          "continent lights, so the full-screen glow mostly disappears there. It replaces the client's "
-                          "own amount, Ascension's ambientGlow included, and fades back to it at the edge of Classic "
-                          "coverage. Off: the client's glow");
-    changed |= Slider("Colour grading", c.colorGrading, 0.0f, 1.0f, "%.2f",
-                      "Strength of the modern client's colour curve for the lights around the camera: brighter "
-                      "midtones, and the brightest highlights clipped to white. It grades the 3D view after the glow, "
-                      "names drawn in the world included; the interface, the ghost view and the view under water are "
-                      "not graded. 0 = off");
-    return changed;
+    return Slider("Colour grading", c.colorGrading, 0.0f, 1.0f, "%.2f",
+                  "Strength of the modern client's colour curve for the lights around the camera: brighter midtones, "
+                  "and the brightest highlights clipped to white. It grades the 3D view after the glow, names drawn "
+                  "in the world included; the interface, the ghost view and the view under water are not graded. "
+                  "0 = off");
 }
 
 bool DrawViewDistance(Config& c)
@@ -549,7 +543,7 @@ bool SettingsPanel::DrawSettings(Config& edited, const FogFrameStatus& fogStatus
     changed |= DrawRegions(edited);
     changed |= DrawLight(edited);
     DrawZoneHalo();
-    changed |= DrawGlowAndGrading(edited);
+    changed |= DrawColourGrading(edited);
     changed |= DrawWorld(edited);
     changed |= DrawAntialiasing(edited);
     changed |= DrawWater(edited);

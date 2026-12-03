@@ -24,16 +24,11 @@ constexpr uint8_t kBlurByte = 40;
 constexpr uint8_t kOtherPassAlpha = 200;
 constexpr uint8_t kClientGlowByte = 102;
 constexpr uint8_t kWrappedClientGlowByte = 24;
-constexpr uint8_t kForeignGlowByte = 77;
 constexpr uint8_t kUntouchedGlowByte = 90;
-constexpr uint8_t kHalfWayFromClientToZero = 51;
-constexpr uint8_t kSaturatedGlowByte = 255;
 constexpr float kGlowByteScale = 255.0f;
 constexpr float kFullCoverage = 1.0f;
 constexpr float kThreeQuarterCoverage = 0.75f;
 constexpr float kHalfCoverage = 0.5f;
-constexpr float kForeverContinentGlow = 0.0f;
-constexpr float kAboveOneGlow = 1.3f;
 constexpr int kMaxGuardRanges = 64;
 constexpr size_t kCallDisplacementOffset = 1;
 constexpr size_t kCallDisplacementSize = 4;
@@ -182,25 +177,23 @@ void SyntheticCurve(float* curve)
         curve[i] = std::pow(static_cast<float>(i) / (kGradingCurveEntries - 1), kSyntheticCurveGamma);
 }
 
-ForeverLook LookAt(float coverage, float foreverGlow, const float* curve)
+ForeverLook LookAt(float coverage, const float* curve)
 {
     ForeverLook look;
     look.valid = true;
     look.coverage = coverage;
-    look.hasGlow = true;
-    look.glow = foreverGlow;
     look.hasGradingCurve = true;
     std::memcpy(look.gradingCurve, curve, sizeof(look.gradingCurve));
     return look;
 }
 
-ForeverLookFrame GlowFrame(const FakeGlowGraph& graph, float coverage, float foreverGlow)
+ForeverLookFrame GlowFrame(const FakeGlowGraph& graph, float coverage)
 {
     float identity[kGradingCurveEntries];
     IdentityCurve(identity);
     ForeverLookFrame frame;
     frame.effects = graph.GlowCurrent();
-    frame.look = LookAt(coverage, foreverGlow, identity);
+    frame.look = LookAt(coverage, identity);
     return frame;
 }
 
@@ -208,13 +201,6 @@ void UseNoForeverLook()
 {
     const ForeverLookFrame none = {};
     vf_test_use_forever_look_frame(&none);
-}
-
-void UseForeverGlow(bool on)
-{
-    Config cfg = {};
-    cfg.foreverGlow = on ? 1 : 0;
-    vf_test_set_config(&cfg);
 }
 
 struct GlowRun
@@ -234,9 +220,10 @@ struct GlowRun
     }
 };
 
-GlowRun RunGlowFrame(FakeGlowGraph& graph, const ForeverLookFrame& frame, bool foreverGlow)
+GlowRun RunGlowFrame(FakeGlowGraph& graph, const ForeverLookFrame& frame)
 {
-    UseForeverGlow(foreverGlow);
+    const Config defaults = {};
+    vf_test_set_config(&defaults);
     vf_test_use_forever_look_frame(&frame);
     vf_test_forever_look_world_done();
     GlowRun run;
@@ -254,34 +241,6 @@ void PrintGlowRun(const char* what, const GlowRun& run)
     std::printf("     %s: glow bytes %u/%u during the frame, %u/%u after it; delivered %s %.4f\n", what,
                 run.duringFrame[0], run.duringFrame[1], run.afterFrame[0], run.afterFrame[1],
                 run.delivered ? "yes" : "no", run.deliveredAmount);
-}
-
-void CheckForeverGlowWritesAndRestores()
-{
-    FakeGlowGraph graph(kClientGlowByte);
-    const GlowRun run = RunGlowFrame(graph, GlowFrame(graph, kFullCoverage, kForeverContinentGlow), true);
-    PrintGlowRun("ForeverGlow=1, Forever glow 0, full coverage", run);
-    Check(run.WroteBoth(0) && graph.OtherColoursUntouched(),
-          "ForeverGlow=1 under full Classic coverage writes the Forever glow as the alpha of the glow composite's "
-          "colour in both pass lists and leaves every other colour byte alone");
-    Check(run.RestoredBoth(kClientGlowByte), "the frame end gives both pass lists the client's glow byte back");
-    Check(run.delivered && run.deliveredAmount == 0.0f,
-          "GlowCompensation receives the byte the glow composite gets (0), not the client's DayNight glow");
-}
-
-void CheckForeignGlowByteSurvives()
-{
-    FakeGlowGraph graph(kClientGlowByte);
-    UseForeverGlow(true);
-    const ForeverLookFrame frame = GlowFrame(graph, kFullCoverage, kForeverContinentGlow);
-    vf_test_use_forever_look_frame(&frame);
-    vf_test_forever_look_world_done();
-    graph.SetGlowByte(kUnderwaterList, kForeignGlowByte);
-    vf_test_hook_frame_end();
-    std::printf("     after a foreign write to the underwater list: glow bytes %u/%u\n",
-                graph.GlowByte(kClearViewList), graph.GlowByte(kUnderwaterList));
-    Check(graph.GlowByte(kClearViewList) == kClientGlowByte && graph.GlowByte(kUnderwaterList) == kForeignGlowByte,
-          "the frame end restores only bytes that still hold the DLL's value; a byte written by someone else survives");
 }
 
 struct BrokenGraph
@@ -306,72 +265,34 @@ const BrokenGraph kBrokenGraphs[] = {
      [](FakeGlowGraph& graph, ForeverLookFrame&) { graph.DropComposite(kUnderwaterList); }},
 };
 
-void CheckNoWriteWithoutTheGlowComposite()
+void CheckNoGlowReadWithoutTheGlowComposite()
 {
     bool untouched = true;
     for (const BrokenGraph& broken : kBrokenGraphs)
     {
         FakeGlowGraph graph(kClientGlowByte);
-        ForeverLookFrame frame = GlowFrame(graph, kFullCoverage, kForeverContinentGlow);
+        ForeverLookFrame frame = GlowFrame(graph, kFullCoverage);
         broken.breakGraph(graph, frame);
-        const GlowRun run = RunGlowFrame(graph, frame, true);
+        const GlowRun run = RunGlowFrame(graph, frame);
         const bool left = run.WroteBoth(kClientGlowByte) && run.RestoredBoth(kClientGlowByte) && !run.delivered;
         if (!left)
             PrintGlowRun(broken.what, run);
         untouched = untouched && left;
     }
     Check(untouched,
-          "no glow byte is written while the death effect or no effect is current, or when the glow effect's "
+          "no glow byte is reported while the death effect or no effect is current, or when the glow effect's "
           "vtable, a composite pass vtable, a pass count, a pass array or a composite entry does not match the "
-          "client's");
-}
-
-struct CoverageCase
-{
-    float coverage;
-    float foreverGlow;
-    bool valid;
-    bool hasGlow;
-    uint8_t expected;
-};
-
-void CheckGlowFadesWithClassicCoverage()
-{
-    const CoverageCase cases[] = {
-        {kFullCoverage, kForeverContinentGlow, true, true, 0},
-        {kThreeQuarterCoverage, kForeverContinentGlow, true, true, kHalfWayFromClientToZero},
-        {kHalfCoverage, kForeverContinentGlow, true, true, kClientGlowByte},
-        {kFullCoverage, kForeverContinentGlow, false, true, kClientGlowByte},
-        {kFullCoverage, kForeverContinentGlow, true, false, kClientGlowByte},
-        {kFullCoverage, kAboveOneGlow, true, true, kSaturatedGlowByte},
-    };
-    bool faded = true;
-    for (const CoverageCase& c : cases)
-    {
-        FakeGlowGraph graph(kClientGlowByte);
-        ForeverLookFrame frame = GlowFrame(graph, c.coverage, c.foreverGlow);
-        frame.look.valid = c.valid;
-        frame.look.hasGlow = c.hasGlow;
-        const GlowRun run = RunGlowFrame(graph, frame, true);
-        std::printf("     coverage %.2f, Forever glow %.2f%s%s: glow byte %u (expected %u), compensation %.4f\n",
-                    c.coverage, c.foreverGlow, c.valid ? "" : ", no Classic inputs",
-                    c.hasGlow ? "" : ", no Classic glow", run.duringFrame[0], c.expected, run.deliveredAmount);
-        faded = faded && run.WroteBoth(c.expected) && run.RestoredBoth(kClientGlowByte) && run.delivered &&
-                std::fabs(run.deliveredAmount - c.expected / kGlowByteScale) < kDeliveredGlowTolerance;
-    }
-    Check(faded,
-          "the glow byte blends from the client's to Forever's as Classic coverage rises from 0.5 to 1, keeps the "
-          "client's without Classic inputs or glow, and clamps a Forever glow above 1 to 255 instead of wrapping");
+          "client's, and the glow bytes stay the client's");
 }
 
 void CheckCompensationTakesTheDeliveredByte()
 {
     FakeGlowGraph graph(kWrappedClientGlowByte);
-    const GlowRun run = RunGlowFrame(graph, GlowFrame(graph, kFullCoverage, kForeverContinentGlow), false);
-    PrintGlowRun("ForeverGlow=0 with a client glow of 1.1 (byte 24)", run);
+    const GlowRun run = RunGlowFrame(graph, GlowFrame(graph, kFullCoverage));
+    PrintGlowRun("a client glow of 1.1 (byte 24)", run);
     Check(run.WroteBoth(kWrappedClientGlowByte) && run.RestoredBoth(kWrappedClientGlowByte) && run.delivered &&
               std::fabs(run.deliveredAmount - kWrappedClientGlowByte / kGlowByteScale) < kDeliveredGlowTolerance,
-          "with ForeverGlow=0 the glow byte is left alone and GlowCompensation takes the delivered byte / 255 (24 "
+          "the glow byte is left alone and GlowCompensation takes the delivered byte / 255 (24 "
           "when a client glow of 1.1 wraps), not the clamped DayNight glow 1.0");
 }
 
@@ -384,23 +305,23 @@ bool Delivered()
 void CheckFrameEndWithoutWorldDone()
 {
     FakeGlowGraph graph(kUntouchedGlowByte);
-    UseForeverGlow(true);
-    const ForeverLookFrame frame = GlowFrame(graph, kFullCoverage, kForeverContinentGlow);
+    const Config defaults = {};
+    vf_test_set_config(&defaults);
+    const ForeverLookFrame frame = GlowFrame(graph, kFullCoverage);
     vf_test_use_forever_look_frame(&frame);
     vf_test_hook_frame_end();
-    const bool untouchedWithoutWorldDone = graph.BothLists(kUntouchedGlowByte);
     const bool deliveredWithoutWorldDone = Delivered();
     vf_test_forever_look_world_done();
-    const bool fedAtWorldDone = graph.BothLists(0);
+    const bool deliveredAtWorldDone = Delivered();
     vf_test_hook_frame_end();
-    vf_test_hook_frame_end();
-    std::printf("     frame end alone: glow bytes %s; after world done, frame end and another frame end: %u/%u\n",
-                untouchedWithoutWorldDone ? "untouched" : "written", graph.GlowByte(kClearViewList),
+    const bool deliveredAfterFrameEnd = Delivered();
+    std::printf("     delivered glow: frame end alone %s, at world done %s, after its frame end %s; glow bytes %u/%u\n",
+                deliveredWithoutWorldDone ? "yes" : "no", deliveredAtWorldDone ? "yes" : "no",
+                deliveredAfterFrameEnd ? "yes" : "no", graph.GlowByte(kClearViewList),
                 graph.GlowByte(kUnderwaterList));
-    Check(untouchedWithoutWorldDone && !deliveredWithoutWorldDone && fedAtWorldDone &&
-              graph.BothLists(kUntouchedGlowByte) && !Delivered(),
-          "a frame end without a world done writes no glow byte into a graph the DLL could feed and reports no "
-          "delivered glow, and a second frame end after a fed frame changes nothing");
+    Check(!deliveredWithoutWorldDone && deliveredAtWorldDone && !deliveredAfterFrameEnd &&
+              graph.BothLists(kUntouchedGlowByte),
+          "the glow byte is reported from the world done to the frame end only, and no glow byte is ever written");
 }
 
 struct PatchedRange
@@ -445,7 +366,7 @@ void CheckGuardsCompareOnlyUnpatchedBytes()
     }
     std::printf("     %d Forever look guard ranges\n", count);
     Check(disjoint && tailGuarded,
-          "the Forever glow and grading guards compare only bytes that no hook patches, starting right after the "
+          "the glow-read and grading guards compare only bytes that no hook patches, starting right after the "
           "patched FFX end call, so they still match once the engine hooks are installed");
 }
 
@@ -460,24 +381,21 @@ void CheckLookSettings(const std::wstring& outDir, const std::wstring& shippedIn
     shipped.Load(NarrowPath(shippedIni));
     const std::string text = ReadText(shippedIni);
     const std::vector<std::string> lines = water_settings_checks::IniLines(text);
-    Check(shipped.Get().foreverGlow == 0 && shipped.Get().colorGrading == 1.0f && Config().colorGrading == 0.0f &&
-              ListsOnce(lines, "ForeverGlow=0") && ListsOnce(lines, "ColorGrading=1") &&
-              text.find("; 1 = the modern client's glow amount") != std::string::npos &&
+    Check(shipped.Get().colorGrading == 1.0f && Config().colorGrading == 0.0f &&
+              ListsOnce(lines, "ColorGrading=1") && text.find("ForeverGlow") == std::string::npos &&
               text.find("; Strength of the modern client's colour curve") != std::string::npos,
-          "the shipped INI keeps ForeverGlow off and grades at ColorGrading=1, the built-in default keeps grading "
-          "off, and the INI documents both");
+          "the shipped INI grades at ColorGrading=1 and documents it, the built-in default keeps grading off, and "
+          "the retired ForeverGlow is gone");
 
     const std::wstring lookIni = FullPath(outDir + L"\\look.ini");
     CopyFileW(shippedIni.c_str(), lookIni.c_str(), FALSE);
-    WritePrivateProfileStringW(L"Luxvelum", L"ForeverGlow", L"3", lookIni.c_str());
+    WritePrivateProfileStringW(L"Luxvelum", L"ForeverGlow", L"1", lookIni.c_str());
     WritePrivateProfileStringW(L"Luxvelum", L"ColorGrading", L"2.5", lookIni.c_str());
     ConfigStore store;
     store.Load(NarrowPath(lookIni));
-    Check(store.Get().foreverGlow == 1 && store.Get().colorGrading == 1.0f,
-          "ForeverGlow and ColorGrading are clamped to 0..1 when read");
+    Check(store.Get().colorGrading == 1.0f, "ColorGrading is clamped to 0..1 when read");
 
     Config edited = store.Get();
-    edited.foreverGlow = 0;
     edited.colorGrading = 0.35f;
     const std::string changes = SettingChanges(store.Get(), edited);
     store.Apply(edited);
@@ -486,18 +404,15 @@ void CheckLookSettings(const std::wstring& outDir, const std::wstring& shippedIn
     reloaded.Load(NarrowPath(lookIni));
     const std::vector<std::string> savedLines = water_settings_checks::IniLines(ReadText(lookIni));
     std::printf("     the window's change logs \"%s\"\n", changes.c_str());
-    Check(saved && changes == "ForeverGlow 1 -> 0, ColorGrading 1 -> 0.35" && reloaded.Get().foreverGlow == 0 &&
-              reloaded.Get().colorGrading == 0.35f && ListsOnce(savedLines, "ForeverGlow=0") &&
+    Check(saved && changes == "ColorGrading 1 -> 0.35" && reloaded.Get().colorGrading == 0.35f &&
               ListsOnce(savedLines, "ColorGrading=0.35") && SameFogSettings(shipped.Get(), reloaded.Get()),
-          "ForeverGlow and ColorGrading changes are logged, saved and reloaded, and leave the fog history alone");
+          "a ColorGrading change is logged, saved and reloaded, leaves the fog history alone, and a player's old "
+          "ForeverGlow line changes nothing");
 }
 
-void CheckForeverGlow()
+void CheckGlowByteRead()
 {
-    CheckForeverGlowWritesAndRestores();
-    CheckForeignGlowByteSurvives();
-    CheckNoWriteWithoutTheGlowComposite();
-    CheckGlowFadesWithClassicCoverage();
+    CheckNoGlowReadWithoutTheGlowComposite();
     CheckCompensationTakesTheDeliveredByte();
     CheckFrameEndWithoutWorldDone();
     CheckGuardsCompareOnlyUnpatchedBytes();
@@ -683,7 +598,7 @@ struct GradedFrameRequest
 ForeverLookFrame GradingFrame(float coverage, const float* curve)
 {
     ForeverLookFrame frame;
-    frame.look = LookAt(coverage, kForeverContinentGlow, curve);
+    frame.look = LookAt(coverage, curve);
     return frame;
 }
 
@@ -1004,16 +919,14 @@ struct GlowHandOff
 {
     const char* what;
     uint8_t clientByte;
-    bool foreverGlow;
     bool glowEffectRuns;
     uint8_t compensatedByte;
 };
 
 const GlowHandOff kGlowHandOffs[] = {
-    {"ForeverGlow=1 under full coverage (client byte 102, Forever glow 0)", kClientGlowByte, true, true, 0},
-    {"ForeverGlow=0 with a client glow of 1.1 (byte 24)", kWrappedClientGlowByte, false, true,
-     kWrappedClientGlowByte},
-    {"ForeverGlow=0 with the ffx CVar off", kWrappedClientGlowByte, false, false, 0},
+    {"a client glow of 0.4 (byte 102)", kClientGlowByte, true, kClientGlowByte},
+    {"a client glow of 1.1 (byte 24)", kWrappedClientGlowByte, true, kWrappedClientGlowByte},
+    {"the ffx CVar off", kWrappedClientGlowByte, false, 0},
 };
 
 void PrimeDrawnGlowCompensation(Harness& h, const HookedCamera& camera, const D3DVIEWPORT9& world)
@@ -1030,12 +943,10 @@ void PrimeDrawnGlowCompensation(Harness& h, const HookedCamera& camera, const D3
 float FogGlowThroughTheHooks(Harness& h, const Config& fog, const D3DVIEWPORT9& world, const GlowHandOff& handOff)
 {
     const HookedCamera camera = CameraOver(world);
-    Config cfg = fog;
-    cfg.foreverGlow = handOff.foreverGlow ? 1 : 0;
-    vf_test_set_config(&cfg);
+    vf_test_set_config(&fog);
     PrimeDrawnGlowCompensation(h, camera, world);
     FakeGlowGraph graph(handOff.clientByte);
-    const ForeverLookFrame frame = GlowFrame(graph, kFullCoverage, kForeverContinentGlow);
+    const ForeverLookFrame frame = GlowFrame(graph, kFullCoverage);
     vf_test_use_forever_look_frame(&frame);
     FrameInputs inputs = HookedInputs(camera, world);
     inputs.clientGlowAmount = handOff.glowEffectRuns ? kClampedDayNightGlow : 0.0f;
@@ -1064,9 +975,8 @@ void CheckFogCompensatesTheDeliveredGlow(Harness& h, const Config& fog, const D3
     UseNoForeverLook();
     vf_test_set_config(&fog);
     Check(compensated,
-          "through the world-done hook the fog is compensated for the glow byte the composite receives (0 when "
-          "ForeverGlow feeds Forever's 0, 24/255 when a client glow of 1.1 wraps, 0 with the ffx CVar off), never "
-          "for the clamped DayNight glow 1.0");
+          "through the world-done hook the fog is compensated for the glow byte the composite receives (24/255 "
+          "when a client glow of 1.1 wraps, 0 with the ffx CVar off), never for the clamped DayNight glow 1.0");
 }
 
 void CheckColourGradingAfterReset(Harness& h, const D3DVIEWPORT9& world, unsigned uploadsBeforeReset)

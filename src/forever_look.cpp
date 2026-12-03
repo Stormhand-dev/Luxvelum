@@ -26,21 +26,10 @@ constexpr const char* kNoClassicLight = "no Classic light covers the camera";
 constexpr const char* kNoGradedClassicLight = "no Classic light around the camera carries a grading curve";
 constexpr const char* kStoppedAfterException = "stopped after an exception, see Luxvelum.log";
 
-struct GlowWrite
-{
-    uintptr_t pass;
-    uint8_t client;
-    uint8_t fed;
-};
-
 struct GlowFrame
 {
     bool delivered = false;
-    uint8_t clientByte = 0;
     uint8_t deliveredByte = 0;
-    float weight = 0.0f;
-    int writeCount = 0;
-    GlowWrite writes[engine::kGlowPassLists] = {};
 };
 
 enum class GradingState
@@ -76,7 +65,7 @@ struct FrameRead
 
 bool LookNeeded(const Config& cfg)
 {
-    return cfg.foreverGlow != 0 || cfg.colorGrading > 0.0f;
+    return cfg.colorGrading > 0.0f;
 }
 
 ForeverLook ResolveForeverLook(const Config& cfg)
@@ -88,10 +77,8 @@ ForeverLook ResolveForeverLook(const Config& cfg)
     AuthoredFog fog = {};
     const int lightMap = UsesFogData(cfg, PlaceOf(light.mapId, light.camPos)) ? light.mapId : kNoClassicLightMap;
     GlobalFogData().Resolve(lightMap, light.camPos, light.dayFraction, light.lightParams, fog);
-    look.valid = std::isfinite(fog.coverage) && std::isfinite(fog.glow);
+    look.valid = std::isfinite(fog.coverage);
     look.coverage = fog.coverage;
-    look.hasGlow = fog.hasGlow;
-    look.glow = fog.glow;
     look.hasGradingCurve = fog.hasGradingCurve;
     std::memcpy(look.gradingCurve, fog.gradingCurve, sizeof(look.gradingCurve));
     return look;
@@ -130,7 +117,6 @@ FrameRead g_frameRead;
 FogDevice* g_gradingDevice = nullptr;
 ForeverLookStatus g_status;
 StatusLog g_gradingLog;
-bool g_loggedGlowOverride = false;
 unsigned g_frames = 0;
 
 int ForeverLookFilter(unsigned code, const char* where)
@@ -139,69 +125,19 @@ int ForeverLookFilter(unsigned code, const char* where)
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
-float GlowWeight(const ForeverLook& look, const Config& cfg)
-{
-    if (!cfg.foreverGlow || !look.valid || !look.hasGlow)
-        return 0.0f;
-    return ForeverLookWeight(look.coverage);
-}
-
-void RestoreGlow()
-{
-    for (int i = 0; i < g_glow.writeCount; ++i)
-    {
-        const GlowWrite& write = g_glow.writes[i];
-        uint8_t current = 0;
-        if (engine::ReadGlowByte(write.pass, current) && current == write.fed)
-            engine::WriteGlowByte(write.pass, write.client);
-    }
-    g_glow = GlowFrame();
-}
-
-void FeedGlow(const ForeverLookFrame& frame, const Config& cfg)
+void ReadDeliveredGlow(const ForeverLookFrame& frame)
 {
     g_glow = GlowFrame();
     engine::GlowCompositePasses passes;
     if (!g_glowAvailable || g_glowFailed || !engine::FindGlowCompositePasses(frame.effects, passes))
         return;
-    const float weight = GlowWeight(frame.look, cfg);
-    for (int list = 0; list < engine::kGlowPassLists; ++list)
-    {
-        uint8_t client = 0;
-        if (!engine::ReadGlowByte(passes.pass[list], client))
-        {
-            RestoreGlow();
-            return;
-        }
-        const uint8_t fed = weight > 0.0f ? ForeverGlowByte(client, frame.look.glow, weight) : client;
-        if (fed != client && engine::WriteGlowByte(passes.pass[list], fed))
-            g_glow.writes[g_glow.writeCount++] = {passes.pass[list], client, fed};
-        if (list == 0)
-            g_glow.clientByte = client;
-    }
-    g_glow.weight = weight;
     g_glow.delivered = engine::ReadGlowByte(passes.pass[0], g_glow.deliveredByte);
-}
-
-void LogGlowOverride()
-{
-    const bool overriding = g_glow.writeCount > 0;
-    if (overriding == g_loggedGlowOverride)
-        return;
-    g_loggedGlowOverride = overriding;
-    if (overriding)
-        VF_LOG_INFO("Forever glow: the glow composite gets %u where the client set %u (Classic weight %.2f)",
-                    g_glow.deliveredByte, g_glow.clientByte, g_glow.weight);
-    else
-        VF_LOG_INFO("Forever glow: the client's own glow applies");
 }
 
 void RecordGlowStatus()
 {
     g_status.glowDelivered = g_glow.delivered;
-    g_status.clientGlowByte = g_glow.clientByte;
     g_status.deliveredGlowByte = g_glow.deliveredByte;
-    g_status.weight = g_glow.weight;
 }
 
 GradingFrame NotGraded(GradingState state, const char* reason)
@@ -305,13 +241,11 @@ void LogDebugSummary()
     if (++g_frames % kDebugSummaryFrames != 0 || !LogEnabled(LogLevel::Debug))
         return;
     if (g_status.graded)
-        VF_LOG_DEBUG("Forever look: glow byte %u (client %u, Classic weight %.2f%s), colour grading %.2f",
-                     g_status.deliveredGlowByte, g_status.clientGlowByte, g_status.weight,
-                     g_status.glowDelivered ? "" : ", glow composite not current", g_status.gradingStrength);
+        VF_LOG_DEBUG("Forever look: glow byte %u%s, colour grading %.2f", g_status.deliveredGlowByte,
+                     g_status.glowDelivered ? "" : " (glow composite not current)", g_status.gradingStrength);
     else
-        VF_LOG_DEBUG("Forever look: glow byte %u (client %u, Classic weight %.2f%s), colour grading %s",
-                     g_status.deliveredGlowByte, g_status.clientGlowByte, g_status.weight,
-                     g_status.glowDelivered ? "" : ", glow composite not current", g_status.grading);
+        VF_LOG_DEBUG("Forever look: glow byte %u%s, colour grading %s", g_status.deliveredGlowByte,
+                     g_status.glowDelivered ? "" : " (glow composite not current)", g_status.grading);
 }
 
 bool ReadFrame(ForeverLookFrame& frame)
@@ -332,25 +266,17 @@ bool ReadFrame(ForeverLookFrame& frame)
 void FailGlow()
 {
     g_glowFailed = true;
-    __try
-    {
-        RestoreGlow();
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        g_glow = GlowFrame();
-    }
+    g_glow = GlowFrame();
 }
 
-void FeedGlowGuarded(const ForeverLookFrame& frame, const Config& cfg)
+void ReadDeliveredGlowGuarded(const ForeverLookFrame& frame)
 {
     __try
     {
-        FeedGlow(frame, cfg);
+        ReadDeliveredGlow(frame);
         RecordGlowStatus();
-        LogGlowOverride();
     }
-    __except (ForeverLookFilter(GetExceptionCode(), "the Forever glow"))
+    __except (ForeverLookFilter(GetExceptionCode(), "the glow byte read"))
     {
         FailGlow();
     }
@@ -360,10 +286,9 @@ void LeaveTheClientsGlow()
 {
     g_glow = GlowFrame();
     RecordGlowStatus();
-    LogGlowOverride();
 }
 
-bool ReadFrameAndFeedGlowOnce()
+bool ReadFrameAndGlowOnce()
 {
     if (g_frameRead.attempted)
         return g_frameRead.read;
@@ -379,7 +304,7 @@ bool ReadFrameAndFeedGlowOnce()
         FailGlow();
         return false;
     }
-    FeedGlowGuarded(g_frameRead.frame, GlobalConfig().Get());
+    ReadDeliveredGlowGuarded(g_frameRead.frame);
     return true;
 }
 }
@@ -391,21 +316,12 @@ float ForeverLookWeight(float coverage)
     return std::min((coverage - kMinimumClassicCoverage) / (1.0f - kMinimumClassicCoverage), 1.0f);
 }
 
-uint8_t ForeverGlowByte(uint8_t clientByte, float foreverGlow, float weight)
-{
-    const float client = clientByte / kGlowByteScale;
-    const float blended = client + (foreverGlow - client) * std::clamp(weight, 0.0f, 1.0f);
-    if (!(blended > 0.0f))
-        return 0;
-    return static_cast<uint8_t>(std::floor(std::min(blended, 1.0f) * kGlowByteScale + 0.5f));
-}
-
 void EnableForeverLook(FogDevice* (*device)(), bool glowPassColour, bool gradingPlacement)
 {
     g_client = {device, &GameForeverLookFrame};
     g_glowAvailable = glowPassColour;
     g_gradingAvailable = gradingPlacement;
-    VF_LOG_INFO("Forever glow %s, colour grading %s", glowPassColour ? "available" : "unavailable",
+    VF_LOG_INFO("glow byte %s, colour grading %s", glowPassColour ? "readable" : "unreadable",
                 gradingPlacement ? "available" : "unavailable");
 }
 
@@ -422,12 +338,12 @@ void UseTestForeverLookFrame(const ForeverLookFrame& frame)
 
 void ForeverLookBeforeEarlyFog()
 {
-    ReadFrameAndFeedGlowOnce();
+    ReadFrameAndGlowOnce();
 }
 
 void ForeverLookAtWorldDone()
 {
-    if (!ReadFrameAndFeedGlowOnce())
+    if (!ReadFrameAndGlowOnce())
     {
         g_grading = GradingFrame();
         return;
@@ -445,15 +361,7 @@ void ForeverLookAtWorldDone()
 
 void ForeverLookAtFrameEnd()
 {
-    __try
-    {
-        RestoreGlow();
-    }
-    __except (ForeverLookFilter(GetExceptionCode(), "the Forever glow restore"))
-    {
-        g_glowFailed = true;
-        g_glow = GlowFrame();
-    }
+    g_glow = GlowFrame();
     __try
     {
         GradeWorldFrame();

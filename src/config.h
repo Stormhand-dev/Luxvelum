@@ -74,7 +74,6 @@ struct Config
     bool classicNoise = false;
     float godRays = 0.0f;
     bool glowCompensation = true;
-    int foreverGlow = 0;
     float colorGrading = 0.0f;
     float farClipMax = kFarClipMaxKeepsClientCap;
     float maxDistance = 5000.0f;
