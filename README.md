@@ -492,6 +492,14 @@ between the scene and the sky while the camera tilted, and stretched the piers a
 The march stops at the left and right edges too: before, a ray past them read the clamped edge column, so the ship
 at the screen's edge ghosted in the water while the camera turned. The gradient also fades in as a ray turns
 parallel to the screen, and takes over for rays toward the camera.
+The owner's Mulgore screenshots of 2026-12-02, taken with the camera low behind the character on the lake's bank, showed
+the staff mirrored in the water beside him: the march skipped the character as a hit, but the binary refinement between
+the last step in front of a hit and the hit itself still tested every depth, so a staff between those two steps on
+screen took the refinement and became the reflection; and a ray that stayed in front of the scene took the pixel where
+it left the screen even when that pixel was the character. Since test build 32 the refinement tests only geometry deeper
+than nine tenths of the water's depth too, and such a ray takes the last step that met that geometry, or the sky
+gradient where none did. The harness repeats its pole check with a low camera looking up past the pole at the far wall;
+it was not run here, since the session has no Direct3D device.
 
 **Ripples.** Units in the water drive Forever's local displacement recurrence, `next = 0.97·edge·(0.5·(L + D + R +
 U) − C.g)`, output `(next, C.r)` (R the height, G the previous one, edge `saturate(16·min(u, 1 − u, v, 1 − v))`), on

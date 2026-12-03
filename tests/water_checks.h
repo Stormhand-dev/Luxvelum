@@ -75,6 +75,8 @@ constexpr Vec3 kNearPoleMax = {47, 1, 20};
 constexpr float kWaterBeyondPoleX = 60.0f;
 constexpr int kNearPoleTolerance = 12;
 constexpr float kMaxNearPoleReflectionFraction = 0.002f;
+constexpr Vec3 kLowCameraEye = {0, 0, 2.5f};
+constexpr Vec3 kLowCameraTarget = {100, 2, 7};
 constexpr float kRoughTileWindMultiplier = 3.0f;
 constexpr float kFoamEverywhereRange = 10000.0f;
 constexpr float kDimFoamTint = 0.25f;
@@ -2306,9 +2308,14 @@ void CheckScreenReflectionsReplaceTheSyntheticSky(Harness& h, const Config& base
     vf_test_set_config(&on);
 }
 
-void CheckObjectsNearerThanTheWaterAreNotReflected(Harness& h, const Config& base)
+WaterView LowCameraLookingUpView()
 {
-    WaterView view = DefaultWaterView();
+    return MakeWaterView(kLowCameraEye, kLowCameraTarget);
+}
+
+void CheckObjectsNearerThanTheWaterAreNotReflected(Harness& h, const Config& base, const WaterView& view,
+                                                   const char* camera)
+{
     BasinClient client(h, view);
     std::vector<SceneVertex> scene = BuildBasinScene();
     AddBox(scene, kNearPoleMin, kNearPoleMax, kNearPoleColour);
@@ -2341,8 +2348,8 @@ void CheckObjectsNearerThanTheWaterAreNotReflected(Harness& h, const Config& bas
             pole += NearColour(reflected.image.At(x, y), kNearPoleColour, kNearPoleTolerance) ? 1 : 0;
         }
     const float fraction = considered ? static_cast<float>(pole) / static_cast<float>(considered) : 1.0f;
-    std::printf("     %zu of %zu water pixels beyond a pole nearer to the camera reflect the pole (%.2f%%)\n", pole,
-                considered, fraction * 100.0f);
+    std::printf("     %s: %zu of %zu water pixels beyond a pole nearer to the camera reflect the pole (%.2f%%)\n",
+                camera, pole, considered, fraction * 100.0f);
     Check(water.began && reflected.began && considered > 0 && fraction <= kMaxNearPoleReflectionFraction,
           "water farther from the camera than an object does not reflect that object, as the player's own character "
           "and staff did in the water behind them");
@@ -2681,7 +2688,9 @@ void CheckWaterPass(Harness& h, const std::wstring& outDir, const std::string& w
     CheckGrazingReflectionsMissTheShore(h, base, outDir);
     CheckCalmReflectionsAreLessGrainy(h, base, outDir);
     CheckScreenReflectionsReplaceTheSyntheticSky(h, base);
-    CheckObjectsNearerThanTheWaterAreNotReflected(h, base);
+    CheckObjectsNearerThanTheWaterAreNotReflected(h, base, DefaultWaterView(), "camera above the water");
+    CheckObjectsNearerThanTheWaterAreNotReflected(h, base, LowCameraLookingUpView(),
+                                                  "low camera looking up past the pole at the far wall");
     CheckFoamTintsAreLinear(client, base);
     CheckSunsetFoamStaysBelowLitGround(h, base);
     CheckEndReportsWhatItShaded(h, client, base);
