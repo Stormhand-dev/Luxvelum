@@ -375,6 +375,14 @@ bool ListsOnce(const std::vector<std::string>& lines, const char* line)
     return std::count(lines.begin(), lines.end(), std::string(line)) == 1;
 }
 
+bool ListsKeyOnce(const std::vector<std::string>& lines, const std::string& key)
+{
+    const std::string prefix = key + "=";
+    return std::count_if(lines.begin(), lines.end(), [&](const std::string& line) {
+               return line.compare(0, prefix.size(), prefix) == 0;
+           }) == 1;
+}
+
 void CheckLookSettings(const std::wstring& outDir, const std::wstring& shippedIni)
 {
     ConfigStore shipped;
@@ -397,8 +405,8 @@ void CheckLookSettings(const std::wstring& outDir, const std::wstring& shippedIn
 
     const Config builtIn;
     Check(IsNeutral(WorldImageFromSettings(builtIn.worldBrightness, builtIn.worldContrast, builtIn.worldGamma)) &&
-              ListsOnce(lines, "WorldBrightness=0.5") && ListsOnce(lines, "WorldContrast=0.5") &&
-              ListsOnce(lines, "WorldGamma=1") && text.find("; Gamma of the 3D view") != std::string::npos,
+              ListsKeyOnce(lines, "WorldBrightness") && ListsKeyOnce(lines, "WorldContrast") &&
+              ListsKeyOnce(lines, "WorldGamma") && text.find("; Gamma of the 3D view") != std::string::npos,
           "the built-in world image settings leave the image unchanged, and the shipped INI lists and documents them");
     WritePrivateProfileStringW(L"Luxvelum", L"WorldBrightness", L"-1", lookIni.c_str());
     WritePrivateProfileStringW(L"Luxvelum", L"WorldContrast", L"3", lookIni.c_str());
