@@ -90,7 +90,8 @@ reverse-engineering evidence.
   draw layer, which tell the login, character and loading screens), `client_camera_focus` (the position of the unit
   the camera follows, the camera position as fallback), `fog_data` (Classic fog data), `fog_data_choice` (the
   `fogdata*.bin` whose band probes match the client's loaded `LightIntBand`), `client_light_bands` (that table's
-  records in the client), `fog_model` (layer parameters), `renderer` (passes), `light_on_screen` (the sun's or moon's position on screen),
+  records in the client), `fog_model` (layer parameters), `renderer` (passes), `light_on_screen` (the sun's or
+  moon's position on screen),
   `celestial_occlusion` (the smoothed share of the sun's or moon's sight line that the world hides, with the farthest
   occluder), `character_on_screen` (the own character's cylinder around the camera focus and its box on screen, kept out
   of the god rays), `character_last` (the own character's elements drawn last in the opaque M2 pass, where the god
