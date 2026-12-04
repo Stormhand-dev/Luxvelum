@@ -384,8 +384,9 @@ bool DrawWorldImage(Config& c)
     if (!section)
         return false;
     bool changed = Slider("Brightness", c.worldBrightness, 0.0f, 1.0f, "%.2f",
-                          "Adds light to every shade of the 3D view above 0.5 and takes it away below. The interface "
-                          "is left as it is. 0.5 = unchanged",
+                          "Adds light to every shade of the 3D view above 0.5 and takes it away below. In the game "
+                          "the interface is left as it is; on the login and character screens the whole screen "
+                          "changes. 0.5 = unchanged",
                           ImGuiSliderFlags_AlwaysClamp);
     changed |= Slider("Contrast", c.worldContrast, 0.0f, 1.0f, "%.2f",
                       "Spreads the shades of the 3D view apart around mid grey above 0.5 (up to twice) and draws them "

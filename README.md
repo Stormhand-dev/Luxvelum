@@ -434,6 +434,17 @@ and `ColorGrading=0` the pass is not drawn at all. Forever's own sliders also ch
 world viewport only, so menus, bags and the chat keep their colours. The client's own `Gamma` option only takes effect
 in exclusive fullscreen through the swap chain's gamma ramp, which windowed modes ignore.
 
+On the login, character selection and character creation screens the client draws no world, so the world image settings
+change the whole back buffer at `Present`, before the Luxvelum window, interface included. Those screens are told by the
+byte the client sets on entering the world, `0xBD0792`. The game initialisation at 0x528010 begins with `cmp byte ptr
+[0xBD0792], bl` (`38 1D 92 07 BD 00` at 0x528019), returns at once when it is set, and otherwise sets it with `mov byte
+ptr [0xBD0792], 1` (`C6 05 92 07 BD 00 01` at 0x528027) before it loads anything; the game teardown at 0x528C30 leaves
+when it is 0 and clears it with `mov byte ptr [0xBD0792], bl` (`88 1D 92 07 BD 00` at 0x528C4B). The byte is 0 on every
+glue screen and 1 from the loading screen on, so the loading screen and the game keep their interface colours. The glue
+screen's name lives at `0xB6A9E0`, which the screen setter at 0x4D82C0 fills and compares with "charselect" and
+"charcreate", but nothing in its writers clears it on entering the world, so the screen pass reads the byte instead.
+Other code at those three places turns the screen pass off and logs "login and character screens not recognised".
+
 **Transparent fog.** Fog drawn once after the world gives every see-through effect the fog of the surface behind
 it, where the stock client fogs it by its own distance. With `TransparentFog=1`, above water, the glare and the fog
 are drawn at the end of the liquid pass instead, before the see-through models on the camera's side, and every later

@@ -2048,7 +2048,7 @@ void EnableForeverLookOnHookedClient()
                      static_cast<unsigned>(engine::kScreenEffectsSite));
     const bool glow = worldDoneHooked && frameEndHooked && engine::GlowPassColourLayoutMatches();
     const bool grading = worldDoneHooked && frameEndHooked && engine::GradingPlacementMatches();
-    EnableForeverLook(&GameFogDevice, glow, grading);
+    EnableForeverLook(&GameFogDevice, glow, grading, engine::GlueScreensReadable({}));
 }
 
 void InstallUnfoggedM2BatchHook()

@@ -3,6 +3,7 @@
 #include "client_camera_focus.h"
 #include "client_light_stay.h"
 #include "client_light_bands.h"
+#include "client_glue.h"
 #include "client_map.h"
 #include "client_ripple_sprites.h"
 #include "config.h"
@@ -138,6 +139,8 @@ extern "C" __declspec(dllimport) int __cdecl vf_test_bind_client_ripple_gate(vol
 extern "C" __declspec(dllimport) void __cdecl vf_test_update_client_ripple_sprites(int, int, double);
 extern "C" __declspec(dllimport) void __cdecl vf_test_use_forever_look_frame(const ForeverLookFrame*);
 extern "C" __declspec(dllimport) void __cdecl vf_test_forever_look_world_done();
+extern "C" __declspec(dllimport) void __cdecl vf_test_use_glue_screens(int onGlueScreens);
+extern "C" __declspec(dllimport) void __cdecl vf_test_forever_look_at_present();
 extern "C" __declspec(dllimport) int __cdecl vf_test_delivered_glow(float*);
 extern "C" __declspec(dllimport) void __cdecl vf_test_grading_stats(GradingStats*);
 extern "C" __declspec(dllimport) void __cdecl vf_test_fail_grading_scene_copies(int);
@@ -3273,6 +3276,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "vertex_shader_survey_checks.h"
 #include "draw_order_survey_checks.h"
 #include "grass_wind_checks.h"
+#include "client_glue_checks.h"
 #include "client_map_checks.h"
 #include "camera_focus_checks.h"
 #include "noise_variation_checks.h"
@@ -3624,6 +3628,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
     grass_wind_checks::CheckGrassWind();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
+        client_glue_checks::CheckGlueScreensFollowTheGameInitialisedByte();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
         camera_focus_checks::CheckTheCharacterBoxFollowsTheFocus();
         CheckInteriorFogInputs();
@@ -3719,6 +3724,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
     grass_wind_checks::CheckGrassWind();
     client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
+    client_glue_checks::CheckGlueScreensFollowTheGameInitialisedByte();
     camera_focus_checks::CheckTheFocusFollowsTheClientStores();
     camera_focus_checks::CheckTheCharacterBoxFollowsTheFocus();
     CheckInteriorFogInputs();

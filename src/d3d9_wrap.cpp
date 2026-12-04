@@ -2,6 +2,7 @@
 
 #include "client_ripple_sprites.h"
 #include "engine.h"
+#include "forever_look.h"
 #include "grass_wind.h"
 #include "log.h"
 #include "luxvelum_switch.h"
@@ -167,6 +168,7 @@ public:
     }
     const WaterRenderer& Water() const { return m_water; }
     bool Grade(const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass, const char** skip);
+    bool GradeBackBuffer(const float* curve, const GradingPass& pass, const char** skip);
     void ReleaseGrading() { m_grading.ReleaseDefaultPool(); }
     GradingStats Grading() const { return m_grading.Stats(); }
 
@@ -208,6 +210,7 @@ public:
     HRESULT STDMETHODCALLTYPE Reset(D3DPRESENT_PARAMETERS* pp) override;
     HRESULT STDMETHODCALLTYPE Present(const RECT* src, const RECT* dst, HWND wnd, const RGNDATA* dirty) override
     {
+        ForeverLookAtPresent(this);
         DrawOverlay(m_real);
         return m_real->Present(src, dst, wnd, dirty);
     }
@@ -1312,6 +1315,58 @@ bool FogDevice::Grade(const D3DVIEWPORT9& world, const float* curve, const Gradi
     return graded;
 }
 
+struct BackBufferBinding
+{
+    IDirect3DSurface9* backBuffer = nullptr;
+    IDirect3DSurface9* target = nullptr;
+    D3DVIEWPORT9 viewport = {};
+    D3DSURFACE_DESC desc = {};
+};
+
+bool BindBackBuffer(IDirect3DDevice9* dev, BackBufferBinding& binding)
+{
+    if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &binding.backBuffer)) || !binding.backBuffer ||
+        FAILED(binding.backBuffer->GetDesc(&binding.desc)))
+        return false;
+    dev->GetRenderTarget(0, &binding.target);
+    dev->GetViewport(&binding.viewport);
+    return binding.target == binding.backBuffer || SUCCEEDED(dev->SetRenderTarget(0, binding.backBuffer));
+}
+
+void UnbindBackBuffer(IDirect3DDevice9* dev, BackBufferBinding& binding)
+{
+    if (binding.target && binding.target != binding.backBuffer)
+        dev->SetRenderTarget(0, binding.target);
+    dev->SetViewport(&binding.viewport);
+    if (binding.target)
+        binding.target->Release();
+    if (binding.backBuffer)
+        binding.backBuffer->Release();
+}
+
+D3DVIEWPORT9 WholeSurface(const D3DSURFACE_DESC& desc)
+{
+    return {0, 0, desc.Width, desc.Height, 0.0f, 1.0f};
+}
+
+bool FogDevice::GradeBackBuffer(const float* curve, const GradingPass& pass, const char** skip)
+{
+    BackBufferBinding binding;
+    bool graded = false;
+    const bool bound = BindBackBuffer(m_real, binding);
+    if (bound)
+    {
+        const bool sceneOpen = SUCCEEDED(m_real->BeginScene());
+        graded = m_grading.Grade(m_real, WholeSurface(binding.desc), curve, pass);
+        if (sceneOpen)
+            m_real->EndScene();
+    }
+    UnbindBackBuffer(m_real, binding);
+    if (skip)
+        *skip = graded ? "" : (bound ? m_grading.LastSkipReason() : "the back buffer could not be bound");
+    return graded;
+}
+
 D3DFORMAT DisplayFormatFor(D3DFORMAT backBufferFormat)
 {
     switch (backBufferFormat)
@@ -1550,6 +1605,15 @@ bool GradeWorld(FogDevice* device, const D3DVIEWPORT9& world, const float* curve
 {
     if (device)
         return device->Grade(world, curve, pass, skipReason);
+    if (skipReason)
+        *skipReason = "no fog device";
+    return false;
+}
+
+bool GradeBackBuffer(FogDevice* device, const float* curve, const GradingPass& pass, const char** skipReason)
+{
+    if (device)
+        return device->GradeBackBuffer(curve, pass, skipReason);
     if (skipReason)
         *skipReason = "no fog device";
     return false;

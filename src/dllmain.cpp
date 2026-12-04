@@ -613,6 +613,16 @@ extern "C" void __cdecl vf_test_use_forever_look_frame(const ForeverLookFrame* f
     UseTestForeverLookFrame(*frame);
 }
 
+extern "C" void __cdecl vf_test_use_glue_screens(int onGlueScreens)
+{
+    UseTestGlueScreens(onGlueScreens != 0);
+}
+
+extern "C" void __cdecl vf_test_forever_look_at_present()
+{
+    ForeverLookAtPresent(LatestFogDevice());
+}
+
 extern "C" void __cdecl vf_test_forever_look_world_done()
 {
     ForeverLookAtWorldDone();

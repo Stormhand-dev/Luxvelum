@@ -987,6 +987,78 @@ void CheckWorldImageAdjustments(Harness& h, const D3DVIEWPORT9& world, const flo
           "the world image pass restores the client's state like the colour grading");
 }
 
+struct GlueScreenFrame
+{
+    Image image;
+    D3DVIEWPORT9 viewportAfter = {};
+    GradingStats before;
+    GradingStats after;
+
+    unsigned Draws() const { return after.grades - before.grades; }
+};
+
+GlueScreenFrame PresentGlueScreen(Harness& h, const D3DVIEWPORT9& screen, bool onGlueScreens,
+                                  const WorldImageCase& adjustment)
+{
+    Config cfg = {};
+    cfg.colorGrading = 1.0f;
+    cfg.worldBrightness = adjustment.brightness;
+    cfg.worldContrast = adjustment.contrast;
+    cfg.worldGamma = adjustment.gamma;
+    vf_test_set_config(&cfg);
+    const ForeverLookFrame noWorld;
+    vf_test_use_forever_look_frame(&noWorld);
+    vf_test_use_glue_screens(onGlueScreens ? 1 : 0);
+    GlueScreenFrame result;
+    h.BeginFrame();
+    PrepareClearableTarget(h.dev);
+    FillStripes(h.dev, screen);
+    h.dev->SetViewport(&kGradedSubRect);
+    h.dev->EndScene();
+    vf_test_grading_stats(&result.before);
+    vf_test_forever_look_at_present();
+    vf_test_grading_stats(&result.after);
+    h.dev->GetViewport(&result.viewportAfter);
+    result.image = Capture(h.dev);
+    vf_test_use_glue_screens(0);
+    return result;
+}
+
+bool SameViewport(const D3DVIEWPORT9& a, const D3DVIEWPORT9& b)
+{
+    return a.X == b.X && a.Y == b.Y && a.Width == b.Width && a.Height == b.Height && a.MinZ == b.MinZ &&
+           a.MaxZ == b.MaxZ;
+}
+
+void CheckGlueScreens(Harness& h, const D3DVIEWPORT9& screen)
+{
+    float identity[kGradingCurveEntries];
+    IdentityCurve(identity);
+    const WorldImageCase& brighter = kWorldImageCases[0];
+    const WorldImageAdjustment image = WorldImageFromSettings(brighter.brightness, brighter.contrast, brighter.gamma);
+    const GlueScreenFrame glue = PresentGlueScreen(h, screen, true, brighter);
+    const CurveMatch glueMatch = CompareStripes(glue.image, screen, kStripeSampleRow, identity, 0.0f, image);
+    const UINT belowTheSubRect = kGradedSubRect.Y + kGradedSubRect.Height + 20;
+    const CurveMatch outsideMatch = CompareStripes(glue.image, screen, belowTheSubRect, identity, 0.0f, image);
+    PrintCurveMatch("login screen at WorldBrightness=0.8", glueMatch);
+    Check(glue.Draws() == 1 && glueMatch.WithinDitheredConversion() && outsideMatch.WithinDitheredConversion(),
+          "on the login and character screens the world image settings change the whole back buffer at Present, "
+          "interface included, whatever viewport the client left");
+    Check(SameViewport(glue.viewportAfter, kGradedSubRect),
+          "the login screen pass gives the client back its viewport");
+
+    const GlueScreenFrame inGame = PresentGlueScreen(h, screen, false, brighter);
+    const WorldImageCase neutralImage = {"neutral", kNeutralWorldBrightness, kNeutralWorldContrast,
+                                         kNeutralWorldGamma};
+    const GlueScreenFrame neutral = PresentGlueScreen(h, screen, true, neutralImage);
+    Check(inGame.Draws() == 0 && StripesUngraded(inGame.image, screen, kStripeSampleRow) &&
+              StripesUngraded(inGame.image, screen, belowTheSubRect),
+          "once the game is initialised (0xBD0792 set) nothing is drawn at Present: in the world and on the loading "
+          "screen the interface keeps its colours");
+    Check(neutral.Draws() == 0 && StripesUngraded(neutral.image, screen, kStripeSampleRow),
+          "with neutral world image settings the login and character screens are left bit-exact");
+}
+
 void CheckCurveUploadedOnChange(Harness& h, const D3DVIEWPORT9& world, const float* shipped)
 {
     float synthetic[kGradingCurveEntries];
@@ -1060,6 +1132,7 @@ void CheckColourGrading(Harness& h, const D3DVIEWPORT9& world, const FogData& da
     CheckGradedSubRect(h, world, g_shippedCurve);
     CheckCurveUploadedOnChange(h, world, g_shippedCurve);
     CheckWorldImageAdjustments(h, world, g_shippedCurve);
+    CheckGlueScreens(h, world);
     CheckGradingAfterAFogException(h, world);
     CheckGradingFaultRestoresTheClient(h, world);
     Config defaults = {};
