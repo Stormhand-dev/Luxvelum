@@ -133,7 +133,6 @@ bool GradingPlacementMatches();
 int ForeverLookGuardRanges(CodeRange* out, int capacity);
 bool FindGlowCompositePasses(const ScreenEffects& effects, GlowCompositePasses& out);
 bool ReadGlowByte(uintptr_t pass, uint8_t& value);
-bool WriteGlowByte(uintptr_t pass, uint8_t value);
 bool ReadClassicLightInputs(ClassicLightInputs& out);
 
 constexpr int kDayNightFogGroupCount = 2;

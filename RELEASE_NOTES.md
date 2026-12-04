@@ -1,8 +1,13 @@
-## What's new in v1.2.1
+## What's new in v1.3.0
 
-- **Swaying grass under Wine and Proton.** On Linux and the Steam Deck the grass stayed still: the shader compiler
-  that comes with Wine writes the grass shader's numbers in a form it cannot read back, so the wind was never added.
-  Luxvelum now writes those numbers as plain decimals and tries again, and the grass sways as it does on Windows.
-  Nothing changes on Windows.
+- **Brightness, contrast and gamma for the world.** The settings window has a new World image section with the same
+  three sliders WoW Forever offers. They change the 3D view only: the action bars, chat, bags and minimap keep their
+  colours. They also work in windowed mode, where the client's own Gamma option does nothing, and they stay on under
+  water and in the ghost view. Reset the world image puts all three back to neutral. The shipped settings raise the
+  contrast a little (WorldContrast=0.6).
+- **ForeverGlow removed.** The option had no visible effect: Forever's glow value is 0 almost everywhere outdoors.
+  An old Luxvelum.ini that still lists it loads as before.
+- **Zone halos and fog density** for Ashenvale, Hillsbrad Foothills, Stranglethorn Vale, Mulgore, Westfall and the
+  Valley of Trials, tuned in game.
 
-Tested by a player under Wine or Proton on 2026-12-03.
+Tested in game by the owner on 2026-12-04.

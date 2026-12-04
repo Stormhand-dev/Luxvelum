@@ -73,12 +73,11 @@ const IntSetting kIntSettings[] = {
     {"NorthrendClassicFog", &Config::northrendClassicFog, 0, 1},
 };
 
-const IntSetting kLookIntSettings[] = {
-    {"ForeverGlow", &Config::foreverGlow, 0, 1},
-};
-
 const FloatSetting kLookFloatSettings[] = {
     {"ColorGrading", &Config::colorGrading, 0.0f, 1.0f},
+    {"WorldBrightness", &Config::worldBrightness, 0.0f, 1.0f},
+    {"WorldContrast", &Config::worldContrast, 0.0f, 1.0f},
+    {"WorldGamma", &Config::worldGamma, kMinWorldGamma, kMaxWorldGamma},
 };
 
 const IntSetting kWaterIntSettings[] = {
@@ -154,8 +153,6 @@ template <typename Visit>
 void ForEachIntSetting(Visit visit)
 {
     for (const IntSetting& s : kIntSettings)
-        visit(s);
-    for (const IntSetting& s : kLookIntSettings)
         visit(s);
     for (const IntSetting& s : kWaterIntSettings)
         visit(s);
@@ -547,7 +544,7 @@ bool SameFogSettings(const Config& a, const Config& b)
 
 bool SameLiveSettings(const Config& a, const Config& b)
 {
-    return SameFogSettings(a, b) && SameValues(kLookIntSettings, a, b) && SameValues(kLookFloatSettings, a, b) &&
+    return SameFogSettings(a, b) && SameValues(kLookFloatSettings, a, b) &&
            SameValues(kWaterIntSettings, a, b) && SameValues(kWaterFloatSettings, a, b) &&
            SameValues(kWaterBoolSettings, a, b);
 }

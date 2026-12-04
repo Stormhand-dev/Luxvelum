@@ -83,9 +83,11 @@ fog lights that flickered or went out:
 - **See-through effects in the fog** (`TransparentFog=1`, on by default): the fog is drawn before particles, spell
   effects and other see-through models, which take a linear fog fitted to it by their own distance, as in the stock
   client, instead of the fog of the scene behind them; lamp glows fade with distance (see Transparent fog).
-- **Opt-in** (all off when the key is missing; the shipped INI grades at `ColorGrading=1`): Forever's per-light glow
-  amount (`ForeverGlow`) and colour curve (`ColorGrading`) where Classic lights cover the camera, and an
-  energy-normalised phase for the Classic layers' sun and moon scattering (`ClassicPhase`).
+- **Opt-in** (all off when the key is missing; the shipped INI grades at `ColorGrading=1`): Forever's per-light colour
+  curve (`ColorGrading`) where Classic lights cover the camera, and an energy-normalised phase for the Classic layers'
+  sun and moon scattering (`ClassicPhase`).
+- **World image** (`WorldBrightness`, `WorldContrast`, `WorldGamma`; neutral at 0.5, 0.5 and 1): brightness, contrast
+  and gamma of the 3D view, like WoW Forever's, which leave the interface alone.
 
 ## How it renders
 
@@ -407,18 +409,30 @@ weaker steps from that rounding remain, mostly in the brighter inner halo, and a
 driver filter or the capture) can stretch the dithered steps again. The dither adds 14 instruction slots to each
 composite (both blend paths) and 6 to the late god-ray composite and to the grading, and no temporary register.
 
-**Glow and colour grading.** With `ForeverGlow=1` the DLL rewrites the glow byte the client hands the glow composite
-(see Glow feed) once per frame, before the fog composite, to `lerp(client byte/255, Forever glow, t)` with `t =
-saturate((coverage − 0.5)/0.5)` from the Classic lights' share of the blend, and restores it at the frame end; it never
-writes the day/night glow, and writes nothing under the ghost effect or an unexpected effect graph. `GlowCompensation`
-uses the byte the composite receives, so a glow above 1, which wraps, is compensated as drawn.
-`ColorGrading` passes a copy of the world viewport through the blended 32-entry curve per channel at the end of the
-world render, after the world-name text (`0x4F9218`) and the glow, before the later name/icon pass (`0x4FB042`) and the
-interface, writing `lerp(scene, curve(scene), ColorGrading·t)` with the display dither; the ghost view, the view under
-water and a view without a grading key are left alone. The grading rereads the 8-bit frame, and its curve (0.97 to 1.22
-codes per code between codes 25 and 60 in all eight shipped curves) would round the dithered fog into steps again: on
-the halo profile without the client's glow, grading at strength 1 without a dither of its own left 0.155 codes rms and
-about 7 coherent edges per curve, with it 0.046 and none.
+**Glow and colour grading.** `ForeverGlow` once rewrote the glow byte the client hands the glow composite (see Glow
+feed) to Forever's per-light amount where Classic lights covered the camera. A scan of `fogdata.bin` on 2026-12-03 found
+that amount above 0 for 433 of the 1071 Classic lights in clear weather, but outdoors only for 21 lights of the Eastern
+Kingdoms (Twilight Grove 0.80, Zul'Gurub 0.85, Deadwind Pass 0.70, the Blasted Lands at 0.15 to 0.40, the Plaguelands
+mostly at 0.10), none of Kalimdor, 26 of Outland and none of Northrend, whose client-derived lights take a Classic
+twin's 0; most of the rest are dungeon lights. Where it was 0 the option only removed the client's glow (Dalaran and
+Crystalsong Forest drop from 0.20 to 0.65 to 0), and the owner saw no difference in Stormwind and Elwynn, where both are
+0, so it was removed: the DLL now only reads the glow byte for `GlowCompensation`, and a player's `ForeverGlow` line is
+ignored. `ColorGrading` passes a copy of the world viewport through the blended 32-entry curve per channel at the end of
+the world render, after the world-name text (`0x4F9218`) and the glow, before the later name/icon pass (`0x4FB042`) and
+the interface, writing `lerp(scene, curve(scene), ColorGrading·t)` with the display dither, `t = saturate((coverage −
+0.5)/0.5)` from the Classic lights' share of the blend; the ghost view, the view under water and a view without a
+grading key are left alone. The grading rereads the 8-bit frame, and its curve (0.97 to 1.22 codes per code between
+codes 25 and 60 in all eight shipped curves) would round the dithered fog into steps again: on the halo profile without
+the client's glow, grading at strength 1 without a dither of its own left 0.155 codes rms and about 7 coherent edges per
+curve, with it 0.046 and none.
+
+The world image settings run in the same pass, after the curve and before the dither: contrast first,
+`(c − 0.5)·k + 0.5` with `k = 2^(2·(WorldContrast − 0.5))` (half to twice), then brightness,
+`+ (WorldBrightness − 0.5)·0.5` clamped to 0..1, then gamma, `pow(c, 1/WorldGamma)`. They are the only part of the pass
+that still applies in the ghost view, under water, without a grading key or with `ColorGrading=0`; with neutral values
+and `ColorGrading=0` the pass is not drawn at all. Forever's own sliders also change the interface; Luxvelum changes the
+world viewport only, so menus, bags and the chat keep their colours. The client's own `Gamma` option only takes effect
+in exclusive fullscreen through the swap chain's gamma ramp, which windowed modes ignore.
 
 **Transparent fog.** Fog drawn once after the world gives every see-through effect the fog of the surface behind
 it, where the stock client fogs it by its own distance. With `TransparentFog=1`, above water, the glare and the fog
@@ -1221,7 +1235,7 @@ Switched off, each hook takes the path it already takes when the matching settin
   the client's depth writes;
 - the water pass is not armed and its copies, wave maps and foam masks are released at the end of the frame, as with
   `Water=0`, and the client's `waterRipples` value is given back;
-- the glow byte is not fed and the grading copies are released, as with `ForeverGlow=0` and `ColorGrading=0`;
+- the grading copies are released, as with `ColorGrading=0`;
 - the transparent fog counters of `LogLevel=2` stop, so the M2 batch fog calls go straight to the client;
 - the INI is still re-read every second, and the settings window reports the fog and water as not drawn because
   Luxvelum is switched off.
@@ -1482,8 +1496,10 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Shafts of light through gaps in trees, buildings and terrain in front of the sun, 0 = off, up to 8 |
 | `GlowCompensation` | 1 | Pre-compensate for the client's glow: the fog with `ColorSpace=1`, else only the god rays |
-| `ForeverGlow` | 0 | 1 gives the client's glow Forever's per-light amount where Classic lights cover the camera |
 | `ColorGrading` | 0 | Strength 0..1 of Forever's per-light colour curve over the 3D view; 0 = off |
+| `WorldBrightness` | 0.5 | Brightness of the 3D view, 0..1; 0.5 = unchanged |
+| `WorldContrast` | 0.5 | Contrast of the 3D view around mid grey, 0..1 (half to twice); 0.5 = unchanged |
+| `WorldGamma` | 1 | Gamma of the 3D view, 0.3..2.8; above 1 lifts the dark shades, 1 = unchanged |
 | `FarClipMax` | 0 | Continent view distance up to 1583 yd, within `farclip`; 0 keeps Ascension's 791 cap |
 | `MaxDistance` | 5000 | Fog range: sky integration length and the Classic distance-curve scale |
 | `Temporal` | 0.85 | History weight, 0 = off |
@@ -1538,10 +1554,10 @@ This is an atmospheric approximation, not a reproduction of WoW Forever's comple
 [Blizzard's official overview](
 https://news.blizzard.com/en-gb/article/24303862/world-of-warcraft-forever-whats-next-panel-recap)
 describes mist over water and moonlight through trees; matching those scenes needs matched camera, time, weather
-and exposure captures. Surface lighting and bloom remain the client's own; the modern client's glow amounts and
-colour grading can be applied with `ForeverGlow` and `ColorGrading`. Neither has been compared with Forever in the
-game: both are off when their keys are missing, and the shipped INI keeps `ForeverGlow` off and grades at full strength
-(`ColorGrading=1`, the owner's choice of 2026-12-02), so colours still differ from Classic.
+and exposure captures. Surface lighting and bloom remain the client's own; the modern client's colour grading can be
+applied with `ColorGrading`. It has not been compared with Forever in the game: it is off when its key is missing, and
+the shipped INI grades at full strength (`ColorGrading=1`, the owner's choice of 2026-12-02), so colours still differ
+from Classic.
 
 - The fog has been tested in the client with native D3D9 on an RTX 2060 laptop. A first modern-water build ran
   there on Elwynn lakes and the Darkshore coast; the review fixes since (direct-light shading, narrower shore
@@ -1591,7 +1607,6 @@ game: both are off when their keys are missing, and the shipped INI keeps `Forev
   screen-space, so what is off screen falls back to the sky colours; interiors are detected by liquid type only.
 - The noise column mapping, the noise volume and `ClassicPhase`'s normalisation are inferred; `ClassicPhase` stays 0:
   the tester's settings set 1, but the shipped INI keeps 0, as 1 burnt the harbour's sunset halo to white.
-- `ForeverGlow` sets only the amount: the client's glow adds `g·blur²`, Forever's a linear term.
 - Switching Luxvelum off and on (`ToggleKey`) is harness-checked only. Switched off, the game is drawn by the client
   but on Luxvelum's device setup, with the far clip of `FarClipMax` and `LightStay`, so it can differ from a start
   without Luxvelum where those matter (a game that asked for multisampling Luxvelum could not keep, for example).

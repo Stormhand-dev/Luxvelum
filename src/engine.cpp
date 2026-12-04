@@ -1074,19 +1074,6 @@ bool ReadGlowByte(uintptr_t pass, uint8_t& value)
     }
 }
 
-bool WriteGlowByte(uintptr_t pass, uint8_t value)
-{
-    __try
-    {
-        *reinterpret_cast<volatile uint8_t*>(pass + kPassColourAlpha) = value;
-        return true;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        return false;
-    }
-}
-
 bool ReadClassicLightInputs(ClassicLightInputs& out)
 {
     __try
