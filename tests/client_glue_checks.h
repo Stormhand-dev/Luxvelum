@@ -3,17 +3,21 @@
 namespace client_glue_checks
 {
 constexpr unsigned char kGlueCodeFiller = 0xCC;
+constexpr size_t kGlueCodeTail = 0x10;
 
-struct GameStateCode
+struct GlueStateCode
 {
-    uintptr_t base = kInitializeGameTestsInitialised;
+    uintptr_t base = kLoadingScreenShownGetter;
     std::vector<unsigned char> bytes;
 
-    GameStateCode() : bytes(kDestroyGameClearsInitialised + 0x10 - kInitializeGameTestsInitialised, kGlueCodeFiller)
+    GlueStateCode() : bytes(kDestroyGameClearsInitialised + kGlueCodeTail - kLoadingScreenShownGetter, kGlueCodeFiller)
     {
         Write(kInitializeGameTestsInitialised, {0x38, 0x1D, 0x92, 0x07, 0xBD, 0x00});
         Write(kInitializeGameSetsInitialised, {0xC6, 0x05, 0x92, 0x07, 0xBD, 0x00, 0x01});
         Write(kDestroyGameClearsInitialised, {0x88, 0x1D, 0x92, 0x07, 0xBD, 0x00});
+        Write(kLoadingScreenShownGetter, {0x33, 0xC0, 0x39, 0x05, 0xD4, 0xFE, 0xB2, 0x00, 0x0F, 0x95, 0xC0, 0xC3});
+        Write(kLoadingScreenLayerRegistered, {0x68, 0xD4, 0xFE, 0xB2, 0x00});
+        Write(kLoadingScreenLayerCleared, {0x89, 0x3D, 0xD4, 0xFE, 0xB2, 0x00});
     }
     ClientCodeView View() const { return {base, bytes.data(), bytes.size()}; }
     void Write(uintptr_t address, std::initializer_list<unsigned char> code)
@@ -22,17 +26,22 @@ struct GameStateCode
     }
 };
 
-void CheckGlueScreensFollowTheGameInitialisedByte()
+void CheckGlueScreensLeaveOutTheGameAndTheLoadingScreen()
 {
-    const GameStateCode stock;
-    GameStateCode otherByte;
+    const GlueStateCode stock;
+    GlueStateCode otherByte;
     otherByte.Write(kInitializeGameSetsInitialised + 2, {0x93});
-    GameStateCode otherClear;
+    GlueStateCode otherClear;
     otherClear.Write(kDestroyGameClearsInitialised, {0x89});
+    GlueStateCode otherLayer;
+    otherLayer.Write(kLoadingScreenLayerRegistered + 1, {0xD8});
+    GlueStateCode otherGetter;
+    otherGetter.Write(kLoadingScreenShownGetter + 9, {0x94});
     Check(engine::GlueScreensReadable(stock.View()) && !engine::GlueScreensReadable(otherByte.View()) &&
-              !engine::GlueScreensReadable(otherClear.View()),
-          "the login and character screens are told by the game initialised byte 0xBD0792, which the 12340 client "
-          "sets on entering the world (0x528027) and clears on leaving it (0x528C4B); other code there turns the "
-          "screen pass off");
+              !engine::GlueScreensReadable(otherClear.View()) && !engine::GlueScreensReadable(otherLayer.View()) &&
+              !engine::GlueScreensReadable(otherGetter.View()),
+          "the login and character screens are told by the game initialised byte 0xBD0792 (set at 0x528027, cleared "
+          "at 0x528C4B) and the loading screen's draw layer 0xB2FED4 (registered at 0x40AA5C, tested at 0x407E90, "
+          "cleared at 0x409566); other code at any of them turns the screen pass off");
 }
 }

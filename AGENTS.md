@@ -86,9 +86,9 @@ reverse-engineering evidence.
   contacts), `engine_lights` (point-light table walk, view-frustum test, ranked candidate pool, twin lights merged),
   `local_light_stabiliser` (eight slots with hysteresis, fades and holds across captures), `client_code` (client code
   views and byte guards), `client_light_stay` (the in-memory lightstay byte), `client_map` (the map id the far clip
-  setter reads, the loading screen's as fallback), `client_glue` (the game initialised byte that tells the login and
-  character screens), `client_camera_focus` (the position of the unit the camera follows,
-  the camera position as fallback), `fog_data` (Classic fog data), `fog_data_choice` (the `fogdata*.bin` whose band
+  setter reads, the loading screen's as fallback), `client_glue` (the game initialised byte and the loading screen's
+  draw layer, which tell the login and character screens), `client_camera_focus` (the position of the unit the
+  camera follows, the camera position as fallback), `fog_data` (Classic fog data), `fog_data_choice` (the `fogdata*.bin` whose band
   probes match the client's loaded `LightIntBand`), `client_light_bands` (that table's records in the client),
   `fog_model` (layer parameters), `renderer` (passes), `light_on_screen` (the sun's or moon's position on screen),
   `celestial_occlusion` (the smoothed share of the sun's or moon's sight line that the world hides, with the farthest
