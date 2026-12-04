@@ -22,6 +22,7 @@ constexpr const char* kGradingOff = "off";
 constexpr const char* kSwitchedOff = "Luxvelum is switched off";
 constexpr const char* kGhostEffect = "ghost effect";
 constexpr const char* kCameraUnderWater = "camera under water";
+constexpr const char* kNoWorldViewport = "no world viewport";
 constexpr const char* kNoClassicLight = "no Classic light covers the camera";
 constexpr const char* kNoGradedClassicLight = "no Classic light around the camera carries a grading curve";
 constexpr const char* kStoppedAfterException = "stopped after an exception, see Luxvelum.log";
