@@ -33,8 +33,10 @@ struct ForeverLookStatus
 
 float ForeverLookWeight(float coverage);
 
-void EnableForeverLook(FogDevice* (*device)(), bool glowPassColour, bool gradingPlacement);
+void EnableForeverLook(FogDevice* (*device)(), bool glowPassColour, bool gradingPlacement, bool glueScreensReadable);
 void UseTestForeverLookFrame(const ForeverLookFrame& frame);
+void UseTestGlueScreens(bool onGlueScreens);
+void ForeverLookAtPresent(FogDevice* device);
 void ForeverLookBeforeEarlyFog();
 void ForeverLookAtWorldDone();
 void ForeverLookAtFrameEnd();

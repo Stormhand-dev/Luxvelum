@@ -1,6 +1,7 @@
 #include "hooks.h"
 
 #include "character_last.h"
+#include "client_glue.h"
 #include "client_ripple_sprites.h"
 #include "config.h"
 #include "d3d9_wrap.h"
@@ -2048,7 +2049,7 @@ void EnableForeverLookOnHookedClient()
                      static_cast<unsigned>(engine::kScreenEffectsSite));
     const bool glow = worldDoneHooked && frameEndHooked && engine::GlowPassColourLayoutMatches();
     const bool grading = worldDoneHooked && frameEndHooked && engine::GradingPlacementMatches();
-    EnableForeverLook(&GameFogDevice, glow, grading);
+    EnableForeverLook(&GameFogDevice, glow, grading, engine::GlueScreensReadable({}));
 }
 
 void InstallUnfoggedM2BatchHook()

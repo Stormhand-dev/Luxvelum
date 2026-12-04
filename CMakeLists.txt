@@ -153,6 +153,7 @@ add_library(Luxvelum SHARED
     src/character_on_screen.cpp
     src/client_camera_focus.cpp
     src/client_code.cpp
+    src/client_glue.cpp
     src/client_light_stay.cpp
     src/client_map.cpp
     src/client_ripple_sprites.cpp
@@ -207,7 +208,8 @@ target_link_libraries(version PRIVATE Luxvelum)
 target_compile_definitions(version PRIVATE WIN32_LEAN_AND_MEAN)
 
 add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/character_on_screen.cpp
-               src/client_camera_focus.cpp src/client_code.cpp src/client_light_stay.cpp src/client_map.cpp
+               src/client_camera_focus.cpp src/client_code.cpp src/client_glue.cpp src/client_light_stay.cpp
+               src/client_map.cpp
                src/client_ripple_sprites.cpp src/config.cpp src/engine_actors.cpp src/engine_lights.cpp
                src/light_on_screen.cpp src/local_light_stabiliser.cpp src/fog_data.cpp src/fog_model.cpp
                src/gpu_timing.cpp src/install_paths.cpp src/log.cpp src/noise_volume.cpp src/transparent_fog.cpp
