@@ -3628,7 +3628,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
     grass_wind_checks::CheckGrassWind();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
-        client_glue_checks::CheckGlueScreensLeaveOutTheGameAndTheLoadingScreen();
+        client_glue_checks::CheckLoginAndLoadingScreensFollowTheClientState();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
         camera_focus_checks::CheckTheCharacterBoxFollowsTheFocus();
         CheckInteriorFogInputs();
@@ -3724,7 +3724,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
     grass_wind_checks::CheckGrassWind();
     client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
-    client_glue_checks::CheckGlueScreensLeaveOutTheGameAndTheLoadingScreen();
+    client_glue_checks::CheckLoginAndLoadingScreensFollowTheClientState();
     camera_focus_checks::CheckTheFocusFollowsTheClientStores();
     camera_focus_checks::CheckTheCharacterBoxFollowsTheFocus();
     CheckInteriorFogInputs();

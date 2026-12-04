@@ -26,7 +26,7 @@ struct GlueStateCode
     }
 };
 
-void CheckGlueScreensLeaveOutTheGameAndTheLoadingScreen()
+void CheckLoginAndLoadingScreensFollowTheClientState()
 {
     const GlueStateCode stock;
     GlueStateCode otherByte;
@@ -40,8 +40,8 @@ void CheckGlueScreensLeaveOutTheGameAndTheLoadingScreen()
     Check(engine::GlueScreensReadable(stock.View()) && !engine::GlueScreensReadable(otherByte.View()) &&
               !engine::GlueScreensReadable(otherClear.View()) && !engine::GlueScreensReadable(otherLayer.View()) &&
               !engine::GlueScreensReadable(otherGetter.View()),
-          "the login and character screens are told by the game initialised byte 0xBD0792 (set at 0x528027, cleared "
-          "at 0x528C4B) and the loading screen's draw layer 0xB2FED4 (registered at 0x40AA5C, tested at 0x407E90, "
-          "cleared at 0x409566); other code at any of them turns the screen pass off");
+          "the login, character and loading screens are told by the game initialised byte 0xBD0792 (set at 0x528027, "
+          "cleared at 0x528C4B) and the loading screen's draw layer 0xB2FED4 (registered at 0x40AA5C, tested at "
+          "0x407E90, cleared at 0x409566); other code at any of them turns the screen pass off");
 }
 }

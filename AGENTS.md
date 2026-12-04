@@ -87,10 +87,10 @@ reverse-engineering evidence.
   `local_light_stabiliser` (eight slots with hysteresis, fades and holds across captures), `client_code` (client code
   views and byte guards), `client_light_stay` (the in-memory lightstay byte), `client_map` (the map id the far clip
   setter reads, the loading screen's as fallback), `client_glue` (the game initialised byte and the loading screen's
-  draw layer, which tell the login and character screens), `client_camera_focus` (the position of the unit the
-  camera follows, the camera position as fallback), `fog_data` (Classic fog data), `fog_data_choice` (the `fogdata*.bin` whose band
-  probes match the client's loaded `LightIntBand`), `client_light_bands` (that table's records in the client),
-  `fog_model` (layer parameters), `renderer` (passes), `light_on_screen` (the sun's or moon's position on screen),
+  draw layer, which tell the login, character and loading screens), `client_camera_focus` (the position of the unit
+  the camera follows, the camera position as fallback), `fog_data` (Classic fog data), `fog_data_choice` (the
+  `fogdata*.bin` whose band probes match the client's loaded `LightIntBand`), `client_light_bands` (that table's
+  records in the client), `fog_model` (layer parameters), `renderer` (passes), `light_on_screen` (the sun's or moon's position on screen),
   `celestial_occlusion` (the smoothed share of the sun's or moon's sight line that the world hides, with the farthest
   occluder), `character_on_screen` (the own character's cylinder around the camera focus and its box on screen, kept out
   of the god rays), `character_last` (the own character's elements drawn last in the opaque M2 pass, where the god
@@ -110,7 +110,7 @@ reverse-engineering evidence.
   splash and wake sprites), `water_renderer` (copies, stencil tagging, shading); look: `forever_look` (Forever glow byte
   before the fog composite, grading decisions at world done and frame end), `grading_renderer` (colour grading pass),
   `world_image` (brightness, contrast and gamma of the 3D view, applied in the grading pass, and to the
-  whole screen on the login and character screens).
+  whole screen on the login, character and loading screens).
 - `shaders/` — the ps_3_0 passes: `vf_*` fog (march, temporal, composite and its multisampled silhouette split, god
   rays and their late composite after an early one, depth probe and depth-copy check), `vw_*` water (FFT, ripple
   step, depth copy, shading) and `vp_grade` (colour grading). Among the includes, `vf_pixel_noise` holds the pixel

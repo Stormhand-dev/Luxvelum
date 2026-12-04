@@ -118,6 +118,7 @@ GradingFrame g_grading;
 FrameRead g_frameRead;
 FogDevice* g_gradingDevice = nullptr;
 bool g_testOnGlueScreens = false;
+bool g_worldGradedSincePresent = false;
 ForeverLookStatus g_status;
 StatusLog g_gradingLog;
 unsigned g_frames = 0;
@@ -261,7 +262,10 @@ void GradeWorldFrame()
         g_gradingDevice = device;
     const char* skip = "";
     if (GradeWorld(device, grading.viewport, grading.curve, grading.pass, &skip))
+    {
+        g_worldGradedSincePresent = true;
         RecordGrading(GradingState::Ready, "", grading.pass.curveStrength);
+    }
     else
         RecordGrading(GradingState::Skipped, skip && *skip ? skip : "the grading pass could not draw", 0.0f);
 }
@@ -293,11 +297,11 @@ bool GlueScreenGradingWanted(const Config& cfg)
 void NoteGlueScreenGrading(bool graded, const char* skip)
 {
     if (graded && !g_glueScreens.graded)
-        VF_LOG_INFO("world image applied to the login and character screens, interface included");
+        VF_LOG_INFO("world image applied to the login, character and loading screens, interface included");
     else if (!graded && g_glueScreens.graded && !*skip)
-        VF_LOG_INFO("world image no longer applied to the login and character screens");
+        VF_LOG_INFO("world image no longer applied to the login, character and loading screens");
     if (*skip && std::strcmp(skip, g_glueScreens.skip) != 0)
-        VF_LOG_ERROR("world image on the login and character screens skipped: %s", skip);
+        VF_LOG_ERROR("world image on the login, character and loading screens skipped: %s", skip);
     g_glueScreens.graded = graded;
     g_glueScreens.skip = skip;
 }
@@ -305,7 +309,9 @@ void NoteGlueScreenGrading(bool graded, const char* skip)
 void GradeGlueScreen(FogDevice* device)
 {
     const Config& cfg = GlobalConfig().Get();
-    if (!GlueScreenGradingWanted(cfg) || !g_glueScreens.onGlueScreens())
+    const bool worldGraded = g_worldGradedSincePresent;
+    g_worldGradedSincePresent = false;
+    if (worldGraded || !GlueScreenGradingWanted(cfg) || !g_glueScreens.onGlueScreens())
     {
         NoteGlueScreenGrading(false, "");
         return;
@@ -407,8 +413,8 @@ void EnableForeverLook(FogDevice* (*device)(), bool glowPassColour, bool grading
     g_gradingAvailable = gradingPlacement;
     g_glueScreens = GlueScreenGrading();
     if (glueScreensReadable)
-        g_glueScreens.onGlueScreens = &engine::OnGlueScreens;
-    VF_LOG_INFO("glow byte %s, colour grading %s, login and character screens %s",
+        g_glueScreens.onGlueScreens = &engine::OnLoginOrLoadingScreens;
+    VF_LOG_INFO("glow byte %s, colour grading %s, login, character and loading screens %s",
                 glowPassColour ? "readable" : "unreadable", gradingPlacement ? "available" : "unavailable",
                 glueScreensReadable ? "recognised" : "not recognised");
 }
@@ -425,6 +431,7 @@ void UseTestForeverLookFrame(const ForeverLookFrame& frame)
     g_glueScreens = GlueScreenGrading();
     g_glueScreens.onGlueScreens = &TestOnGlueScreens;
     g_testOnGlueScreens = false;
+    g_worldGradedSincePresent = false;
 }
 
 void UseTestGlueScreens(bool onGlueScreens)
@@ -438,7 +445,7 @@ void ForeverLookAtPresent(FogDevice* device)
     {
         GradeGlueScreen(device);
     }
-    __except (ForeverLookFilter(GetExceptionCode(), "the world image on the login and character screens"))
+    __except (ForeverLookFilter(GetExceptionCode(), "the world image on the login and loading screens"))
     {
         g_gradingFailed = true;
     }

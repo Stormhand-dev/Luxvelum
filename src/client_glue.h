@@ -16,5 +16,5 @@ constexpr uintptr_t kLoadingScreenLayerCleared = 0x00409566;
 namespace engine
 {
 bool GlueScreensReadable(const ClientCodeView& code);
-bool OnGlueScreens();
+bool OnLoginOrLoadingScreens();
 }

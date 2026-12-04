@@ -40,11 +40,11 @@ bool GlueScreensReadable(const ClientCodeView& code)
            ClientGuardMatches(code, kLoadingScreenRegistration) && ClientGuardMatches(code, kLoadingScreenRemoval);
 }
 
-bool OnGlueScreens()
+bool OnLoginOrLoadingScreens()
 {
     __try
     {
-        return !GameInitialised() && !LoadingScreenShown();
+        return !GameInitialised() || LoadingScreenShown();
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {

@@ -434,22 +434,24 @@ and `ColorGrading=0` the pass is not drawn at all. Forever's own sliders also ch
 world viewport only, so menus, bags and the chat keep their colours. The client's own `Gamma` option only takes effect
 in exclusive fullscreen through the swap chain's gamma ramp, which windowed modes ignore.
 
-On the login, character selection and character creation screens the client draws no world, so the world image settings
-change the whole back buffer at `Present`, before the Luxvelum window, interface included. Those screens are told by two
-client values. The first is the byte the client sets on entering the world, `0xBD0792`: the game initialisation at
-0x528010 begins with `cmp byte ptr [0xBD0792], bl` (`38 1D 92 07 BD 00` at 0x528019), returns at once when it is set,
-and otherwise sets it with `mov byte ptr [0xBD0792], 1` (`C6 05 92 07 BD 00 01` at 0x528027); the game teardown at
-0x528C30 leaves when it is 0 and clears it with `mov byte ptr [0xBD0792], bl` (`88 1D 92 07 BD 00` at 0x528C4B). The
-owner's log of 2026-12-04 showed that the byte is still 0 while the loading screen runs: the pass stopped at 12:41:31,
-nine seconds after the far clip had already switched to map 1 at 12:41:22. The second value is the loading screen's draw
-layer, `0xB2FED4`. The loading screen registers its draw callback 0x40A270 at priority 6 with `push 0xB2FED4` (`68 D4 FE
-B2 00` at 0x40AA5C) as the slot for the layer handle, the client's own test at 0x407E90 reads it back (`33 C0 39 05 D4
-FE B2 00 0F 95 C0 C3`, `xor eax,eax; cmp [0xB2FED4],eax; setne al; ret`), and the loading screen's teardown at 0x4094E0
-clears it with `mov [0xB2FED4], edi` (`89 3D D4 FE B2 00` at 0x409566, edi zeroed at 0x4094E6). The pass runs only while
-the byte is 0 and no loading screen layer is held, so the loading screen and the game keep their interface colours. The
-glue screen's name lives at `0xB6A9E0`, which the screen setter at 0x4D82C0 fills and compares with "charselect" and
-"charcreate", but nothing in its writers clears it on entering the world, so the screen pass does not read it. Other
-code at any of those six places turns the screen pass off and logs "login and character screens not recognised".
+On the login, character selection, character creation and loading screens the client draws no world, so the world image
+settings change the whole back buffer at `Present`, before the Luxvelum window, interface included. Those screens are
+told by two client values. The first is the byte the client sets once the world is loaded, `0xBD0792`: the game
+initialisation at 0x528010 begins with `cmp byte ptr [0xBD0792], bl` (`38 1D 92 07 BD 00` at 0x528019), returns at once
+when it is set, and otherwise sets it with `mov byte ptr [0xBD0792], 1` (`C6 05 92 07 BD 00 01` at 0x528027); the game
+teardown at 0x528C30 leaves when it is 0 and clears it with `mov byte ptr [0xBD0792], bl` (`88 1D 92 07 BD 00` at
+0x528C4B). The owner's log of 2026-12-04 showed that the byte is still 0 while the first loading screen runs: the pass
+stopped at 12:41:31, nine seconds after the far clip had switched to map 1 at 12:41:22. The second value covers the
+loading screens of portals and instances, where the byte stays 1: the loading screen's draw layer, `0xB2FED4`. The
+loading screen registers its draw callback 0x40A270 at priority 6 with `push 0xB2FED4` (`68 D4 FE B2 00` at 0x40AA5C) as
+the slot for the layer handle, the client's own test at 0x407E90 reads it back (`33 C0 39 05 D4 FE B2 00 0F 95 C0 C3`,
+`xor eax,eax; cmp [0xB2FED4],eax; setne al; ret`), and the loading screen's teardown at 0x4094E0 clears it with `mov
+[0xB2FED4], edi` (`89 3D D4 FE B2 00` at 0x409566, edi zeroed at 0x4094E6). The pass runs while the byte is 0 or a
+loading screen layer is held, and never in a frame whose world was already graded, so the world under a fading loading
+screen is not adjusted twice. The glue screen's name lives at `0xB6A9E0`, which the screen setter at 0x4D82C0 fills and
+compares with "charselect" and "charcreate", but nothing in its writers clears it on entering the world, so the screen
+pass does not read it. Other code at any of those six places turns the screen pass off and logs "login, character and
+loading screens not recognised".
 
 **Transparent fog.** Fog drawn once after the world gives every see-through effect the fog of the surface behind
 it, where the stock client fogs it by its own distance. With `TransparentFog=1`, above water, the glare and the fog

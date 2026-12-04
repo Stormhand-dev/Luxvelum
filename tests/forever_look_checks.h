@@ -1042,8 +1042,8 @@ void CheckGlueScreens(Harness& h, const D3DVIEWPORT9& screen)
     const CurveMatch outsideMatch = CompareStripes(glue.image, screen, belowTheSubRect, identity, 0.0f, image);
     PrintCurveMatch("login screen at WorldBrightness=0.8", glueMatch);
     Check(glue.Draws() == 1 && glueMatch.WithinDitheredConversion() && outsideMatch.WithinDitheredConversion(),
-          "on the login and character screens the world image settings change the whole back buffer at Present, "
-          "interface included, whatever viewport the client left");
+          "on the login, character and loading screens the world image settings change the whole back buffer at "
+          "Present, interface included, whatever viewport the client left");
     Check(SameViewport(glue.viewportAfter, kGradedSubRect),
           "the login screen pass gives the client back its viewport");
 
@@ -1053,10 +1053,21 @@ void CheckGlueScreens(Harness& h, const D3DVIEWPORT9& screen)
     const GlueScreenFrame neutral = PresentGlueScreen(h, screen, true, neutralImage);
     Check(inGame.Draws() == 0 && StripesUngraded(inGame.image, screen, kStripeSampleRow) &&
               StripesUngraded(inGame.image, screen, belowTheSubRect),
-          "once the game is initialised (0xBD0792 set) nothing is drawn at Present: in the world and on the loading "
-          "screen the interface keeps its colours");
+          "in the world nothing is drawn at Present: the interface keeps its colours");
     Check(neutral.Draws() == 0 && StripesUngraded(neutral.image, screen, kStripeSampleRow),
-          "with neutral world image settings the login and character screens are left bit-exact");
+          "with neutral world image settings the login, character and loading screens are left bit-exact");
+
+    const GradedFrame worldFrame = RenderGradedFrame(h, WorldImageRequest(screen, 0.0f, identity, brighter));
+    GradingStats beforePresent;
+    vf_test_grading_stats(&beforePresent);
+    vf_test_use_glue_screens(1);
+    vf_test_forever_look_at_present();
+    GradingStats afterPresent;
+    vf_test_grading_stats(&afterPresent);
+    vf_test_use_glue_screens(0);
+    Check(worldFrame.Draws() == 1 && afterPresent.grades == beforePresent.grades,
+          "a frame whose world was already graded is not graded again at Present, even with a loading screen still "
+          "shown over it");
 }
 
 void CheckCurveUploadedOnChange(Harness& h, const D3DVIEWPORT9& world, const float* shipped)
