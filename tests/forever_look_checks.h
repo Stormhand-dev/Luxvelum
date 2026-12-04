@@ -928,8 +928,7 @@ void CheckWorldImageAdjustments(Harness& h, const D3DVIEWPORT9& world, const flo
     const GradedFrame darker = RenderGradedFrame(h, WorldImageRequest(world, 0.0f, identity, kWorldImageCases[1]));
     const GradedFrame lifted = RenderGradedFrame(h, WorldImageRequest(world, 0.0f, identity, kWorldImageCases[4]));
     const float plainMean = MeanStripeCode(plain.image, world, kStripeSampleRow);
-    std::printf("     mean stripe code: %.1f as it is, %.1f brighter, %.1f darker, %.1f at gamma 1.6
-", plainMean,
+    std::printf("     mean stripe code: %.1f as it is, %.1f brighter, %.1f darker, %.1f at gamma 1.6\n", plainMean,
                 MeanStripeCode(brighter.image, world, kStripeSampleRow),
                 MeanStripeCode(darker.image, world, kStripeSampleRow),
                 MeanStripeCode(lifted.image, world, kStripeSampleRow));
