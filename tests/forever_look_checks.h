@@ -408,14 +408,22 @@ void CheckLookSettings(const std::wstring& outDir, const std::wstring& shippedIn
               ListsKeyOnce(lines, "WorldBrightness") && ListsKeyOnce(lines, "WorldContrast") &&
               ListsKeyOnce(lines, "WorldGamma") && text.find("; Gamma of the 3D view") != std::string::npos,
           "the built-in world image settings leave the image unchanged, and the shipped INI lists and documents them");
+    Check(builtIn.screenImageFollowsWorld &&
+              IsNeutral(WorldImageFromSettings(builtIn.screenBrightness, builtIn.screenContrast,
+                                               builtIn.screenGamma)) &&
+              ListsKeyOnce(lines, "ScreenImageFollowsWorld") && ListsKeyOnce(lines, "ScreenBrightness") &&
+              ListsKeyOnce(lines, "ScreenContrast") && ListsKeyOnce(lines, "ScreenGamma"),
+          "the login and loading screens follow the world by default, their own settings start neutral, and the "
+          "shipped INI lists them");
+    WritePrivateProfileStringW(L"Luxvelum", L"ScreenGamma", L"0.1", lookIni.c_str());
     WritePrivateProfileStringW(L"Luxvelum", L"WorldBrightness", L"-1", lookIni.c_str());
     WritePrivateProfileStringW(L"Luxvelum", L"WorldContrast", L"3", lookIni.c_str());
     WritePrivateProfileStringW(L"Luxvelum", L"WorldGamma", L"9", lookIni.c_str());
     ConfigStore clamped;
     clamped.Load(NarrowPath(lookIni));
     Check(clamped.Get().worldBrightness == 0.0f && clamped.Get().worldContrast == 1.0f &&
-              clamped.Get().worldGamma == kMaxWorldGamma,
-          "WorldBrightness and WorldContrast are clamped to 0..1 and WorldGamma to 0.3..2.8 when read");
+              clamped.Get().worldGamma == kMaxWorldGamma && clamped.Get().screenGamma == kMinWorldGamma,
+          "WorldBrightness and WorldContrast are clamped to 0..1, WorldGamma and ScreenGamma to 0.3..2.8 when read");
 
     Config edited = store.Get();
     edited.colorGrading = 0.35f;
@@ -998,13 +1006,20 @@ struct GlueScreenFrame
 };
 
 GlueScreenFrame PresentGlueScreen(Harness& h, const D3DVIEWPORT9& screen, bool onGlueScreens,
-                                  const WorldImageCase& adjustment)
+                                  const WorldImageCase& adjustment, const WorldImageCase* screensOwn = nullptr)
 {
     Config cfg = {};
     cfg.colorGrading = 1.0f;
     cfg.worldBrightness = adjustment.brightness;
     cfg.worldContrast = adjustment.contrast;
     cfg.worldGamma = adjustment.gamma;
+    if (screensOwn)
+    {
+        cfg.screenImageFollowsWorld = false;
+        cfg.screenBrightness = screensOwn->brightness;
+        cfg.screenContrast = screensOwn->contrast;
+        cfg.screenGamma = screensOwn->gamma;
+    }
     vf_test_set_config(&cfg);
     const ForeverLookFrame noWorld;
     vf_test_use_forever_look_frame(&noWorld);
@@ -1056,6 +1071,15 @@ void CheckGlueScreens(Harness& h, const D3DVIEWPORT9& screen)
           "in the world nothing is drawn at Present: the interface keeps its colours");
     Check(neutral.Draws() == 0 && StripesUngraded(neutral.image, screen, kStripeSampleRow),
           "with neutral world image settings the login, character and loading screens are left bit-exact");
+
+    const WorldImageCase& darker = kWorldImageCases[1];
+    const GlueScreenFrame ownScreens = PresentGlueScreen(h, screen, true, darker, &brighter);
+    const CurveMatch ownMatch = CompareStripes(ownScreens.image, screen, kStripeSampleRow, identity, 0.0f, image);
+    const GlueScreenFrame neutralScreens = PresentGlueScreen(h, screen, true, darker, &neutralImage);
+    Check(ownScreens.Draws() == 1 && ownMatch.WithinDitheredConversion() && neutralScreens.Draws() == 0 &&
+              StripesUngraded(neutralScreens.image, screen, kStripeSampleRow),
+          "with ScreenImageFollowsWorld=0 the login, character and loading screens take the Screen settings, not "
+          "the World ones, and are left bit-exact when those are neutral");
 
     const GradedFrame worldFrame = RenderGradedFrame(h, WorldImageRequest(screen, 0.0f, identity, brighter));
     GradingStats beforePresent;

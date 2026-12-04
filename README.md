@@ -453,6 +453,10 @@ compares with "charselect" and "charcreate", but nothing in its writers clears i
 pass does not read it. Other code at any of those six places turns the screen pass off and logs "login, character and
 loading screens not recognised".
 
+With `ScreenImageFollowsWorld=0` those screens take `ScreenBrightness`, `ScreenContrast` and `ScreenGamma` instead of
+the World settings, with the same ranges and the same formula, so a dark, contrasty world can keep lighter menus; the
+default, 1, gives them the World values.
+
 **Transparent fog.** Fog drawn once after the world gives every see-through effect the fog of the surface behind
 it, where the stock client fogs it by its own distance. With `TransparentFog=1`, above water, the glare and the fog
 are drawn at the end of the liquid pass instead, before the see-through models on the camera's side, and every later
@@ -1519,6 +1523,10 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WorldBrightness` | 0.5 | Brightness of the 3D view, 0..1; 0.5 = unchanged |
 | `WorldContrast` | 0.5 | Contrast of the 3D view around mid grey, 0..1 (half to twice); 0.5 = unchanged |
 | `WorldGamma` | 1 | Gamma of the 3D view, 0.3..2.8; above 1 lifts the dark shades, 1 = unchanged |
+| `ScreenImageFollowsWorld` | 1 | 1: login, character and loading screens take the World settings; 0: the Screen ones |
+| `ScreenBrightness` | 0.5 | Brightness of those screens with `ScreenImageFollowsWorld=0`; 0.5 = unchanged |
+| `ScreenContrast` | 0.5 | Contrast of those screens with `ScreenImageFollowsWorld=0`; 0.5 = unchanged |
+| `ScreenGamma` | 1 | Gamma of those screens with `ScreenImageFollowsWorld=0`, 0.3..2.8; 1 = unchanged |
 | `FarClipMax` | 0 | Continent view distance up to 1583 yd, within `farclip`; 0 keeps Ascension's 791 cap |
 | `MaxDistance` | 5000 | Fog range: sky integration length and the Classic distance-curve scale |
 | `Temporal` | 0.85 | History weight, 0 = off |

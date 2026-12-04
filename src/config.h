@@ -80,6 +80,10 @@ struct Config
     float worldBrightness = kNeutralWorldBrightness;
     float worldContrast = kNeutralWorldContrast;
     float worldGamma = kNeutralWorldGamma;
+    bool screenImageFollowsWorld = true;
+    float screenBrightness = kNeutralWorldBrightness;
+    float screenContrast = kNeutralWorldContrast;
+    float screenGamma = kNeutralWorldGamma;
     float farClipMax = kFarClipMaxKeepsClientCap;
     float maxDistance = 5000.0f;
     float temporal = 0.85f;

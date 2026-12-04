@@ -378,6 +378,48 @@ bool WorldImageNeutral(const Config& c)
            c.worldGamma == kNeutralWorldGamma;
 }
 
+bool ScreenImageNeutral(const Config& c)
+{
+    return c.screenBrightness == kNeutralWorldBrightness && c.screenContrast == kNeutralWorldContrast &&
+           c.screenGamma == kNeutralWorldGamma;
+}
+
+bool DrawScreenImageSliders(Config& c)
+{
+    bool changed = Slider("Screen brightness", c.screenBrightness, 0.0f, 1.0f, "%.2f",
+                          "Brightness of the login, character and loading screens, interface included. "
+                          "0.5 = unchanged",
+                          ImGuiSliderFlags_AlwaysClamp);
+    changed |= Slider("Screen contrast", c.screenContrast, 0.0f, 1.0f, "%.2f",
+                      "Contrast of the login, character and loading screens around mid grey. 0.5 = unchanged",
+                      ImGuiSliderFlags_AlwaysClamp);
+    changed |= Slider("Screen gamma", c.screenGamma, kMinWorldGamma, kMaxWorldGamma, "%.2f",
+                      "Gamma of the login, character and loading screens; above 1 lifts the dark shades. "
+                      "1 = unchanged",
+                      ImGuiSliderFlags_AlwaysClamp);
+    ImGui::BeginDisabled(ScreenImageNeutral(c));
+    if (ImGui::Button("Reset the screens"))
+    {
+        c.screenBrightness = kNeutralWorldBrightness;
+        c.screenContrast = kNeutralWorldContrast;
+        c.screenGamma = kNeutralWorldGamma;
+        changed = true;
+    }
+    ImGui::EndDisabled();
+    return changed;
+}
+
+bool DrawScreenImage(Config& c)
+{
+    ImGui::SeparatorText("Login, character and loading screens");
+    bool changed = Toggle("Same as the world", c.screenImageFollowsWorld,
+                          "On: these screens take the brightness, contrast and gamma above. Off: they take their "
+                          "own values below, for a dark, contrasty world with lighter menus");
+    if (!c.screenImageFollowsWorld)
+        changed |= DrawScreenImageSliders(c);
+    return changed;
+}
+
 bool DrawWorldImage(Config& c)
 {
     const Section section("World image");
@@ -386,7 +428,7 @@ bool DrawWorldImage(Config& c)
     bool changed = Slider("Brightness", c.worldBrightness, 0.0f, 1.0f, "%.2f",
                           "Adds light to every shade of the 3D view above 0.5 and takes it away below. In the game "
                           "the interface is left as it is; on the login, character and loading screens the whole "
-                          "screen changes. 0.5 = unchanged",
+                          "screen changes, unless they have their own values below. 0.5 = unchanged",
                           ImGuiSliderFlags_AlwaysClamp);
     changed |= Slider("Contrast", c.worldContrast, 0.0f, 1.0f, "%.2f",
                       "Spreads the shades of the 3D view apart around mid grey above 0.5 (up to twice) and draws them "
@@ -405,7 +447,7 @@ bool DrawWorldImage(Config& c)
         changed = true;
     }
     ImGui::EndDisabled();
-    return changed;
+    return changed | DrawScreenImage(c);
 }
 
 bool DrawViewDistance(Config& c)

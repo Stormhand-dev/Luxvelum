@@ -157,6 +157,13 @@ WorldImageAdjustment WorldImage(const Config& cfg)
     return WorldImageFromSettings(cfg.worldBrightness, cfg.worldContrast, cfg.worldGamma);
 }
 
+WorldImageAdjustment ScreenImage(const Config& cfg)
+{
+    if (cfg.screenImageFollowsWorld)
+        return WorldImage(cfg);
+    return WorldImageFromSettings(cfg.screenBrightness, cfg.screenContrast, cfg.screenGamma);
+}
+
 bool GradingPassWanted(const Config& cfg)
 {
     return cfg.colorGrading > 0.0f || !IsNeutral(WorldImage(cfg));
@@ -291,7 +298,7 @@ GlueScreenGrading g_glueScreens;
 
 bool GlueScreenGradingWanted(const Config& cfg)
 {
-    return g_gradingAvailable && !g_gradingFailed && !LuxvelumSwitchFlippedOff() && !IsNeutral(WorldImage(cfg));
+    return g_gradingAvailable && !g_gradingFailed && !LuxvelumSwitchFlippedOff() && !IsNeutral(ScreenImage(cfg));
 }
 
 void NoteGlueScreenGrading(bool graded, const char* skip)
@@ -318,7 +325,7 @@ void GradeGlueScreen(FogDevice* device)
     }
     static const float kNoCurve[kGradingCurveEntries] = {};
     GradingPass pass;
-    pass.image = WorldImage(cfg);
+    pass.image = ScreenImage(cfg);
     const char* skip = "";
     const bool graded = GradeBackBuffer(device, kNoCurve, pass, &skip);
     if (device)

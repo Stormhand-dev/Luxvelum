@@ -78,6 +78,9 @@ const FloatSetting kLookFloatSettings[] = {
     {"WorldBrightness", &Config::worldBrightness, 0.0f, 1.0f},
     {"WorldContrast", &Config::worldContrast, 0.0f, 1.0f},
     {"WorldGamma", &Config::worldGamma, kMinWorldGamma, kMaxWorldGamma},
+    {"ScreenBrightness", &Config::screenBrightness, 0.0f, 1.0f},
+    {"ScreenContrast", &Config::screenContrast, 0.0f, 1.0f},
+    {"ScreenGamma", &Config::screenGamma, kMinWorldGamma, kMaxWorldGamma},
 };
 
 const IntSetting kWaterIntSettings[] = {
@@ -149,6 +152,10 @@ const BoolSetting kWaterBoolSettings[] = {
     {"WaterClientSplashes", &Config::waterClientSplashes},
 };
 
+const BoolSetting kLookBoolSettings[] = {
+    {"ScreenImageFollowsWorld", &Config::screenImageFollowsWorld},
+};
+
 template <typename Visit>
 void ForEachIntSetting(Visit visit)
 {
@@ -175,6 +182,8 @@ void ForEachBoolSetting(Visit visit)
     for (const BoolSetting& s : kBoolSettings)
         visit(s);
     for (const BoolSetting& s : kWaterBoolSettings)
+        visit(s);
+    for (const BoolSetting& s : kLookBoolSettings)
         visit(s);
 }
 
@@ -546,7 +555,7 @@ bool SameLiveSettings(const Config& a, const Config& b)
 {
     return SameFogSettings(a, b) && SameValues(kLookFloatSettings, a, b) &&
            SameValues(kWaterIntSettings, a, b) && SameValues(kWaterFloatSettings, a, b) &&
-           SameValues(kWaterBoolSettings, a, b);
+           SameValues(kWaterBoolSettings, a, b) && SameValues(kLookBoolSettings, a, b);
 }
 
 std::string SettingChanges(const Config& before, const Config& after)
