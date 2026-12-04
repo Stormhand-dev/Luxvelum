@@ -1,6 +1,7 @@
 #include "hooks.h"
 
 #include "character_last.h"
+#include "client_glue.h"
 #include "client_ripple_sprites.h"
 #include "config.h"
 #include "d3d9_wrap.h"
