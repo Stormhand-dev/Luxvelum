@@ -1,5 +1,7 @@
 #pragma once
 
+#include "world_image.h"
+
 #include <string>
 
 constexpr float kEngineFarClipMin = 183.333f;
@@ -75,6 +77,9 @@ struct Config
     float godRays = 0.0f;
     bool glowCompensation = true;
     float colorGrading = 0.0f;
+    float worldBrightness = kNeutralWorldBrightness;
+    float worldContrast = kNeutralWorldContrast;
+    float worldGamma = kNeutralWorldGamma;
     float farClipMax = kFarClipMaxKeepsClientCap;
     float maxDistance = 5000.0f;
     float temporal = 0.85f;

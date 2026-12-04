@@ -395,6 +395,20 @@ void CheckLookSettings(const std::wstring& outDir, const std::wstring& shippedIn
     store.Load(NarrowPath(lookIni));
     Check(store.Get().colorGrading == 1.0f, "ColorGrading is clamped to 0..1 when read");
 
+    const Config builtIn;
+    Check(IsNeutral(WorldImageFromSettings(builtIn.worldBrightness, builtIn.worldContrast, builtIn.worldGamma)) &&
+              ListsOnce(lines, "WorldBrightness=0.5") && ListsOnce(lines, "WorldContrast=0.5") &&
+              ListsOnce(lines, "WorldGamma=1") && text.find("; Gamma of the 3D view") != std::string::npos,
+          "the built-in world image settings leave the image unchanged, and the shipped INI lists and documents them");
+    WritePrivateProfileStringW(L"Luxvelum", L"WorldBrightness", L"-1", lookIni.c_str());
+    WritePrivateProfileStringW(L"Luxvelum", L"WorldContrast", L"3", lookIni.c_str());
+    WritePrivateProfileStringW(L"Luxvelum", L"WorldGamma", L"9", lookIni.c_str());
+    ConfigStore clamped;
+    clamped.Load(NarrowPath(lookIni));
+    Check(clamped.Get().worldBrightness == 0.0f && clamped.Get().worldContrast == 1.0f &&
+              clamped.Get().worldGamma == kMaxWorldGamma,
+          "WorldBrightness and WorldContrast are clamped to 0..1 and WorldGamma to 0.3..2.8 when read");
+
     Config edited = store.Get();
     edited.colorGrading = 0.35f;
     const std::string changes = SettingChanges(store.Get(), edited);
@@ -469,14 +483,16 @@ void PrepareClearableTarget(IDirect3DDevice9* dev)
     dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 }
 
-float ReferenceGraded(int code, const float* curve, float strength)
+float ReferenceGraded(int code, const float* curve, float strength,
+                      const WorldImageAdjustment& image = WorldImageAdjustment())
 {
     const float x = code / kGlowByteScale;
     const float position = x * (kGradingCurveEntries - 1);
     const int lower = static_cast<int>(std::floor(position));
     const int upper = std::min(lower + 1, kGradingCurveEntries - 1);
     const float graded = curve[lower] + (curve[upper] - curve[lower]) * (position - lower);
-    return kGlowByteScale * (x + (graded - x) * strength);
+    const float blended = x + (graded - x) * strength;
+    return kGlowByteScale * (IsNeutral(image) ? blended : AdjustedWorldChannel(blended, image));
 }
 
 int ChannelOf(const unsigned char* bgra, int channel)
@@ -531,20 +547,22 @@ bool StripeBlockWithin(const D3DVIEWPORT9& area, int code, UINT row, const D3DVI
 }
 
 void AddStripeBlocks(CurveMatch& match, const Image& image, const D3DVIEWPORT9& area, UINT row, const float* curve,
-                     float strength, const D3DVIEWPORT9& within)
+                     float strength, const D3DVIEWPORT9& within,
+                     const WorldImageAdjustment& adjustment = WorldImageAdjustment())
 {
     const UINT width = StripeWidth(area);
     for (int code = 0; code < kCodes; ++code)
         if (StripeBlockWithin(area, code, row, within))
             for (int channel = 0; channel < 3; ++channel)
                 match.AddBlock(image, area.X + code * width, row - kStripeBlockRows / 2, width, kStripeBlockRows,
-                               channel, ReferenceGraded(StripeCode(code, channel), curve, strength));
+                               channel, ReferenceGraded(StripeCode(code, channel), curve, strength, adjustment));
 }
 
-CurveMatch CompareStripes(const Image& image, const D3DVIEWPORT9& area, UINT row, const float* curve, float strength)
+CurveMatch CompareStripes(const Image& image, const D3DVIEWPORT9& area, UINT row, const float* curve, float strength,
+                          const WorldImageAdjustment& adjustment = WorldImageAdjustment())
 {
     CurveMatch match;
-    AddStripeBlocks(match, image, area, row, curve, strength, area);
+    AddStripeBlocks(match, image, area, row, curve, strength, area, adjustment);
     return match;
 }
 
@@ -589,6 +607,9 @@ struct GradedFrameRequest
     D3DVIEWPORT9 world;
     ForeverLookFrame frame;
     float colorGrading = 1.0f;
+    float worldBrightness = kNeutralWorldBrightness;
+    float worldContrast = kNeutralWorldContrast;
+    float worldGamma = kNeutralWorldGamma;
     bool worldDone = true;
     bool throughTheWorldDoneHook = false;
     bool standInWorldName = false;
@@ -656,6 +677,9 @@ GradedFrame RenderGradedFrame(Harness& h, const GradedFrameRequest& request)
 {
     Config cfg = {};
     cfg.colorGrading = request.colorGrading;
+    cfg.worldBrightness = request.worldBrightness;
+    cfg.worldContrast = request.worldContrast;
+    cfg.worldGamma = request.worldGamma;
     vf_test_set_config(&cfg);
     vf_test_use_forever_look_frame(&request.frame);
     GradedFrame result;
@@ -724,7 +748,7 @@ void CheckIdentityAndShippedCurves(Harness& h, const D3DVIEWPORT9& world, const 
               !CompareStandIn(full.image, world, kStandInWorldName, identity, 0.0f).WithinDitheredConversion(),
           "names the world render draws before the world is done (world text 0x4F9218) are graded with the 3D view");
     Check(full.statesKept,
-          "grading restores render, sampler, texture, shader, pixel constant c0/c1, stream, viewport, scissor, "
+          "grading restores render, sampler, texture, shader, pixel constants c0 to c2, stream, viewport, scissor, "
           "target and depth state");
 
     shippedRequest.colorGrading = kHalfStrength;
@@ -743,7 +767,8 @@ void CheckUngradedFrames(Harness& h, const D3DVIEWPORT9& world, const float* shi
 {
     const GradedFrame off = RenderGradedFrame(h, Request(world, 0.0f, shipped));
     Check(off.Draws() == 0 && StripesUngraded(off.image, world, kStripeSampleRow) && !off.after.holdsSceneCopy,
-          "ColorGrading=0 leaves the frame bit-exact, draws nothing and releases the grading copy");
+          "ColorGrading=0 with neutral world image settings leaves the frame bit-exact, draws nothing and releases "
+          "the grading copy");
 
     GradedFrameRequest noWorld = Request(world, 1.0f, shipped);
     noWorld.worldDone = false;
@@ -837,6 +862,124 @@ void CheckGradedSubRect(Harness& h, const D3DVIEWPORT9& world, const float* ship
           "grading covers the saved world viewport only; pixels outside it stay bit-exact");
 }
 
+struct WorldImageCase
+{
+    const char* what;
+    float brightness;
+    float contrast;
+    float gamma;
+};
+
+const WorldImageCase kWorldImageCases[] = {
+    {"WorldBrightness=0.8", 0.8f, kNeutralWorldContrast, kNeutralWorldGamma},
+    {"WorldBrightness=0.2", 0.2f, kNeutralWorldContrast, kNeutralWorldGamma},
+    {"WorldContrast=1", kNeutralWorldBrightness, 1.0f, kNeutralWorldGamma},
+    {"WorldContrast=0", kNeutralWorldBrightness, 0.0f, kNeutralWorldGamma},
+    {"WorldGamma=1.6", kNeutralWorldBrightness, kNeutralWorldContrast, 1.6f},
+    {"WorldGamma=0.6", kNeutralWorldBrightness, kNeutralWorldContrast, 0.6f},
+};
+
+GradedFrameRequest WorldImageRequest(const D3DVIEWPORT9& world, float colorGrading, const float* curve,
+                                     const WorldImageCase& adjustment)
+{
+    GradedFrameRequest request = Request(world, colorGrading, curve);
+    request.worldBrightness = adjustment.brightness;
+    request.worldContrast = adjustment.contrast;
+    request.worldGamma = adjustment.gamma;
+    return request;
+}
+
+float MeanStripeCode(const Image& image, const D3DVIEWPORT9& area, UINT row)
+{
+    const UINT width = StripeWidth(area);
+    double sum = 0.0;
+    int count = 0;
+    for (int code = 0; code < kCodes; ++code)
+        for (int channel = 0; channel < 3; ++channel)
+        {
+            sum += ChannelOf(image.At(area.X + code * width + width / 2, row), channel);
+            ++count;
+        }
+    return static_cast<float>(sum / count);
+}
+
+void CheckWorldImageAdjustments(Harness& h, const D3DVIEWPORT9& world, const float* shipped)
+{
+    float identity[kGradingCurveEntries];
+    IdentityCurve(identity);
+    for (const WorldImageCase& adjustment : kWorldImageCases)
+    {
+        const WorldImageAdjustment image =
+            WorldImageFromSettings(adjustment.brightness, adjustment.contrast, adjustment.gamma);
+        const GradedFrame alone = RenderGradedFrame(h, WorldImageRequest(world, 0.0f, identity, adjustment));
+        const CurveMatch aloneMatch = CompareStripes(alone.image, world, kStripeSampleRow, identity, 0.0f, image);
+        const GradedFrame graded = RenderGradedFrame(h, WorldImageRequest(world, 1.0f, shipped, adjustment));
+        const CurveMatch gradedMatch = CompareStripes(graded.image, world, kStripeSampleRow, shipped, 1.0f, image);
+        PrintCurveMatch(adjustment.what, aloneMatch);
+        PrintCurveMatch(adjustment.what, gradedMatch);
+        Check(alone.Draws() == 1 && aloneMatch.WithinDitheredConversion() && graded.Draws() == 1 &&
+                  gradedMatch.WithinDitheredConversion(),
+              "the world image setting is applied to every channel code, with ColorGrading=0 and after the "
+              "Stormwind noon curve");
+    }
+
+    const GradedFrame plain = RenderGradedFrame(h, Request(world, 0.0f, identity));
+    const GradedFrame brighter = RenderGradedFrame(h, WorldImageRequest(world, 0.0f, identity, kWorldImageCases[0]));
+    const GradedFrame darker = RenderGradedFrame(h, WorldImageRequest(world, 0.0f, identity, kWorldImageCases[1]));
+    const GradedFrame lifted = RenderGradedFrame(h, WorldImageRequest(world, 0.0f, identity, kWorldImageCases[4]));
+    const float plainMean = MeanStripeCode(plain.image, world, kStripeSampleRow);
+    std::printf("     mean stripe code: %.1f as it is, %.1f brighter, %.1f darker, %.1f at gamma 1.6
+", plainMean,
+                MeanStripeCode(brighter.image, world, kStripeSampleRow),
+                MeanStripeCode(darker.image, world, kStripeSampleRow),
+                MeanStripeCode(lifted.image, world, kStripeSampleRow));
+    Check(MeanStripeCode(brighter.image, world, kStripeSampleRow) > plainMean &&
+              MeanStripeCode(darker.image, world, kStripeSampleRow) < plainMean &&
+              MeanStripeCode(lifted.image, world, kStripeSampleRow) > plainMean,
+          "higher brightness and gamma lighten the world, lower brightness darkens it");
+
+    GradedFrameRequest subRect = WorldImageRequest(world, 0.0f, identity, kWorldImageCases[0]);
+    subRect.world = kGradedSubRect;
+    const GradedFrame inSubRect = RenderGradedFrame(h, subRect);
+    const UINT width = StripeWidth(world);
+    bool outsideKept = true;
+    for (UINT y = world.Y; y < world.Y + world.Height; y += 7)
+        for (int code = 0; code < kCodes; ++code)
+        {
+            const UINT x = world.X + code * width + width / 2;
+            if (OutsideRect(x, y, kGradedSubRect))
+                for (int channel = 0; channel < 3; ++channel)
+                    outsideKept = outsideKept &&
+                                  ChannelOf(inSubRect.image.At(x, y), channel) == StripeCode(code, channel);
+        }
+    Check(inSubRect.Draws() == 1 && outsideKept,
+          "the world image settings change the world viewport only; the interface outside it stays bit-exact");
+
+    const WorldImageAdjustment brighterImage =
+        WorldImageFromSettings(kWorldImageCases[0].brightness, kWorldImageCases[0].contrast, kWorldImageCases[0].gamma);
+    GradedFrameRequest ghost = WorldImageRequest(world, 1.0f, shipped, kWorldImageCases[0]);
+    int deathEffect = 0;
+    ghost.frame.effects.death = reinterpret_cast<uintptr_t>(&deathEffect);
+    ghost.frame.effects.current = ghost.frame.effects.death;
+    const GradedFrame ghostFrame = RenderGradedFrame(h, ghost);
+    GradedFrameRequest diving = WorldImageRequest(world, 1.0f, shipped, kWorldImageCases[0]);
+    diving.frame.cameraInLiquid = true;
+    const GradedFrame divingFrame = RenderGradedFrame(h, diving);
+    const CurveMatch ghostMatch =
+        CompareStripes(ghostFrame.image, world, kStripeSampleRow, identity, 0.0f, brighterImage);
+    const CurveMatch divingMatch =
+        CompareStripes(divingFrame.image, world, kStripeSampleRow, identity, 0.0f, brighterImage);
+    std::printf("     curve uploads around the ghost and diving frames: %u, then %u\n", ghostFrame.before.curveUploads,
+                divingFrame.after.curveUploads);
+    Check(ghostFrame.Draws() == 1 && ghostMatch.WithinDitheredConversion() && divingFrame.Draws() == 1 &&
+              divingMatch.WithinDitheredConversion() &&
+              divingFrame.after.curveUploads == ghostFrame.before.curveUploads,
+          "in the ghost view and under water the world image settings still apply while the colour curve is left "
+          "out and its texture is not uploaded again");
+    Check(ghostFrame.statesKept && inSubRect.statesKept,
+          "the world image pass restores the client's state like the colour grading");
+}
+
 void CheckCurveUploadedOnChange(Harness& h, const D3DVIEWPORT9& world, const float* shipped)
 {
     float synthetic[kGradingCurveEntries];
@@ -909,6 +1052,7 @@ void CheckColourGrading(Harness& h, const D3DVIEWPORT9& world, const FogData& da
     CheckCopyOfAFailedGradeReleasedWhenOff(h, world, g_shippedCurve);
     CheckGradedSubRect(h, world, g_shippedCurve);
     CheckCurveUploadedOnChange(h, world, g_shippedCurve);
+    CheckWorldImageAdjustments(h, world, g_shippedCurve);
     CheckGradingAfterAFogException(h, world);
     CheckGradingFaultRestoresTheClient(h, world);
     Config defaults = {};

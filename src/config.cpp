@@ -75,6 +75,9 @@ const IntSetting kIntSettings[] = {
 
 const FloatSetting kLookFloatSettings[] = {
     {"ColorGrading", &Config::colorGrading, 0.0f, 1.0f},
+    {"WorldBrightness", &Config::worldBrightness, 0.0f, 1.0f},
+    {"WorldContrast", &Config::worldContrast, 0.0f, 1.0f},
+    {"WorldGamma", &Config::worldGamma, kMinWorldGamma, kMaxWorldGamma},
 };
 
 const IntSetting kWaterIntSettings[] = {

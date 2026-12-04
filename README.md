@@ -86,6 +86,8 @@ fog lights that flickered or went out:
 - **Opt-in** (all off when the key is missing; the shipped INI grades at `ColorGrading=1`): Forever's per-light colour
   curve (`ColorGrading`) where Classic lights cover the camera, and an energy-normalised phase for the Classic layers'
   sun and moon scattering (`ClassicPhase`).
+- **World image** (`WorldBrightness`, `WorldContrast`, `WorldGamma`; neutral at 0.5, 0.5 and 1): brightness, contrast
+  and gamma of the 3D view, like WoW Forever's, which leave the interface alone.
 
 ## How it renders
 
@@ -423,6 +425,14 @@ grading key are left alone. The grading rereads the 8-bit frame, and its curve (
 codes 25 and 60 in all eight shipped curves) would round the dithered fog into steps again: on the halo profile without
 the client's glow, grading at strength 1 without a dither of its own left 0.155 codes rms and about 7 coherent edges per
 curve, with it 0.046 and none.
+
+The world image settings run in the same pass, after the curve and before the dither: contrast first,
+`(c − 0.5)·k + 0.5` with `k = 2^(2·(WorldContrast − 0.5))` (half to twice), then brightness,
+`+ (WorldBrightness − 0.5)·0.5` clamped to 0..1, then gamma, `pow(c, 1/WorldGamma)`. They are the only part of the pass
+that still applies in the ghost view, under water, without a grading key or with `ColorGrading=0`; with neutral values
+and `ColorGrading=0` the pass is not drawn at all. Forever's own sliders also change the interface; Luxvelum changes the
+world viewport only, so menus, bags and the chat keep their colours. The client's own `Gamma` option only takes effect
+in exclusive fullscreen through the swap chain's gamma ramp, which windowed modes ignore.
 
 **Transparent fog.** Fog drawn once after the world gives every see-through effect the fog of the surface behind
 it, where the stock client fogs it by its own distance. With `TransparentFog=1`, above water, the glare and the fog
@@ -1487,6 +1497,9 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `GodRays` | 0 | Shafts of light through gaps in trees, buildings and terrain in front of the sun, 0 = off, up to 8 |
 | `GlowCompensation` | 1 | Pre-compensate for the client's glow: the fog with `ColorSpace=1`, else only the god rays |
 | `ColorGrading` | 0 | Strength 0..1 of Forever's per-light colour curve over the 3D view; 0 = off |
+| `WorldBrightness` | 0.5 | Brightness of the 3D view, 0..1; 0.5 = unchanged |
+| `WorldContrast` | 0.5 | Contrast of the 3D view around mid grey, 0..1 (half to twice); 0.5 = unchanged |
+| `WorldGamma` | 1 | Gamma of the 3D view, 0.3..2.8; above 1 lifts the dark shades, 1 = unchanged |
 | `FarClipMax` | 0 | Continent view distance up to 1583 yd, within `farclip`; 0 keeps Ascension's 791 cap |
 | `MaxDistance` | 5000 | Fog range: sky integration length and the Classic distance-curve scale |
 | `Temporal` | 0.85 | History weight, 0 = off |

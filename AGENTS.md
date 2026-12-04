@@ -107,7 +107,8 @@ reverse-engineering evidence.
   `water_spectrum` and `water_fft` (GPU FFT waves), `water_contacts` (contact tracker, ring impulses at the client's
   ripple events), `water_ripples` (ripple map simulation), `client_ripple_sprites` (hold on the client's `waterRipples`
   splash and wake sprites), `water_renderer` (copies, stencil tagging, shading); look: `forever_look` (Forever glow byte
-  before the fog composite, grading decisions at world done and frame end), `grading_renderer` (colour grading pass).
+  before the fog composite, grading decisions at world done and frame end), `grading_renderer` (colour grading pass),
+  `world_image` (brightness, contrast and gamma of the 3D view, applied in the grading pass).
 - `shaders/` — the ps_3_0 passes: `vf_*` fog (march, temporal, composite and its multisampled silhouette split, god
   rays and their late composite after an early one, depth probe and depth-copy check), `vw_*` water (FFT, ripple
   step, depth copy, shading) and `vp_grade` (colour grading). Among the includes, `vf_pixel_noise` holds the pixel

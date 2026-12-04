@@ -166,7 +166,7 @@ public:
         m_water.ReleaseDefaultPool();
     }
     const WaterRenderer& Water() const { return m_water; }
-    bool Grade(const D3DVIEWPORT9& world, const float* curve, float strength, const char** skip);
+    bool Grade(const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass, const char** skip);
     void ReleaseGrading() { m_grading.ReleaseDefaultPool(); }
     GradingStats Grading() const { return m_grading.Stats(); }
 
@@ -1304,9 +1304,9 @@ void FogDevice::AbortWater()
     m_water.Abort(m_real);
 }
 
-bool FogDevice::Grade(const D3DVIEWPORT9& world, const float* curve, float strength, const char** skip)
+bool FogDevice::Grade(const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass, const char** skip)
 {
-    const bool graded = m_grading.Grade(m_real, world, curve, strength);
+    const bool graded = m_grading.Grade(m_real, world, curve, pass);
     if (skip)
         *skip = graded ? "" : m_grading.LastSkipReason();
     return graded;
@@ -1545,11 +1545,11 @@ void ReadWaterRippleShading(FogDevice* device, WaterRippleShading& out)
     out = device ? device->Water().RippleShading() : WaterRippleShading();
 }
 
-bool GradeWorld(FogDevice* device, const D3DVIEWPORT9& world, const float* curve, float strength,
+bool GradeWorld(FogDevice* device, const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass,
                 const char** skipReason)
 {
     if (device)
-        return device->Grade(world, curve, strength, skipReason);
+        return device->Grade(world, curve, pass, skipReason);
     if (skipReason)
         *skipReason = "no fog device";
     return false;

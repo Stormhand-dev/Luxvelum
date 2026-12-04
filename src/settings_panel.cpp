@@ -372,6 +372,41 @@ bool DrawColourGrading(Config& c)
                   "0 = off");
 }
 
+bool WorldImageNeutral(const Config& c)
+{
+    return c.worldBrightness == kNeutralWorldBrightness && c.worldContrast == kNeutralWorldContrast &&
+           c.worldGamma == kNeutralWorldGamma;
+}
+
+bool DrawWorldImage(Config& c)
+{
+    const Section section("World image");
+    if (!section)
+        return false;
+    bool changed = Slider("Brightness", c.worldBrightness, 0.0f, 1.0f, "%.2f",
+                          "Adds light to every shade of the 3D view above 0.5 and takes it away below. The interface "
+                          "is left as it is. 0.5 = unchanged",
+                          ImGuiSliderFlags_AlwaysClamp);
+    changed |= Slider("Contrast", c.worldContrast, 0.0f, 1.0f, "%.2f",
+                      "Spreads the shades of the 3D view apart around mid grey above 0.5 (up to twice) and draws them "
+                      "together below (down to half). 0.5 = unchanged",
+                      ImGuiSliderFlags_AlwaysClamp);
+    changed |= Slider("Gamma", c.worldGamma, kMinWorldGamma, kMaxWorldGamma, "%.2f",
+                      "Above 1 lifts the dark and middle shades of the 3D view, below 1 deepens them; unlike the "
+                      "client's Gamma it also works in windowed mode. 1 = unchanged",
+                      ImGuiSliderFlags_AlwaysClamp);
+    ImGui::BeginDisabled(WorldImageNeutral(c));
+    if (ImGui::Button("Reset the world image"))
+    {
+        c.worldBrightness = kNeutralWorldBrightness;
+        c.worldContrast = kNeutralWorldContrast;
+        c.worldGamma = kNeutralWorldGamma;
+        changed = true;
+    }
+    ImGui::EndDisabled();
+    return changed;
+}
+
 bool DrawViewDistance(Config& c)
 {
     bool lifted = c.farClipMax > kFarClipMaxKeepsClientCap;
@@ -544,6 +579,7 @@ bool SettingsPanel::DrawSettings(Config& edited, const FogFrameStatus& fogStatus
     changed |= DrawLight(edited);
     DrawZoneHalo();
     changed |= DrawColourGrading(edited);
+    changed |= DrawWorldImage(edited);
     changed |= DrawWorld(edited);
     changed |= DrawAntialiasing(edited);
     changed |= DrawWater(edited);

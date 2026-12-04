@@ -47,7 +47,7 @@ struct GradingFrame
     const char* reason = "";
     D3DVIEWPORT9 viewport = {};
     float curve[kGradingCurveEntries] = {};
-    float strength = 0.0f;
+    GradingPass pass;
 };
 
 struct ForeverLookClient
@@ -148,21 +148,26 @@ GradingFrame NotGraded(GradingState state, const char* reason)
     return grading;
 }
 
-GradingFrame PrepareGrading(const ForeverLookFrame& frame, const Config& cfg)
+WorldImageAdjustment WorldImage(const Config& cfg)
+{
+    return WorldImageFromSettings(cfg.worldBrightness, cfg.worldContrast, cfg.worldGamma);
+}
+
+bool GradingPassWanted(const Config& cfg)
+{
+    return cfg.colorGrading > 0.0f || !IsNeutral(WorldImage(cfg));
+}
+
+GradingFrame CurveGrading(const ForeverLookFrame& frame, const Config& cfg, bool worldViewportRead)
 {
     if (cfg.colorGrading <= 0.0f)
         return NotGraded(GradingState::Off, kGradingOff);
-    if (!g_gradingAvailable)
-        return NotGraded(GradingState::Skipped, "unavailable in this client");
-    if (g_gradingFailed)
-        return NotGraded(GradingState::Skipped, kStoppedAfterException);
     if (frame.effects.death && frame.effects.current == frame.effects.death)
         return NotGraded(GradingState::Idle, kGhostEffect);
     if (frame.cameraInLiquid)
         return NotGraded(GradingState::Idle, kCameraUnderWater);
-    D3DVIEWPORT9 world = {};
-    if (!engine::OpaqueViewport(world))
-        return NotGraded(GradingState::Skipped, "no world viewport");
+    if (!worldViewportRead)
+        return NotGraded(GradingState::Skipped, kNoWorldViewport);
     if (!frame.look.valid)
         return NotGraded(GradingState::Skipped, "no Classic light data or camera inputs");
     const float strength = cfg.colorGrading * ForeverLookWeight(frame.look.coverage);
@@ -171,9 +176,31 @@ GradingFrame PrepareGrading(const ForeverLookFrame& frame, const Config& cfg)
     if (!frame.look.hasGradingCurve)
         return NotGraded(GradingState::Idle, kNoGradedClassicLight);
     GradingFrame grading = NotGraded(GradingState::Ready, "");
-    grading.viewport = world;
     std::memcpy(grading.curve, frame.look.gradingCurve, sizeof(grading.curve));
-    grading.strength = strength;
+    grading.pass.curveStrength = strength;
+    return grading;
+}
+
+GradingFrame PrepareGrading(const ForeverLookFrame& frame, const Config& cfg)
+{
+    if (!GradingPassWanted(cfg))
+        return NotGraded(GradingState::Off, kGradingOff);
+    if (!g_gradingAvailable)
+        return NotGraded(GradingState::Skipped, "unavailable in this client");
+    if (g_gradingFailed)
+        return NotGraded(GradingState::Skipped, kStoppedAfterException);
+    D3DVIEWPORT9 world = {};
+    const bool worldViewportRead = engine::OpaqueViewport(world);
+    GradingFrame grading = CurveGrading(frame, cfg, worldViewportRead);
+    const WorldImageAdjustment image = WorldImage(cfg);
+    if (IsNeutral(image) && grading.state != GradingState::Ready)
+        return grading;
+    if (!worldViewportRead)
+        return NotGraded(GradingState::Skipped, kNoWorldViewport);
+    if (grading.state != GradingState::Ready)
+        grading = NotGraded(GradingState::Ready, "");
+    grading.viewport = world;
+    grading.pass.image = image;
     return grading;
 }
 
@@ -212,7 +239,7 @@ void GradeWorldFrame()
 {
     const GradingFrame grading = g_grading;
     g_grading = GradingFrame();
-    if (GlobalConfig().Get().colorGrading <= 0.0f || LuxvelumSwitchedOff())
+    if (!GradingPassWanted(GlobalConfig().Get()) || LuxvelumSwitchedOff())
     {
         ReleaseGradingWhenOff();
         g_status.graded = false;
@@ -230,8 +257,8 @@ void GradeWorldFrame()
     if (device)
         g_gradingDevice = device;
     const char* skip = "";
-    if (GradeWorld(device, grading.viewport, grading.curve, grading.strength, &skip))
-        RecordGrading(GradingState::Ready, "", grading.strength);
+    if (GradeWorld(device, grading.viewport, grading.curve, grading.pass, &skip))
+        RecordGrading(GradingState::Ready, "", grading.pass.curveStrength);
     else
         RecordGrading(GradingState::Skipped, skip && *skip ? skip : "the grading pass could not draw", 0.0f);
 }
