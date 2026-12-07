@@ -423,7 +423,10 @@ public:
                                                    UINT start, UINT count) override
     {
         if (m_grassBound)
+        {
             ApplyGrassWeighting(GrassWeightingForDraw(m_real, t, base, start, count));
+            LogGrassWeightingInPlace();
+        }
         return m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
     }
     HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE t, UINT count, const void* data, UINT stride) override
@@ -642,6 +645,24 @@ private:
         m_real->SetVertexShaderConstantF(kGrassCellConstant, row, 1);
         m_cellRowWritten = true;
     }
+    void LogGrassWeightingInPlace()
+    {
+        if (m_grassWeightingLogs >= kGrassWeightingLogs)
+            return;
+        IDirect3DBaseTexture9* texture = nullptr;
+        m_real->GetTexture(0, &texture);
+        const bool remapped = m_grassRowWeighting.remapped;
+        if (texture)
+            texture->Release();
+        if (!remapped || !m_loggedWeightedTextures.insert(texture).second)
+            return;
+        ++m_grassWeightingLogs;
+        float rows[2][4] = {};
+        m_real->GetVertexShaderConstantF(kGrassConstantFirst + kGrassBladeWeightRow, &rows[0][0], 2);
+        VF_LOG_INFO("grass blades: texture %p drawn with c21 (%.3f %.3f %.3f %.3f) c22 (%.3f %.3f %.3f %.3f)",
+                    static_cast<void*>(texture), rows[0][0], rows[0][1], rows[0][2], rows[0][3], rows[1][0],
+                    rows[1][1], rows[1][2], rows[1][3]);
+    }
     void ApplyGrassWeighting(const GrassTexcoordWeighting& weighting)
     {
         if (SameGrassWeighting(weighting, m_grassRowWeighting))
@@ -696,6 +717,9 @@ private:
     std::unordered_map<IDirect3DVertexShader9*, bool> m_grassShaders;
     bool m_grassBound = false;
     bool m_grassTwoCells = false;
+    static constexpr unsigned kGrassWeightingLogs = 8;
+    unsigned m_grassWeightingLogs = 0;
+    std::unordered_set<const void*> m_loggedWeightedTextures;
     bool m_cellRowWritten = false;
     float m_clientCellRow[4] = {};
     float m_grassWeightRow[4] = {};
