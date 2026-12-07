@@ -45,7 +45,6 @@ constexpr float kMinWavelength = 0.1f;
 constexpr float kMinShape = 0.01f;
 
 constexpr uint32_t kEndToken = 0x0000FFFFu;
-constexpr uint32_t kVertexShader3Version = 0xFFFE0300u;
 constexpr uint32_t kOpcodeMask = 0xFFFFu;
 constexpr uint32_t kCommentOpcode = 0xFFFEu;
 constexpr unsigned kCommentLengthShift = 16;
@@ -386,7 +385,7 @@ struct GrassVerdict
 
 GrassVerdict GrassVerdictOf(const uint32_t* code, const std::vector<Instruction>& instructions)
 {
-    if (code[0] != kVertexShader3Version)
+    if (code[0] != kVertexShader30Version)
         return {false, "not a vs_3_0 shader"};
     if (!AnchorIn(code, instructions))
         return {false, "no view-space step"};
@@ -480,13 +479,20 @@ std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes)
     const size_t count = bytes / sizeof(uint32_t);
     const std::vector<Instruction> instructions = code ? Instructions(code, count) : std::vector<Instruction>{};
     const Instruction* anchor = AnchorIn(code, instructions);
-    if (motion.empty() || !anchor || code[0] != kVertexShader3Version)
+    if (motion.empty() || !anchor || code[0] != kVertexShader30Version)
         return {};
     const size_t after = anchor->at + 1 + anchor->length;
     std::vector<uint32_t> swaying(code, code + after);
     swaying.insert(swaying.end(), motion.begin(), motion.end());
     swaying.insert(swaying.end(), code + after, code + count);
     return swaying;
+}
+
+float GrassSwayWeightAt(float texcoordV)
+{
+    const float stillBase = Clamped(kStillBase, 0.0f, 0.9f);
+    const float above = Clamped((1.0f - texcoordV - stillBase) / (1.0f - stillBase), 0.0f, 1.0f);
+    return above * above;
 }
 
 const std::vector<uint32_t>* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes)
