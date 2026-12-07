@@ -8,12 +8,15 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <set>
 #include <unordered_map>
+#include <utility>
 
 namespace
 {
 constexpr size_t kMaxWeighedGrassTextures = 256;
 constexpr size_t kGrassLoggedCells = 8;
+constexpr size_t kComparedGrassDraws = 6;
 constexpr UINT kDeclarationCapacity = MAXD3DDECLLENGTH + 1;
 constexpr unsigned kHalfExponentBias = 15;
 constexpr unsigned kFloatExponentBias = 127;
@@ -30,6 +33,7 @@ struct VertexElement
 struct GrassSurveyState
 {
     std::unordered_map<const void*, GrassTexcoordWeighting> weighings;
+    std::unordered_map<const void*, std::set<std::pair<INT, UINT>>> comparedDraws;
     bool unindexedNoted = false;
 };
 
@@ -425,10 +429,16 @@ GrassTexcoordWeighting GrassWeightingForDraw(IDirect3DDevice9* dev, D3DPRIMITIVE
         return StockGrassWeighting();
     const auto found = state.weighings.find(texture.p);
     if (found != state.weighings.end())
+    {
+        std::set<std::pair<INT, UINT>>& compared = state.comparedDraws[texture.p];
+        if (compared.size() < kComparedGrassDraws && compared.insert({baseVertex, startIndex}).second)
+            WeighedTexture(dev, texture.p, type, baseVertex, startIndex, primitives);
         return found->second;
+    }
     if (state.weighings.size() >= kMaxWeighedGrassTextures)
         return StockGrassWeighting();
     const GrassTexcoordWeighting weighting = WeighedTexture(dev, texture.p, type, baseVertex, startIndex, primitives);
     state.weighings.emplace(texture.p, weighting);
+    state.comparedDraws[texture.p].insert({baseVertex, startIndex});
     return weighting;
 }
