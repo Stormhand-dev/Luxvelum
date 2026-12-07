@@ -98,8 +98,10 @@ reverse-engineering evidence.
   rays take their source), `draw_order_survey` (the logged order of the M2 batches), `fullscreen_triangle` (the
   triangle every full-screen pass draws, its edges outside the viewport),
   `transparent_fog` (linear stock fog fitted to the volumetric fog for see-through models after the early composite),
-  `vertex_shader_survey` (each new vertex shader's length logged), `grass_wind` (WarcraftXL's grass sway injected
-  into the client's grass shaders, known by their disassembly, its constants c14..c21 kept by the device wrapper),
+  `vertex_shader_survey` (each new vertex shader's length logged), `grass_wind` (WarcraftXL's grass sway spliced
+  into the bytecode of the client's grass shaders, known by their tokens, its constants c14..c21 kept by the device
+  wrapper), `grass_blade_survey` (each grass texture's blades, weighed by height into a uv weight map that the
+  motion samples as a vertex texture),
   `overlay` (ImGui settings window: input chaining, `OverlayKey` and `ToggleKey`, drawing at `Present`),
   `settings_panel` (its widgets), `luxvelum_switch` (the off and on request of `ToggleKey` and the window, taken once
   per world frame by the hooks), `config`, `install_paths` (the client folder's `Logs`, `WTF` and `Data\Luxvelum`, the

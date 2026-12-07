@@ -1,5 +1,7 @@
 #pragma once
 
+#include <d3dcommon.h>
+
 namespace grass_wind_checks
 {
 constexpr int kWindRow = 4;
@@ -28,39 +30,199 @@ float WindAmplitude(const float rows[kGrassConstantCount][4])
            std::hypot(rows[kCrossWindRow][0], rows[kCrossWindRow][1]);
 }
 
+using AssembleFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, UINT,
+                                     ID3DBlob**, ID3DBlob**);
+constexpr UINT kSkipValidation = 1u << 1;
+constexpr uint32_t kEndToken = 0x0000FFFFu;
+constexpr uint32_t kCommentOpcode = 0xFFFEu;
+constexpr uint32_t kOpcodeMask = 0xFFFFu;
+constexpr unsigned kCommentLengthShift = 16;
+constexpr uint32_t kCommentLengthMask = 0x7FFFu;
+constexpr const char* kVertexShaderHead = "vs_3_0\n    dcl_position v0\n    dcl_texcoord v3\n"
+                                          "    dcl_position o0\n    dcl_texcoord o1.xy\n";
+constexpr const char* kGrassBody = "    def c13, 0, 1, 0, 0\n    dp4 r0.x, c4, v0\n    add r0, r0, c3\n"
+                                   "    mov o0, r0\n    mov o1.xy, v3\n";
+
+AssembleFn MicrosoftAssembler()
+{
+    HMODULE module = LoadLibraryA("d3dcompiler_47.dll");
+    return module ? reinterpret_cast<AssembleFn>(GetProcAddress(module, "D3DAssemble")) : nullptr;
+}
+
+std::vector<uint32_t> WithoutComments(const std::vector<uint32_t>& code)
+{
+    std::vector<uint32_t> kept(code.empty() ? 0 : 1, code.empty() ? 0 : code[0]);
+    for (size_t at = 1; at < code.size();)
+    {
+        const bool comment = (code[at] & kOpcodeMask) == kCommentOpcode && code[at] != kEndToken;
+        const size_t skip = comment ? 1 + ((code[at] >> kCommentLengthShift) & kCommentLengthMask) : 1;
+        if (!comment)
+            kept.push_back(code[at]);
+        at += skip;
+    }
+    return kept;
+}
+
+std::vector<uint32_t> MicrosoftAssembled(const std::string& source)
+{
+    static const AssembleFn assemble = MicrosoftAssembler();
+    ID3DBlob* code = nullptr;
+    ID3DBlob* errors = nullptr;
+    const HRESULT hr = assemble ? assemble(source.c_str(), source.size(), "grassCheck", nullptr, nullptr,
+                                           kSkipValidation, &code, &errors)
+                                : E_FAIL;
+    if (FAILED(hr) || !code)
+    {
+        std::printf("     Microsoft's assembler refused the check shader: %s\n",
+                    errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no d3dcompiler_47.dll");
+        if (errors)
+            errors->Release();
+        return {};
+    }
+    std::vector<uint32_t> tokens(code->GetBufferSize() / sizeof(uint32_t));
+    std::memcpy(tokens.data(), code->GetBufferPointer(), tokens.size() * sizeof(uint32_t));
+    code->Release();
+    if (errors)
+        errors->Release();
+    return WithoutComments(tokens);
+}
+
+std::vector<uint32_t> BodyOf(const std::vector<uint32_t>& code)
+{
+    return code.size() > 2 ? std::vector<uint32_t>(code.begin() + 1, code.end() - 1) : std::vector<uint32_t>{};
+}
+
+std::vector<uint32_t> MotionOf(const std::vector<uint32_t>& code)
+{
+    const size_t head = MicrosoftAssembled(kVertexShaderHead).size();
+    return head > 1 && code.size() > head ? std::vector<uint32_t>(code.begin() + head - 1, code.end() - 1)
+                                          : std::vector<uint32_t>{};
+}
+
+bool IsGrass(const std::vector<uint32_t>& code)
+{
+    return !code.empty() && IsGrassShader(code.data(), static_cast<uint32_t>(code.size() * sizeof(uint32_t)));
+}
+
+std::vector<uint32_t> Swaying(const std::vector<uint32_t>& code, bool sampledWeights = true)
+{
+    return WithGrassMotion(code.data(), static_cast<uint32_t>(code.size() * sizeof(uint32_t)), sampledWeights);
+}
+
+std::string WithMotionAfterAnchor(const std::string& source, bool sampledWeights)
+{
+    const std::string anchor = "add r0, r0, c3\n";
+    const std::string version = "vs_3_0\n";
+    std::string injected = source;
+    injected.insert(injected.find(anchor) + anchor.size(), GrassMotionSource(sampledWeights));
+    if (sampledWeights)
+        injected.insert(injected.find(version) + version.size(), GrassWeightSamplerSource());
+    return injected;
+}
+
+constexpr float kBladeHeight = 1.2f;
+constexpr float kNear = 1.0e-4f;
+
+void AddQuad(std::vector<GrassBladeVertex>& vertices, std::vector<uint32_t>& indices, float x, float low, float high,
+             float u, float lowV, float highV)
+{
+    const uint32_t first = static_cast<uint32_t>(vertices.size());
+    vertices.insert(vertices.end(), {{x, 0.0f, low, u, lowV},
+                                     {x + 0.1f, 0.0f, low, u + 0.05f, lowV},
+                                     {x, 0.0f, high, u, highV},
+                                     {x + 0.1f, 0.0f, high, u + 0.05f, highV}});
+    indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
+}
+
+float StillWeight(float above)
+{
+    const float still = GrassStillBase();
+    return std::clamp((above - still) / (1.0f - still), 0.0f, 1.0f);
+}
+
+void CheckGrassBladeWeights()
+{
+    std::vector<GrassBladeVertex> vertices;
+    std::vector<uint32_t> indices;
+    AddQuad(vertices, indices, 0.0f, 0.0f, kBladeHeight, 0.50f, 0.95f, 0.60f);
+    AddQuad(vertices, indices, 2.0f, 0.0f, 0.5f * kBladeHeight, 0.20f, 0.90f, 0.80f);
+    AddQuad(vertices, indices, 2.0f, 0.5f * kBladeHeight, kBladeHeight, 0.30f, 0.40f, 0.30f);
+    AddQuad(vertices, indices, 4.0f, 0.0f, 0.5f * kGrassBladeMinHeight, 0.70f, 0.20f, 0.10f);
+    const GrassBladeHeights heights = GrassBladeWeights(vertices, indices);
+    std::printf("     blade weights: upright blade base %.2f tip %.2f; blade cut at a texcoord seam: base %.2f, seam "
+                "%.2f and %.2f, tip %.2f; flat blade %.2f; %u blades, tallest %.2f yd\n",
+                heights.weights[0], heights.weights[2], heights.weights[4], heights.weights[6], heights.weights[8],
+                heights.weights[10], heights.weights[14], heights.blades, heights.tallest);
+    Check(heights.blades == 3 && std::abs(heights.tallest - kBladeHeight) < kNear && heights.weights[0] == 0.0f &&
+              std::abs(heights.weights[2] - 1.0f) < kNear && heights.weights[4] == 0.0f &&
+              std::abs(heights.weights[6] - StillWeight(0.5f)) < kNear &&
+              std::abs(heights.weights[8] - StillWeight(0.5f)) < kNear &&
+              std::abs(heights.weights[10] - 1.0f) < kNear && heights.weights[14] == 0.0f,
+          "the grass wind weighs each vertex by its height in its own blade, whatever part of the texture the blade "
+          "is drawn from: the base stays still and the tip takes the full wind, a blade cut at a texcoord seam is "
+          "joined back at its shared corners, and a blade lying flat does not sway");
+
+    GrassWeightMap map = EmptyGrassWeightMap();
+    AddBladesToWeightMap(vertices, indices, map);
+    const std::vector<float> texels = GrassWeightTexels(map);
+    const float tip = GrassWeightTexelAt(texels, vertices[2].u, vertices[2].v);
+    const float base = GrassWeightTexelAt(texels, vertices[0].u, vertices[0].v);
+    const float wrapped = GrassWeightTexelAt(texels, vertices[2].u + 1.0f, vertices[2].v - 1.0f);
+    const float untouched = GrassWeightTexelAt(texels, 0.95f, 0.05f);
+    const float stock = std::sqrt(GrassSwayWeightAt(0.05f));
+    std::printf("     weight map: tip %.2f, base %.2f, tip through a wrapped texcoord %.2f, a texel no blade uses "
+                "%.3f (stock %.3f)\n",
+                tip, base, wrapped, untouched, stock);
+    Check(std::abs(tip - 1.0f) < kNear && base == 0.0f && wrapped == tip &&
+              std::abs(untouched - stock) < 1.0e-2f,
+          "the weight map of a grass texture gives each vertex the weight of its height in its blade at its "
+          "texcoord, wrapped as the texture wraps, and the stock texcoord weighting where no surveyed blade lies");
+}
+
 void CheckGrassWind()
 {
-    const std::string stock = "vs_3_0\n    dcl_position v0\n    add r0, r0, c3\n    mov oPos, r0\n";
-    const std::string injected = InjectGrassMotion(stock);
-    const size_t anchorEnd = stock.find("c3\n") + 3;
-    Check(!injected.empty() && injected.compare(0, anchorEnd, stock, 0, anchorEnd) == 0 &&
-              injected.find("    add r0.xyz, r0, r3\n    mov oPos, r0\n") != std::string::npos &&
-              InjectGrassMotion("vs_3_0\n    mov oPos, v0\n").empty(),
-          "the grass motion goes right after the grass shader moves the blade into view space, and a shader without "
-          "that step is left alone");
+    CheckGrassBladeWeights();
+    Check(MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource(false))) ==
+                  GrassMotionTokens(false) &&
+              BodyOf(MicrosoftAssembled("vs_3_0\n    add r0, r0, c3\n")) == GrassAnchorTokens() &&
+              !GrassMotionTokens(true).empty() && !GrassMotionTokens(false).empty(),
+          "Luxvelum writes the grass motion and its anchor into the same bytecode as Microsoft's shader assembler, so "
+          "the grass needs no d3dcompiler_47.dll, whose Wine build disassembles to text it cannot assemble again");
 
-    const std::string grass = "vs_3_0\n    def c13, 0, 1, 0, 0\n    dcl_texcoord v3\n    dp4 r0.x, c4, v0\n"
-                              "    add r0, r0, c3\n    mov o1.xy, v3\n";
-    const std::string lit = "vs_3_0\n    def c13, 0, 1, 0, 0\n    dcl_texcoord v3\n    add r0, r0, c3\n"
-                            "    mad_sat r0.xyz, c17, r0.x, r1\n    mov o1.xy, v3\n";
-    const std::string skinned = "vs_3_0\n    def c0, 3, 1, 0, 0\n    dcl_texcoord v3\n    dp4 r0.x, c31[a0.x], v0\n"
-                                "    add r0.xyw, -r0.xyzz, c21.xyzz\n";
-    Check(IsGrassDisassembly(grass) && !IsGrassDisassembly(lit) && !IsGrassDisassembly(skinned) &&
-              !IsGrassDisassembly("vs_3_0\n    def c13, 0, 1, 0, 0\n    add r0, r0, c3\n    mov o1, v4\n"),
-          "a vertex shader is taken for grass by its content, the view-space step the motion follows, the unit "
+    const std::string grassSource = std::string(kVertexShaderHead) + kGrassBody;
+    const std::vector<uint32_t> grass = MicrosoftAssembled(grassSource);
+    const std::vector<uint32_t> lit = MicrosoftAssembled(std::string(kVertexShaderHead) +
+                                                         "    def c13, 0, 1, 0, 0\n    add r0, r0, c3\n"
+                                                         "    mad_sat r0.xyz, c17, r0.x, r1\n    mov o1.xy, v3\n");
+    const std::vector<uint32_t> skinned = MicrosoftAssembled(
+        "vs_3_0\n    def c0, 3, 1, 0, 0\n    dcl_position v0\n    dcl_texcoord v3\n    mova a0.x, v3.x\n"
+        "    dp4 r0.x, c31[a0.x], v0\n    add r0.xyw, -r0.xyzz, c21.xyzz\n");
+    const std::vector<uint32_t> bladeless = MicrosoftAssembled(
+        "vs_3_0\n    def c13, 0, 1, 0, 0\n    dcl_position v0\n    dcl_texcoord v4\n    dcl_texcoord o1\n"
+        "    add r0, r0, c3\n    mov o1, v4\n");
+    const std::vector<uint32_t> shaderModel2 = MicrosoftAssembled(
+        "vs_2_0\n    def c13, 0, 1, 0, 0\n    dcl_position v0\n    dcl_texcoord v3\n    dp4 r0.x, c4, v0\n"
+        "    add r0, r0, c3\n    mov oPos, r0\n    mov oT0.xy, v3\n");
+    Check(!shaderModel2.empty() && !IsGrass(shaderModel2) && Swaying(shaderModel2).empty(),
+          "a vs_2_0 shader is never taken for grass nor spliced: the motion's one-source sincos is vs_3_0 only");
+    Check(IsGrass(grass) && !IsGrass(lit) && !IsGrass(skinned) && !IsGrass(bladeless),
+          "a vertex shader is taken for grass by its bytecode, the view-space step the motion follows, the unit "
           "constant c13 and the blade texcoord v3, and never when it reads c14..c21 itself, as the 844-byte M2 "
           "shader of the owner's client does (its length matched one of the module's grass shaders)");
 
-    const std::string exponents = "vs_3_0\n    def c13, 1.00000000e+00, 5.00000000e-01, -2.5e-05, 0\n"
-                                  "    dcl_texcoord1 v3\n    add r0, r0, c3\n    mov o1.xy, v3\n";
-    const std::string plain = WithoutExponentFloats(exponents);
-    std::printf("     grass shader floats without exponents: %s", plain.substr(0, plain.find("\n    dcl")).c_str());
-    std::printf("\n");
-    Check(plain == "vs_3_0\n    def c13, 1.0, 0.5, -0.000025, 0\n    dcl_texcoord1 v3\n    add r0, r0, c3\n"
-                   "    mov o1.xy, v3\n" &&
-              WithoutExponentFloats(grass) == grass,
-          "a disassembly whose floats carry exponents, which Wine's shader assembler refuses, is rewritten with plain "
-          "decimals, registers and plain floats left alone");
+    const std::vector<uint32_t> swaying = Swaying(grass);
+    const std::vector<uint32_t> expected = MicrosoftAssembled(WithMotionAfterAnchor(grassSource, true));
+    const std::vector<uint32_t> expectedStock = MicrosoftAssembled(WithMotionAfterAnchor(grassSource, false));
+    const std::vector<uint32_t> unmoved =
+        MicrosoftAssembled("vs_3_0\n    dcl_position v0\n    dcl_position o0\n    mov o0, v0\n");
+    std::printf("     grass check shader %zu tokens, with the motion %zu, Microsoft's assembly of the motion inserted "
+                "into its text %zu\n",
+                grass.size(), swaying.size(), expected.size());
+    Check(!swaying.empty() && swaying == expected && Swaying(grass, false) == expectedStock && !unmoved.empty() &&
+              Swaying(unmoved).empty(),
+          "the grass motion is spliced into the bytecode right after the shader moves the blade into view space, "
+          "with the weight map's sampler declared first, token for token what Microsoft's assembler makes of the "
+          "motion inserted into the disassembly, and a shader without that step is left alone");
 
     float on[kGrassConstantCount][4];
     GrassWindConstants(Standing(), {true, true, 1.0f}, on);
