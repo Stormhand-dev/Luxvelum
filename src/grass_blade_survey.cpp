@@ -164,11 +164,10 @@ bool ReadBlades(IDirect3DVertexBuffer9* buffer, UINT streamOffset, UINT stride, 
 
 void TextureSize(IDirect3DBaseTexture9* texture, UINT& width, UINT& height)
 {
-    Held<IDirect3DTexture9> flat;
     D3DSURFACE_DESC desc = {};
     width = height = 0;
-    if (texture && SUCCEEDED(texture->QueryInterface(IID_IDirect3DTexture9, reinterpret_cast<void**>(&flat.p))) &&
-        flat.p && SUCCEEDED(flat.p->GetLevelDesc(0, &desc)))
+    if (texture && texture->GetType() == D3DRTYPE_TEXTURE &&
+        SUCCEEDED(static_cast<IDirect3DTexture9*>(texture)->GetLevelDesc(0, &desc)))
     {
         width = desc.Width;
         height = desc.Height;
