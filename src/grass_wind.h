@@ -30,4 +30,5 @@ const std::vector<uint32_t>& GrassAnchorTokens();
 const char* GrassMotionSource();
 bool IsGrassShader(const uint32_t* code, uint32_t bytes);
 std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes);
+float GrassSwayWeightAt(float texcoordV);
 const std::vector<uint32_t>* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes);

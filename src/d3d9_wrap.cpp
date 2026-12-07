@@ -3,6 +3,7 @@
 #include "client_ripple_sprites.h"
 #include "engine.h"
 #include "forever_look.h"
+#include "grass_blade_survey.h"
 #include "grass_wind.h"
 #include "log.h"
 #include "luxvelum_switch.h"
@@ -413,21 +414,29 @@ public:
     float STDMETHODCALLTYPE GetNPatchMode() override { return m_real->GetNPatchMode(); }
     HRESULT STDMETHODCALLTYPE DrawPrimitive(D3DPRIMITIVETYPE t, UINT start, UINT count) override
     {
+        if (m_grassBound && GrassBladeSurveyOpen())
+            NoteGrassDrawnWithoutIndices("DrawPrimitive");
         return m_real->DrawPrimitive(t, start, count);
     }
     HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE t, INT base, UINT minIndex, UINT vertices,
                                                    UINT start, UINT count) override
     {
+        if (m_grassBound && GrassBladeSurveyOpen())
+            SurveyGrassDraw(m_real, t, base, start, count);
         return m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
     }
     HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE t, UINT count, const void* data, UINT stride) override
     {
+        if (m_grassBound && GrassBladeSurveyOpen())
+            NoteGrassDrawnWithoutIndices("DrawPrimitiveUP");
         return m_real->DrawPrimitiveUP(t, count, data, stride);
     }
     HRESULT STDMETHODCALLTYPE DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE t, UINT minIndex, UINT vertices, UINT count,
                                                      const void* indices, D3DFORMAT fmt, const void* data,
                                                      UINT stride) override
     {
+        if (m_grassBound && GrassBladeSurveyOpen())
+            NoteGrassDrawnWithoutIndices("DrawIndexedPrimitiveUP");
         return m_real->DrawIndexedPrimitiveUP(t, minIndex, vertices, count, indices, fmt, data, stride);
     }
     HRESULT STDMETHODCALLTYPE ProcessVertices(UINT src, UINT dst, UINT count, IDirect3DVertexBuffer9* buffer,

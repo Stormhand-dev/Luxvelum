@@ -117,8 +117,29 @@ std::string WithMotionAfterAnchor(const std::string& source)
     return injected;
 }
 
+GrassBladeLayout QuadLayout(float baseV, float tipV)
+{
+    const std::vector<GrassBladeVertex> quad = {{0.0f, baseV}, {0.0f, baseV}, {1.2f, tipV}, {1.2f, tipV}};
+    return SurveyGrassBlades(quad, {0, 1, 2, 2, 1, 3});
+}
+
+void CheckGrassBladeSurvey()
+{
+    const GrassBladeLayout stock = QuadLayout(1.0f, 0.0f);
+    const GrassBladeLayout flipped = QuadLayout(0.0f, 1.0f);
+    const GrassBladeLayout lowerHalf = QuadLayout(1.0f, 0.75f);
+    std::printf("     blade survey sway at the tips: stock %.2f, flipped %.2f, lower quarter of the texture %.2f\n",
+                stock.meanTipSway, flipped.meanTipSway, lowerHalf.meanTipSway);
+    Check(stock.upright == 2 && stock.tipsLowerInV == 2 && stock.meanTipSway == 1.0f && stock.tallest == 1.2f &&
+              flipped.tipsHigherInV == 2 && flipped.meanTipSway == 0.0f && lowerHalf.tipsLowerInV == 2 &&
+              lowerHalf.meanTipSway == 0.0f && lowerHalf.tipVMin == 0.75f,
+          "the grass blade survey tells blades whose tips sit near v = 0, which the wind moves, from blades with a "
+          "flipped v or drawn from the lower part of the texture, which it leaves still");
+}
+
 void CheckGrassWind()
 {
+    CheckGrassBladeSurvey();
     Check(MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource())) == GrassMotionTokens() &&
               BodyOf(MicrosoftAssembled("vs_3_0\n    add r0, r0, c3\n")) == GrassAnchorTokens() &&
               !GrassMotionTokens().empty(),

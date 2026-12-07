@@ -11,6 +11,7 @@
 #include "draw_order_survey.h"
 #include "dxvk_vendor.h"
 #include "vertex_shader_survey.h"
+#include "grass_blade_survey.h"
 #include "grass_wind.h"
 #include "engine.h"
 #include "fog_data.h"
