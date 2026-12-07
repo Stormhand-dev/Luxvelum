@@ -19,8 +19,15 @@ struct GrassBladeVertex
     float v;
 };
 
+struct GrassBladeSpan
+{
+    float tipV;
+    float baseV;
+};
+
 struct GrassBladeLayout
 {
+    std::vector<GrassBladeSpan> cells;
     unsigned triangles = 0;
     unsigned upright = 0;
     unsigned tipsLowerInV = 0;
