@@ -7,11 +7,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <unordered_map>
 
 namespace
 {
 constexpr size_t kMaxWeighedGrassTextures = 256;
+constexpr size_t kGrassLoggedCells = 8;
 constexpr UINT kDeclarationCapacity = MAXD3DDECLLENGTH + 1;
 constexpr unsigned kHalfExponentBias = 15;
 constexpr unsigned kFloatExponentBias = 127;
@@ -173,6 +175,35 @@ void TextureSize(IDirect3DBaseTexture9* texture, UINT& width, UINT& height)
     }
 }
 
+std::vector<GrassBladeSpan> MergedSpans(std::vector<GrassBladeSpan> spans)
+{
+    std::sort(spans.begin(), spans.end(),
+              [](const GrassBladeSpan& a, const GrassBladeSpan& b) { return a.tipV < b.tipV; });
+    std::vector<GrassBladeSpan> cells;
+    for (const GrassBladeSpan& span : spans)
+    {
+        if (!cells.empty() && span.tipV < cells.back().baseV - kGrassTexcoordTie)
+            cells.back().baseV = std::max(cells.back().baseV, span.baseV);
+        else
+            cells.push_back(span);
+    }
+    return cells;
+}
+
+std::string CellsText(const std::vector<GrassBladeSpan>& cells)
+{
+    std::string text;
+    char cell[32];
+    for (size_t i = 0; i < cells.size() && i < kGrassLoggedCells; ++i)
+    {
+        std::snprintf(cell, sizeof(cell), "%s%.2f-%.2f", i ? ", " : "", cells[i].tipV, cells[i].baseV);
+        text += cell;
+    }
+    if (cells.size() > kGrassLoggedCells)
+        text += ", ...";
+    return text.empty() ? "none" : text;
+}
+
 void LogLayout(const void* texture, UINT width, UINT height, const D3DVERTEXBUFFER_DESC& desc, BYTE usageIndex,
                const GrassBladeLayout& layout, const GrassTexcoordWeighting& weighting)
 {
@@ -182,11 +213,11 @@ void LogLayout(const void* texture, UINT width, UINT height, const D3DVERTEXBUFF
                       weighting.tipV, weighting.baseV);
     VF_LOG_INFO("grass blades: texture %p %ux%u, vertex buffer pool %u usage 0x%X, texcoord%u; %u triangles, %u "
                 "upright, tips lower in v %u, higher %u; tip v %.2f..%.2f, base v %.2f..%.2f, tallest %.2f yd, sway "
-                "at the tips %.2f; %s",
+                "at the tips %.2f, blade cells in v %s; %s",
                 texture, width, height, static_cast<unsigned>(desc.Pool), static_cast<unsigned>(desc.Usage),
                 static_cast<unsigned>(usageIndex), layout.triangles, layout.upright, layout.tipsLowerInV,
                 layout.tipsHigherInV, layout.tipVMin, layout.tipVMax, layout.baseVMin, layout.baseVMax,
-                layout.tallest, layout.meanTipSway, weighed);
+                layout.tallest, layout.meanTipSway, CellsText(layout.cells).c_str(), weighed);
 }
 
 GrassTexcoordWeighting WeightingFrom(float tipV, float baseV)
@@ -246,6 +277,7 @@ GrassBladeLayout SurveyGrassBlades(const std::vector<GrassBladeVertex>& vertices
                                    const std::vector<uint32_t>& triangleIndices)
 {
     GrassBladeLayout layout;
+    std::vector<GrassBladeSpan> spans;
     double swaySum = 0.0;
     bool first = true;
     for (size_t t = 0; t + 2 < triangleIndices.size(); t += 3)
@@ -262,6 +294,8 @@ GrassBladeLayout SurveyGrassBlades(const std::vector<GrassBladeVertex>& vertices
             continue;
         ++layout.upright;
         layout.tipsLowerInV += tip.v < base.v - kGrassTexcoordTie ? 1 : 0;
+        if (tip.v < base.v - kGrassTexcoordTie)
+            spans.push_back({tip.v, base.v});
         layout.tipsHigherInV += tip.v > base.v + kGrassTexcoordTie ? 1 : 0;
         layout.tipVMin = first ? tip.v : std::min(layout.tipVMin, tip.v);
         layout.tipVMax = first ? tip.v : std::max(layout.tipVMax, tip.v);
@@ -272,6 +306,7 @@ GrassBladeLayout SurveyGrassBlades(const std::vector<GrassBladeVertex>& vertices
         first = false;
     }
     layout.meanTipSway = layout.upright ? static_cast<float>(swaySum / layout.upright) : 0.0f;
+    layout.cells = MergedSpans(spans);
     return layout;
 }
 
