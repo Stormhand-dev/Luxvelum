@@ -7,6 +7,11 @@
 
 constexpr float kGrassBladeMinHeight = 0.05f;
 constexpr float kGrassTexcoordTie = 0.01f;
+constexpr unsigned kGrassLayoutMinUpright = 8;
+constexpr float kGrassLayoutAgreement = 0.9f;
+constexpr float kGrassLayoutMinSpan = 0.05f;
+constexpr float kGrassStockTipV = 0.02f;
+constexpr float kGrassStockBaseV = 0.98f;
 
 struct GrassBladeVertex
 {
@@ -28,8 +33,19 @@ struct GrassBladeLayout
     float meanTipSway = 0.0f;
 };
 
+struct GrassTexcoordWeighting
+{
+    bool remapped = false;
+    float tipV = 0.0f;
+    float baseV = 1.0f;
+    float offset = 0.0f;
+    float scale = 1.0f;
+};
+
+GrassTexcoordWeighting StockGrassWeighting();
+GrassTexcoordWeighting GrassWeightingForBlades(const GrassBladeLayout& layout);
 GrassBladeLayout SurveyGrassBlades(const std::vector<GrassBladeVertex>& vertices,
                                    const std::vector<uint32_t>& triangleIndices);
-bool GrassBladeSurveyOpen();
-void SurveyGrassDraw(IDirect3DDevice9* dev, D3DPRIMITIVETYPE type, INT baseVertex, UINT startIndex, UINT primitives);
+GrassTexcoordWeighting GrassWeightingForDraw(IDirect3DDevice9* dev, D3DPRIMITIVETYPE type, INT baseVertex,
+                                             UINT startIndex, UINT primitives);
 void NoteGrassDrawnWithoutIndices(const char* call);

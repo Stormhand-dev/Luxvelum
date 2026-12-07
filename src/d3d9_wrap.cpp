@@ -414,20 +414,20 @@ public:
     float STDMETHODCALLTYPE GetNPatchMode() override { return m_real->GetNPatchMode(); }
     HRESULT STDMETHODCALLTYPE DrawPrimitive(D3DPRIMITIVETYPE t, UINT start, UINT count) override
     {
-        if (m_grassBound && GrassBladeSurveyOpen())
+        if (m_grassBound)
             NoteGrassDrawnWithoutIndices("DrawPrimitive");
         return m_real->DrawPrimitive(t, start, count);
     }
     HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE t, INT base, UINT minIndex, UINT vertices,
                                                    UINT start, UINT count) override
     {
-        if (m_grassBound && GrassBladeSurveyOpen())
-            SurveyGrassDraw(m_real, t, base, start, count);
+        if (m_grassBound)
+            ApplyGrassWeighting(GrassWeightingForDraw(m_real, t, base, start, count));
         return m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
     }
     HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE t, UINT count, const void* data, UINT stride) override
     {
-        if (m_grassBound && GrassBladeSurveyOpen())
+        if (m_grassBound)
             NoteGrassDrawnWithoutIndices("DrawPrimitiveUP");
         return m_real->DrawPrimitiveUP(t, count, data, stride);
     }
@@ -435,7 +435,7 @@ public:
                                                      const void* indices, D3DFORMAT fmt, const void* data,
                                                      UINT stride) override
     {
-        if (m_grassBound && GrassBladeSurveyOpen())
+        if (m_grassBound)
             NoteGrassDrawnWithoutIndices("DrawIndexedPrimitiveUP");
         return m_real->DrawIndexedPrimitiveUP(t, minIndex, vertices, count, indices, fmt, data, stride);
     }
@@ -622,6 +622,19 @@ private:
         float rows[kGrassConstantCount][4];
         GrassWindConstants(frame, tuning, rows);
         m_real->SetVertexShaderConstantF(kGrassConstantFirst, &rows[0][0], kGrassConstantCount);
+        std::memcpy(m_grassWeightRow, rows[kGrassBladeWeightRow], sizeof(m_grassWeightRow));
+        m_grassRowWeighting = StockGrassWeighting();
+    }
+    void ApplyGrassWeighting(const GrassTexcoordWeighting& weighting)
+    {
+        if (weighting.remapped == m_grassRowWeighting.remapped && weighting.offset == m_grassRowWeighting.offset &&
+            weighting.scale == m_grassRowWeighting.scale)
+            return;
+        const float row[4] = {m_grassWeightRow[0], m_grassWeightRow[1],
+                              weighting.remapped ? weighting.offset : m_grassWeightRow[2],
+                              weighting.remapped ? weighting.scale : m_grassWeightRow[3]};
+        m_real->SetVertexShaderConstantF(kGrassConstantFirst + kGrassBladeWeightRow, row, 1);
+        m_grassRowWeighting = weighting;
     }
     void ReleaseDepth();
     bool BindFallbackDepth();
@@ -666,6 +679,8 @@ private:
     GradingRenderer m_grading;
     std::unordered_set<IDirect3DVertexShader9*> m_grassShaders;
     bool m_grassBound = false;
+    float m_grassWeightRow[4] = {};
+    GrassTexcoordWeighting m_grassRowWeighting;
     float m_clientGrassBlock[kGrassConstantCount][4] = {};
 };
 

@@ -488,9 +488,14 @@ std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes)
     return swaying;
 }
 
+float GrassStillBase()
+{
+    return Clamped(kStillBase, 0.0f, 0.9f);
+}
+
 float GrassSwayWeightAt(float texcoordV)
 {
-    const float stillBase = Clamped(kStillBase, 0.0f, 0.9f);
+    const float stillBase = GrassStillBase();
     const float above = Clamped((1.0f - texcoordV - stillBase) / (1.0f - stillBase), 0.0f, 1.0f);
     return above * above;
 }
@@ -526,7 +531,7 @@ void GrassWindConstants(const GrassWindFrame& frame, const GrassWindTuning& tuni
     const float edge = parting ? kPartingEdge : 0.0f;
     const float* unit = frame.focusValid ? frame.focus : frame.camera;
     const float variance = Clamped(kBladeVariance, 0.0f, 1.0f);
-    const float stillBase = Clamped(kStillBase, 0.0f, 0.9f);
+    const float stillBase = GrassStillBase();
     const float rows[kGrassConstantCount][4] = {
         {frame.camera[0], frame.camera[1], frame.camera[2], crossPhase},
         {1.0f / std::max(kPartingConeHeight, kMinShape), 1.0f / std::max(kPartingRadius, kMinShape),

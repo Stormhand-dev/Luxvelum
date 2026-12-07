@@ -117,24 +117,62 @@ std::string WithMotionAfterAnchor(const std::string& source)
     return injected;
 }
 
+constexpr int kSurveyedQuads = 8;
+constexpr float kSurveyedBladeHeight = 1.2f;
+
 GrassBladeLayout QuadLayout(float baseV, float tipV)
 {
-    const std::vector<GrassBladeVertex> quad = {{0.0f, baseV}, {0.0f, baseV}, {1.2f, tipV}, {1.2f, tipV}};
-    return SurveyGrassBlades(quad, {0, 1, 2, 2, 1, 3});
+    std::vector<GrassBladeVertex> quads;
+    std::vector<uint32_t> indices;
+    for (uint32_t q = 0; q < kSurveyedQuads; ++q)
+    {
+        const uint32_t first = static_cast<uint32_t>(quads.size());
+        quads.insert(quads.end(),
+                     {{0.0f, baseV}, {0.0f, baseV}, {kSurveyedBladeHeight, tipV}, {kSurveyedBladeHeight, tipV}});
+        indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
+    }
+    return SurveyGrassBlades(quads, indices);
+}
+
+float ShaderWeightAt(const GrassTexcoordWeighting& weighting, float v)
+{
+    const float above = std::clamp((1.0f - v + weighting.offset) * weighting.scale, 0.0f, 1.0f);
+    return above * above;
 }
 
 void CheckGrassBladeSurvey()
 {
     const GrassBladeLayout stock = QuadLayout(1.0f, 0.0f);
     const GrassBladeLayout flipped = QuadLayout(0.0f, 1.0f);
-    const GrassBladeLayout lowerHalf = QuadLayout(1.0f, 0.75f);
-    std::printf("     blade survey sway at the tips: stock %.2f, flipped %.2f, lower quarter of the texture %.2f\n",
-                stock.meanTipSway, flipped.meanTipSway, lowerHalf.meanTipSway);
-    Check(stock.upright == 2 && stock.tipsLowerInV == 2 && stock.meanTipSway == 1.0f && stock.tallest == 1.2f &&
-              flipped.tipsHigherInV == 2 && flipped.meanTipSway == 0.0f && lowerHalf.tipsLowerInV == 2 &&
-              lowerHalf.meanTipSway == 0.0f && lowerHalf.tipVMin == 0.75f,
+    const GrassBladeLayout lowerPart = QuadLayout(1.0f, 0.39f);
+    std::printf("     blade survey sway at the tips: stock %.2f, flipped %.2f, lower part of the texture %.2f\n",
+                stock.meanTipSway, flipped.meanTipSway, lowerPart.meanTipSway);
+    Check(stock.upright == 2 * kSurveyedQuads && stock.tipsLowerInV == stock.upright &&
+              std::abs(stock.meanTipSway - 1.0f) < 1.0e-4f &&
+              stock.tallest == kSurveyedBladeHeight && flipped.tipsHigherInV == flipped.upright &&
+              flipped.meanTipSway == 0.0f && lowerPart.tipsLowerInV == lowerPart.upright &&
+              lowerPart.meanTipSway < 0.2f && lowerPart.tipVMin == 0.39f,
           "the grass blade survey tells blades whose tips sit near v = 0, which the wind moves, from blades with a "
-          "flipped v or drawn from the lower part of the texture, which it leaves still");
+          "flipped v or drawn from the lower part of the texture, which it barely moves");
+
+    const GrassTexcoordWeighting stockWeighting = GrassWeightingForBlades(stock);
+    const GrassTexcoordWeighting lowerWeighting = GrassWeightingForBlades(lowerPart);
+    const GrassTexcoordWeighting flippedWeighting = GrassWeightingForBlades(flipped);
+    const GrassTexcoordWeighting tiplessWeighting = GrassWeightingForBlades(QuadLayout(0.5f, 0.5f));
+    std::printf("     wind weight at the tips once weighed: stock %.2f, lower part %.2f (base %.2f), flipped %.2f "
+                "(base %.2f)\n",
+                ShaderWeightAt(stockWeighting, 0.0f), ShaderWeightAt(lowerWeighting, 0.39f),
+                ShaderWeightAt(lowerWeighting, 1.0f), ShaderWeightAt(flippedWeighting, 1.0f),
+                ShaderWeightAt(flippedWeighting, 0.0f));
+    Check(!stockWeighting.remapped && !tiplessWeighting.remapped && lowerWeighting.remapped &&
+              flippedWeighting.remapped && std::abs(ShaderWeightAt(lowerWeighting, 0.39f) - 1.0f) < 1.0e-4f &&
+              ShaderWeightAt(lowerWeighting, 1.0f) == 0.0f &&
+              std::abs(ShaderWeightAt(flippedWeighting, 1.0f) - 1.0f) < 1.0e-4f &&
+              ShaderWeightAt(flippedWeighting, 0.0f) == 0.0f &&
+              std::abs(ShaderWeightAt(stockWeighting, 0.0f) - GrassSwayWeightAt(0.0f)) < 1.0e-4f,
+          "a grass texture whose blades sit in the lower part of the texture, as Project Reforged's tall grass in "
+          "Mulgore (tips at v 0.39), or whose v is flipped gets the full wind at its tips and none at its bases; "
+          "Blizzard's layout and blades without a clear tip keep the stock weighting");
 }
 
 void CheckGrassWind()
