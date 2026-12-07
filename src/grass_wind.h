@@ -38,6 +38,14 @@ bool IsGrassShader(const uint32_t* code, uint32_t bytes);
 std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool twoCells);
 constexpr int kGrassBladeWeightRow = 7;
 
+struct GrassBladeInput
+{
+    bool found = false;
+    uint32_t usage = 5;
+    uint32_t usageIndex = 0;
+};
+
+GrassBladeInput GrassShaderBladeInput();
 float GrassStillBase();
 float GrassSwayWeightAt(float texcoordV);
 const SwayingGrassShader* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes);
