@@ -52,15 +52,11 @@ constexpr float kMinWavelength = 0.1f;
 constexpr float kMinShape = 0.01f;
 
 constexpr uint32_t kEndToken = 0x0000FFFFu;
-constexpr uint32_t kMovOpcodeOfLength2 = 0x02000001u;
-constexpr uint32_t kColourOutputX = 0xE0010001u;
-constexpr uint32_t kColourOutputY = 0xE0020001u;
-constexpr uint32_t kColourOutputZ = 0xE0040001u;
-constexpr uint32_t kMulOpcodeOfLength3 = 0x03000005u;
-constexpr uint32_t kBladeTexcoordV = 0x90550003u;
-constexpr uint32_t kVarianceScaleSource = 0xA0550015u;
-constexpr uint32_t kWeightSourceZ = 0x80AA0005u;
-constexpr uint32_t kZeroSource = 0xA000000Du;
+constexpr uint32_t kDebugPaint[] = {
+    0x03000002u, 0x80010005u, 0x90550003u, 0x90550003u, 0x03000002u, 0x80010005u, 0x80000005u, 0x80000005u,
+    0x03000002u, 0x80010005u, 0x80000005u, 0x80000005u, 0x02000013u, 0x80010005u, 0x80000005u, 0x02000001u,
+    0xE0010001u, 0x80000005u, 0x02000001u, 0xE0020001u, 0xA0FF0016u, 0x02000001u, 0xE0040001u, 0xA000000Du,
+};
 constexpr uint32_t kOpcodeMask = 0xFFFFu;
 constexpr uint32_t kCommentOpcode = 0xFFFEu;
 constexpr unsigned kCommentLengthShift = 16;
@@ -539,10 +535,7 @@ SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes)
     swaying.twoCells = verdict.cellConstantFree;
     swaying.tokens = WithGrassMotion(code, bytes, swaying.twoCells);
     if (!swaying.tokens.empty())
-        swaying.tokens.insert(swaying.tokens.end() - 1,
-                              {kMulOpcodeOfLength3, kColourOutputX, kBladeTexcoordV, kVarianceScaleSource,
-                               kMovOpcodeOfLength2,
-                               kColourOutputY, kWeightSourceZ, kMovOpcodeOfLength2, kColourOutputZ, kZeroSource});
+        swaying.tokens.insert(swaying.tokens.end() - 1, std::begin(kDebugPaint), std::end(kDebugPaint));
     if (swaying.tokens.empty())
         VF_LOG_INFO("grass: the grass motion could not be written; the %u-byte grass shader stays still", bytes);
     else

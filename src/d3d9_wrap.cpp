@@ -425,6 +425,7 @@ public:
         FollowBoundGrassShader();
         if (m_grassBound)
         {
+            TagGrassTexture();
             ApplyGrassWeighting(GrassWeightingForDraw(m_real, t, base, start, count));
             LogGrassWeightingInPlace();
         }
@@ -645,7 +646,7 @@ private:
     {
         if (!m_grassTwoCells)
             return;
-        const float row[4] = {weighting.second.offset, weighting.second.scale, weighting.split, 0.0f};
+        const float row[4] = {weighting.second.offset, weighting.second.scale, weighting.split, m_grassTextureTag};
         m_real->SetVertexShaderConstantF(kGrassCellConstant, row, 1);
         std::memcpy(m_writtenCellRow, row, sizeof(m_writtenCellRow));
         m_cellRowWritten = true;
@@ -692,6 +693,24 @@ private:
         VF_LOG_INFO("grass blades: texture %p drawn with c21 (%.3f %.3f %.3f %.3f) c22 (%.3f %.3f %.3f %.3f)",
                     static_cast<void*>(texture), rows[0][0], rows[0][1], rows[0][2], rows[0][3], rows[1][0],
                     rows[1][1], rows[1][2], rows[1][3]);
+    }
+    void TagGrassTexture()
+    {
+        static constexpr float kTags[] = {0.25f, 0.5f, 1.0f, 0.1f, 0.75f};
+        IDirect3DBaseTexture9* texture = nullptr;
+        m_real->GetTexture(0, &texture);
+        if (texture)
+            texture->Release();
+        const auto found = m_grassTextureTags.find(texture);
+        if (found != m_grassTextureTags.end())
+        {
+            m_grassTextureTag = found->second;
+            return;
+        }
+        const size_t count = sizeof(kTags) / sizeof(kTags[0]);
+        m_grassTextureTag = m_grassTextureTags.size() < count ? kTags[m_grassTextureTags.size()] : 0.0f;
+        m_grassTextureTags.emplace(texture, m_grassTextureTag);
+        VF_LOG_INFO("grass: texture %p painted with green %.2f", static_cast<void*>(texture), m_grassTextureTag);
     }
     void NoteGrassRowsChangedBehindTheWrapper()
     {
@@ -775,6 +794,8 @@ private:
     unsigned m_grassDrawsFollowed = 0;
     unsigned m_grassWeightingLogs = 0;
     std::unordered_set<const void*> m_loggedWeightedTextures;
+    std::unordered_map<const void*, float> m_grassTextureTags;
+    float m_grassTextureTag = 0.0f;
     bool m_cellRowWritten = false;
     float m_clientCellRow[4] = {};
     float m_grassWeightRow[4] = {};
