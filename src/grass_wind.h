@@ -24,7 +24,28 @@ struct GrassWindTuning
 
 void GrassWindConstants(const GrassWindFrame& frame, const GrassWindTuning& tuning,
                         float out[kGrassConstantCount][4]);
-std::string InjectGrassMotion(const std::string& disassembly);
-std::string WithoutExponentFloats(const std::string& source);
-bool IsGrassDisassembly(const std::string& disassembly);
-const std::vector<uint32_t>* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes);
+std::vector<uint32_t> AssembleShaderBody(const std::string& source);
+struct SwayingGrassShader
+{
+    std::vector<uint32_t> tokens;
+    bool sampledWeights = false;
+};
+
+std::string GrassMotionSource(bool sampledWeights);
+const std::vector<uint32_t>& GrassMotionTokens(bool sampledWeights);
+const char* GrassWeightSamplerSource();
+const std::vector<uint32_t>& GrassAnchorTokens();
+bool IsGrassShader(const uint32_t* code, uint32_t bytes);
+std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool sampledWeights);
+
+struct GrassBladeInput
+{
+    bool found = false;
+    uint32_t usage = 5;
+    uint32_t usageIndex = 0;
+};
+
+GrassBladeInput GrassShaderBladeInput();
+float GrassStillBase();
+float GrassSwayWeightAt(float texcoordV);
+const SwayingGrassShader* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes, bool vertexTextures);

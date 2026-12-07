@@ -1658,15 +1658,16 @@ Luxvelum is a modified version of CoAVolFog under the same licence and the same 
 
 `src/grass_wind` ports WarcraftXL's GPL-3.0 `wxl-grasswind` module (WarcraftXL-Extensions/wxl-grasswind; its
 copyright notice heads the file): the module's motion block goes right after `add r0, r0, c3` (the blade in view
-space) of the client's grass vertex shader, which is reassembled with `d3dcompiler_47.dll`; the device wrapper creates
-the reassembled shader instead, or the stock one if anything fails. Luxvelum needs none of the module's client
-addresses.
+space) of the client's grass vertex shader. Luxvelum assembles the motion block's text into shader model 3 tokens
+itself and splices them into the client's bytecode after that instruction; the device wrapper creates the spliced
+shader instead, or the stock one if anything fails. Luxvelum needs none of the module's client addresses and no shader
+compiler.
 
 The module knows the grass shaders by their byte lengths (vs_2_0: 552, 644, 788, 1428, 1520, 1664; vs_3_0: 548, 676,
 844, 1328, 1456, 1624), the length its client's shader wrapper records. On the owner's client (2026-12-01, Elwynn)
 shaders of 844 and 1328 token bytes did appear, but their disassembly showed a skinned M2 shader (bone palette
 `c31[a0.x]`, lights in c17, eye in c21) and a shader with texture transforms in c13..c16, neither with the anchor.
-Luxvelum therefore disassembles every new vertex shader once (keyed by an FNV-1a hash of its tokens) and takes for
+Luxvelum therefore reads every new vertex shader's tokens once (keyed by an FNV-1a hash of them) and takes for
 grass only one that holds the anchor, defines c13 (the motion reads `c13.y = 1`), reads the blade texcoord v3 and does
 not read c14..c21 itself; each shader with the anchor gets a log line with the verdict. On the owner's client
 (2026-12-01, Goldshire) eleven shaders held the anchor; only one, another shader of 844 bytes, passed and became
@@ -1676,21 +1677,56 @@ before logged each candidate's full disassembly (1180 lines a session); that was
 A player's log of 2026-12-03 showed the same 844-byte shader taken for grass and then refused: "Line 2: Unexpected input
 e", "Error \"syntax error\" from bison". That message is Wine's own shader assembler
 (`dlls/d3dcompiler_43/asmshader.y`), so the game ran under Wine or Proton with Wine's built-in `d3dcompiler_47.dll`,
-whose disassembly writes the `def c13` floats with exponents its assembler cannot read (Wine bug reports quote the same
-message). Since test build v1.2.0-test.1 a failed assembly is logged with the line it names and retried once with every
-float written as a plain decimal; Microsoft's compiler, which writes plain decimals, never takes the retry. Under Wine,
-Microsoft's compiler (`winetricks d3dcompiler_47`, or protontricks for the game's prefix) makes the first attempt
-succeed.
+whose disassembly writes the `def c13` floats with exponents its assembler cannot read. v1.2.1 retried the assembly
+with plain decimals. A Proton (UMU) player's log of 2026-12-04 then showed the 844-byte shader created in Elwynn with
+no grass line at all: the anchor was never found. Wine's `D3DDisassemble` hands back vkd3d-shader's `d3d-asm` output
+unchanged, and vkd3d 1.19 writes a grass-like vs_3_0 shader as `def c13 = 1.00000000e+00, ...`,
+`add r0.xyzw, r0.xyzw, c3.xyzw` and `dcl_texcoord0 o1` (its output's write mask dropped), where Microsoft's
+disassembler writes `def c13, 1, ...`, `add r0, r0, c3` and `dcl_texcoord o1.xy`. That text matches no anchor and no
+assembler reads it back, and its format changes with the vkd3d release a Wine or Proton build carries. Since v1.4.1
+the grass is found and moved in the bytecode, so no disassembler or assembler of any Wine, Proton or Windows build
+takes part. vkd3d 1.19's disassembly of a check shader spliced this way reads back the motion block line for line, and
+the harness checks that the spliced tokens equal what Microsoft's assembler makes of the motion inserted into the
+disassembly.
+
+Only vs_3_0 shaders are taken, since the motion's one-source `sincos` exists only there; a vs_2_0 shader is neither
+taken nor spliced. Every shader with the anchor that is not taken has its reason logged: not vs_3_0, a read of one of
+c14..c21 (named), no `def c13` or no read of v3.
+
+Stock ground clutter puts each blade's tip at v = 0 and its base at v = 1, and the module weighs the wind by that
+texcoord: full at v = 0, nothing from v = 0.7 on (`(1 - v + c21.z) * c21.w`, saturated and squared). Project
+Reforged's grass breaks that rule. On the owner's client (2026-12-06, Mulgore) its tall grass parted around his
+character, so the 844-byte grass shader draws it, yet it never swayed. Test builds that painted the grass with its
+wind weight, then with c22, then with stripes of `frac(4 * u)` and `frac(4 * v)` (2026-12-07) settled why. The
+constants reached the GPU unchanged; the blades are curved 3D meshes cut from an atlas, a blade's top lying anywhere
+from v 0.39 to 0.75 and its base near v 1.0. A remap of v per texture (one row, then two rows through c22, tried in
+the test builds before) gave the tops almost no wind, and the vertices the survey logged showed why no rule in v alone
+can hold for such an atlas: one top at (u 0.836, v 0.605, 1.5 yd up), another blade's at (u 0.416, v 0.386).
+
+The wind is therefore weighed by each vertex's height in its own blade (`src/grass_blade_survey`). For the first eight
+distinct draws of each grass texture (stage 0), Luxvelum reads the draw's vertices (position and the texcoord the
+shader declares as v3) and indices, joins triangles that share a vertex or a corner within 1 mm into blades (a blade cut
+at a texcoord seam stays one), and gives each vertex `(z - lowest) / (highest - lowest)` of its blade. The lowest 30%
+stays still, as before, and blades less than 0.05 yd tall get no wind. The weights go into a 256x256 R32F texture over
+the texture's uv: each vertex's texel takes the mean of the weights that land there, an empty texel next to weighed
+ones the mean of those, and the rest the stock weight of its v. The motion reads that map with `texldl` through
+vertex sampler 0 (`D3DVERTEXTEXTURESAMPLER0`, point sampling, wrapped like the texture) and squares the weight as
+before; the splice declares `dcl_2d s0` right after the version token. The device wrapper binds the map of the bound
+stage-0 texture before every indexed grass draw and unbinds it when another shader is bound. Each surveyed draw logs a
+"grass blades:" line with its blades, the tallest and the texels the map holds. Where the device reads no R32F vertex
+textures (`CheckDeviceFormat` with `D3DUSAGE_QUERY_VERTEXTEXTURE`, as on AMD's native Direct3D 9 drivers), or the
+grass shader samples a texture itself, the motion keeps the stock weighting by v; the log says which.
 
 The motion reads its wind, the camera and the parting unit from c14..c21. The module wrote them into the engine's
-constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every
-client write that touches c14..c21 while one is, and puts back the client's last values there when another shader
-is bound. The survey build showed why: the client uploads whole blocks through c14..c21 (c2..c33, c6..c216) for
-most of its shaders. The camera position is read when the grass shader is bound, so the world position the motion
-rebuilds matches the view of the same frame; the parting follows the unit the camera follows
-(`client_camera_focus`), and stops where that address could not be verified. `GrassWind`, `GrassWindStrength` and
-`GrassParting` set the sway; the motion block, the module's wind and parting defaults and its constant layout are
-kept as they are.
+constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every client
+write that touches c14..c21 while one is, and puts back the client's last values there when another shader is bound.
+Each indexed draw also checks the vertex shader actually bound, and logs it when the client bound or unbound the grass
+shader without `SetVertexShader` passing through the wrapper. The survey build showed why: the client uploads whole
+blocks through c14..c21 (c2..c33, c6..c216) for most of its shaders. The camera position is read when the grass shader
+is bound, so the world position the motion rebuilds matches the view of the same frame; the parting follows the unit the
+camera follows (`client_camera_focus`), and stops where that address could not be verified. `GrassWind`,
+`GrassWindStrength` and `GrassParting` set the sway; the motion block, the module's wind and parting defaults and its
+constant layout are kept as they are.
 
 `src/vertex_shader_survey` logs each new vertex shader's version and token length once and the first client writes
 into c14..c21 with the length of the shader bound at the time.

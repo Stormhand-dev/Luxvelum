@@ -3,6 +3,7 @@
 #include "client_ripple_sprites.h"
 #include "engine.h"
 #include "forever_look.h"
+#include "grass_blade_survey.h"
 #include "grass_wind.h"
 #include "log.h"
 #include "luxvelum_switch.h"
@@ -14,6 +15,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -413,21 +415,30 @@ public:
     float STDMETHODCALLTYPE GetNPatchMode() override { return m_real->GetNPatchMode(); }
     HRESULT STDMETHODCALLTYPE DrawPrimitive(D3DPRIMITIVETYPE t, UINT start, UINT count) override
     {
+        if (m_grassBound)
+            NoteGrassDrawnWithoutIndices("DrawPrimitive");
         return m_real->DrawPrimitive(t, start, count);
     }
     HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE t, INT base, UINT minIndex, UINT vertices,
                                                    UINT start, UINT count) override
     {
+        FollowBoundGrassShader();
+        if (m_grassBound && m_grassSampled)
+            BindGrassWeights(GrassWeightTextureForDraw(m_real, t, base, start, count));
         return m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
     }
     HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE t, UINT count, const void* data, UINT stride) override
     {
+        if (m_grassBound)
+            NoteGrassDrawnWithoutIndices("DrawPrimitiveUP");
         return m_real->DrawPrimitiveUP(t, count, data, stride);
     }
     HRESULT STDMETHODCALLTYPE DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE t, UINT minIndex, UINT vertices, UINT count,
                                                      const void* indices, D3DFORMAT fmt, const void* data,
                                                      UINT stride) override
     {
+        if (m_grassBound)
+            NoteGrassDrawnWithoutIndices("DrawIndexedPrimitiveUP");
         return m_real->DrawIndexedPrimitiveUP(t, minIndex, vertices, count, indices, fmt, data, stride);
     }
     HRESULT STDMETHODCALLTYPE ProcessVertices(UINT src, UINT dst, UINT count, IDirect3DVertexBuffer9* buffer,
@@ -452,8 +463,8 @@ public:
     HRESULT STDMETHODCALLTYPE GetFVF(DWORD* fvf) override { return m_real->GetFVF(fvf); }
     HRESULT STDMETHODCALLTYPE CreateVertexShader(const DWORD* code, IDirect3DVertexShader9** out) override
     {
-        const std::vector<uint32_t>* swaying = SwayingGrassShader(code);
-        HRESULT hr = swaying ? m_real->CreateVertexShader(reinterpret_cast<const DWORD*>(swaying->data()), out)
+        const SwayingGrassShader* swaying = SwayingGrassShaderOf(code);
+        HRESULT hr = swaying ? m_real->CreateVertexShader(reinterpret_cast<const DWORD*>(swaying->tokens.data()), out)
                              : E_FAIL;
         const bool sways = SUCCEEDED(hr);
         if (!sways)
@@ -461,19 +472,16 @@ public:
         if (SUCCEEDED(hr))
             SurveyCreatedVertexShader(reinterpret_cast<const uint32_t*>(code), out ? *out : nullptr);
         if (sways && out && *out)
-            m_grassShaders.insert(*out);
+            m_grassShaders[*out] = swaying->sampledWeights;
         return hr;
     }
     HRESULT STDMETHODCALLTYPE SetVertexShader(IDirect3DVertexShader9* s) override
     {
         SurveyBoundVertexShader(s);
         const HRESULT hr = m_real->SetVertexShader(s);
-        const bool grass = s && m_grassShaders.count(s) > 0;
-        if (grass)
-            WriteGrassWind();
-        else if (m_grassBound)
-            RestoreClientGrassBlock();
-        m_grassBound = grass;
+        const auto found = s ? m_grassShaders.find(s) : m_grassShaders.end();
+        const bool grass = found != m_grassShaders.end();
+        FollowGrassBinding(grass, grass && found->second);
         return hr;
     }
     HRESULT STDMETHODCALLTYPE GetVertexShader(IDirect3DVertexShader9** out) override
@@ -577,13 +585,21 @@ public:
 
 private:
     ~FogDevice();
-    static const std::vector<uint32_t>* SwayingGrassShader(const DWORD* code)
+    const SwayingGrassShader* SwayingGrassShaderOf(const DWORD* code)
     {
         if (!code)
             return nullptr;
+        if (!m_vertexTexturesChecked)
+        {
+            m_vertexTexturesChecked = true;
+            m_vertexTexturesUsable = VertexTexturesUsable(m_real, m_adapter, m_deviceType);
+            VF_LOG_INFO("grass: the device %s R32F vertex textures, so grass sways by %s",
+                        m_vertexTexturesUsable ? "reads" : "reads no",
+                        m_vertexTexturesUsable ? "each vertex's height in its blade" : "its texcoord v");
+        }
         const uint32_t* tokens = reinterpret_cast<const uint32_t*>(code);
         const uint32_t bytes = ShaderCodeBytes(tokens, kMaxSurveyedShaderTokens);
-        return SwayingGrassShaderFor(tokens, bytes);
+        return SwayingGrassShaderFor(tokens, bytes, m_vertexTexturesUsable);
     }
     void KeepClientGrassBlock(UINT start, const float* data, UINT count)
     {
@@ -599,6 +615,9 @@ private:
     void RestoreClientGrassBlock()
     {
         m_real->SetVertexShaderConstantF(kGrassConstantFirst, &m_clientGrassBlock[0][0], kGrassConstantCount);
+        if (m_grassWeights)
+            m_real->SetTexture(kGrassWeightSampler, nullptr);
+        m_grassWeights = nullptr;
     }
     void WriteGrassWind()
     {
@@ -613,6 +632,48 @@ private:
         float rows[kGrassConstantCount][4];
         GrassWindConstants(frame, tuning, rows);
         m_real->SetVertexShaderConstantF(kGrassConstantFirst, &rows[0][0], kGrassConstantCount);
+    }
+    void PrepareGrassWeightSampler()
+    {
+        m_real->SetSamplerState(kGrassWeightSampler, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+        m_real->SetSamplerState(kGrassWeightSampler, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+        m_real->SetSamplerState(kGrassWeightSampler, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+        m_real->SetSamplerState(kGrassWeightSampler, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+        m_real->SetSamplerState(kGrassWeightSampler, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
+    }
+    void BindGrassWeights(IDirect3DTexture9* weights)
+    {
+        m_real->SetTexture(kGrassWeightSampler, weights);
+        m_grassWeights = weights;
+    }
+    void FollowGrassBinding(bool grass, bool sampled)
+    {
+        if (grass)
+        {
+            WriteGrassWind();
+            if (sampled && !(m_grassBound && m_grassSampled))
+                PrepareGrassWeightSampler();
+        }
+        else if (m_grassBound)
+            RestoreClientGrassBlock();
+        m_grassBound = grass;
+        m_grassSampled = grass && sampled;
+    }
+    void FollowBoundGrassShader()
+    {
+        IDirect3DVertexShader9* bound = nullptr;
+        m_real->GetVertexShader(&bound);
+        if (bound)
+            bound->Release();
+        const auto found = bound ? m_grassShaders.find(bound) : m_grassShaders.end();
+        const bool grass = found != m_grassShaders.end();
+        if (grass == m_grassBound)
+            return;
+        ++m_grassBindingsMissed;
+        if (m_grassBindingsMissed == 1 || m_grassBindingsMissed % kGrassMissReport == 0)
+            VF_LOG_INFO("grass: %u draws found the grass shader %s without SetVertexShader telling the wrapper",
+                        m_grassBindingsMissed, grass ? "bound" : "unbound");
+        FollowGrassBinding(grass, grass && found->second);
     }
     void ReleaseDepth();
     bool BindFallbackDepth();
@@ -655,8 +716,14 @@ private:
     Renderer m_renderer;
     WaterRenderer m_water;
     GradingRenderer m_grading;
-    std::unordered_set<IDirect3DVertexShader9*> m_grassShaders;
+    std::unordered_map<IDirect3DVertexShader9*, bool> m_grassShaders;
     bool m_grassBound = false;
+    bool m_grassSampled = false;
+    bool m_vertexTexturesChecked = false;
+    bool m_vertexTexturesUsable = false;
+    IDirect3DTexture9* m_grassWeights = nullptr;
+    static constexpr unsigned kGrassMissReport = 5000;
+    unsigned m_grassBindingsMissed = 0;
     float m_clientGrassBlock[kGrassConstantCount][4] = {};
 };
 
@@ -1038,6 +1105,7 @@ FogDevice::~FogDevice()
     m_water.ReleaseAll();
     m_renderer.ReleaseAll();
     ReleaseDepth();
+    ReleaseGrassWeightTextures();
     m_real->Release();
     m_parent->Release();
 }
