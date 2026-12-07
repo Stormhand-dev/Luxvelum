@@ -1718,15 +1718,15 @@ textures (`CheckDeviceFormat` with `D3DUSAGE_QUERY_VERTEXTEXTURE`, as on AMD's n
 grass shader samples a texture itself, the motion keeps the stock weighting by v; the log says which.
 
 The motion reads its wind, the camera and the parting unit from c14..c21. The module wrote them into the engine's
-constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every
-client write that touches c14..c21 while one is, and puts back the client's last values there when another shader
-is bound. Each indexed draw also checks the vertex shader actually bound, and logs it when the client bound or
-unbound the grass shader without `SetVertexShader` passing through the wrapper. The survey build showed why: the client uploads whole blocks through c14..c21 (c2..c33, c6..c216) for
-most of its shaders. The camera position is read when the grass shader is bound, so the world position the motion
-rebuilds matches the view of the same frame; the parting follows the unit the camera follows
-(`client_camera_focus`), and stops where that address could not be verified. `GrassWind`, `GrassWindStrength` and
-`GrassParting` set the sway; the motion block, the module's wind and parting defaults and its constant layout are
-kept as they are.
+constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every client
+write that touches c14..c21 while one is, and puts back the client's last values there when another shader is bound.
+Each indexed draw also checks the vertex shader actually bound, and logs it when the client bound or unbound the grass
+shader without `SetVertexShader` passing through the wrapper. The survey build showed why: the client uploads whole
+blocks through c14..c21 (c2..c33, c6..c216) for most of its shaders. The camera position is read when the grass shader
+is bound, so the world position the motion rebuilds matches the view of the same frame; the parting follows the unit the
+camera follows (`client_camera_focus`), and stops where that address could not be verified. `GrassWind`,
+`GrassWindStrength` and `GrassParting` set the sway; the motion block, the module's wind and parting defaults and its
+constant layout are kept as they are.
 
 `src/vertex_shader_survey` logs each new vertex shader's version and token length once and the first client writes
 into c14..c21 with the length of the shader bound at the time.
