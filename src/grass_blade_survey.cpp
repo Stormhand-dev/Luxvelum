@@ -207,10 +207,15 @@ std::string CellsText(const std::vector<GrassBladeSpan>& cells)
 void LogLayout(const void* texture, UINT width, UINT height, const D3DVERTEXBUFFER_DESC& desc, BYTE usageIndex,
                const GrassBladeLayout& layout, const GrassTexcoordWeighting& weighting)
 {
-    char weighed[96] = "wind left on the stock v weighting";
-    if (weighting.remapped)
+    char weighed[160] = "wind left on the stock v weighting";
+    if (weighting.remapped && weighting.split < kGrassNoSecondCell)
+        std::snprintf(weighed, sizeof(weighed),
+                      "wind weighted per blade row, v %.2f to %.2f and v %.2f to %.2f (tips to bases), split at %.2f",
+                      weighting.first.tipV, weighting.first.baseV, weighting.second.tipV, weighting.second.baseV,
+                      weighting.split);
+    else if (weighting.remapped)
         std::snprintf(weighed, sizeof(weighed), "wind weighted from v %.2f at the tips to %.2f at the bases",
-                      weighting.tipV, weighting.baseV);
+                      weighting.first.tipV, weighting.first.baseV);
     VF_LOG_INFO("grass blades: texture %p %ux%u, vertex buffer pool %u usage 0x%X, texcoord%u; %u triangles, %u "
                 "upright, tips lower in v %u, higher %u; tip v %.2f..%.2f, base v %.2f..%.2f, tallest %.2f yd, sway "
                 "at the tips %.2f, blade cells in v %s; %s",
@@ -220,16 +225,34 @@ void LogLayout(const void* texture, UINT width, UINT height, const D3DVERTEXBUFF
                 layout.tallest, layout.meanTipSway, CellsText(layout.cells).c_str(), weighed);
 }
 
-GrassTexcoordWeighting WeightingFrom(float tipV, float baseV)
+GrassCellWeighting CellWeighting(float tipV, float baseV)
 {
     const float still = GrassStillBase();
     const float span = baseV - tipV;
+    GrassCellWeighting cell;
+    cell.tipV = tipV;
+    cell.baseV = baseV;
+    cell.offset = baseV - 1.0f - still * span;
+    cell.scale = 1.0f / (span * (1.0f - still));
+    return cell;
+}
+
+GrassTexcoordWeighting WeightingFrom(float tipV, float baseV)
+{
     GrassTexcoordWeighting weighting;
     weighting.remapped = true;
-    weighting.tipV = tipV;
-    weighting.baseV = baseV;
-    weighting.offset = baseV - 1.0f - still * span;
-    weighting.scale = 1.0f / (span * (1.0f - still));
+    weighting.first = CellWeighting(tipV, baseV);
+    weighting.second = weighting.first;
+    return weighting;
+}
+
+GrassTexcoordWeighting TwoCellWeighting(const GrassBladeSpan& upper, const GrassBladeSpan& lower)
+{
+    GrassTexcoordWeighting weighting;
+    weighting.remapped = true;
+    weighting.first = CellWeighting(upper.tipV, upper.baseV);
+    weighting.second = CellWeighting(lower.tipV, lower.baseV);
+    weighting.split = 0.5f * (upper.baseV + lower.tipV);
     return weighting;
 }
 
@@ -317,11 +340,23 @@ GrassTexcoordWeighting StockGrassWeighting()
     return stock;
 }
 
+bool SameGrassWeighting(const GrassTexcoordWeighting& a, const GrassTexcoordWeighting& b)
+{
+    return a.remapped == b.remapped && a.first.offset == b.first.offset && a.first.scale == b.first.scale &&
+           a.second.offset == b.second.offset && a.second.scale == b.second.scale && a.split == b.split;
+}
+
 GrassTexcoordWeighting GrassWeightingForBlades(const GrassBladeLayout& layout)
 {
     const float agreeing = kGrassLayoutAgreement * static_cast<float>(layout.upright);
     if (layout.upright < kGrassLayoutMinUpright)
         return StockGrassWeighting();
+    if (layout.cells.size() == 2 &&
+        static_cast<float>(layout.tipsLowerInV) >= kGrassCellAgreement * static_cast<float>(layout.upright) &&
+        layout.cells[1].tipV - layout.cells[0].baseV >= kGrassCellMinGap &&
+        layout.cells[0].baseV - layout.cells[0].tipV >= kGrassLayoutMinSpan &&
+        layout.cells[1].baseV - layout.cells[1].tipV >= kGrassLayoutMinSpan)
+        return TwoCellWeighting(layout.cells[0], layout.cells[1]);
     if (static_cast<float>(layout.tipsLowerInV) >= agreeing)
     {
         if (layout.baseVMax - layout.tipVMin < kGrassLayoutMinSpan ||

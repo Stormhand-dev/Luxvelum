@@ -104,16 +104,16 @@ bool IsGrass(const std::vector<uint32_t>& code)
     return !code.empty() && IsGrassShader(code.data(), static_cast<uint32_t>(code.size() * sizeof(uint32_t)));
 }
 
-std::vector<uint32_t> Swaying(const std::vector<uint32_t>& code)
+std::vector<uint32_t> Swaying(const std::vector<uint32_t>& code, bool twoCells = true)
 {
-    return WithGrassMotion(code.data(), static_cast<uint32_t>(code.size() * sizeof(uint32_t)));
+    return WithGrassMotion(code.data(), static_cast<uint32_t>(code.size() * sizeof(uint32_t)), twoCells);
 }
 
-std::string WithMotionAfterAnchor(const std::string& source)
+std::string WithMotionAfterAnchor(const std::string& source, bool twoCells)
 {
     const std::string anchor = "add r0, r0, c3\n";
     std::string injected = source;
-    injected.insert(injected.find(anchor) + anchor.size(), GrassMotionSource());
+    injected.insert(injected.find(anchor) + anchor.size(), GrassMotionSource(twoCells));
     return injected;
 }
 
@@ -136,8 +136,42 @@ GrassBladeLayout QuadLayout(float baseV, float tipV)
 
 float ShaderWeightAt(const GrassTexcoordWeighting& weighting, float v)
 {
-    const float above = std::clamp((1.0f - v + weighting.offset) * weighting.scale, 0.0f, 1.0f);
+    const GrassCellWeighting& cell = v > weighting.split ? weighting.second : weighting.first;
+    const float above = std::clamp((1.0f - v + cell.offset) * cell.scale, 0.0f, 1.0f);
     return above * above;
+}
+
+GrassBladeLayout TwoRowLayout()
+{
+    std::vector<GrassBladeVertex> quads;
+    std::vector<uint32_t> indices;
+    const GrassBladeSpan rows[] = {{0.02f, 0.42f}, {0.55f, 0.99f}};
+    for (uint32_t q = 0; q < kSurveyedQuads; ++q)
+    {
+        const GrassBladeSpan& row = rows[q % 2];
+        const uint32_t first = static_cast<uint32_t>(quads.size());
+        quads.insert(quads.end(), {{0.0f, row.baseV}, {0.0f, row.baseV}, {kSurveyedBladeHeight, row.tipV},
+                                   {kSurveyedBladeHeight, row.tipV}});
+        indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
+    }
+    return SurveyGrassBlades(quads, indices);
+}
+
+void CheckTwoBladeRows()
+{
+    const GrassBladeLayout layout = TwoRowLayout();
+    const GrassTexcoordWeighting weighting = GrassWeightingForBlades(layout);
+    std::printf("     two blade rows: %zu cells, split at %.3f, weight at the tips %.2f and %.2f, at the bases %.2f "
+                "and %.2f\n",
+                layout.cells.size(), weighting.split, ShaderWeightAt(weighting, 0.02f),
+                ShaderWeightAt(weighting, 0.55f), ShaderWeightAt(weighting, 0.42f), ShaderWeightAt(weighting, 0.99f));
+    Check(layout.cells.size() == 2 && weighting.remapped && weighting.split > 0.42f && weighting.split < 0.55f &&
+              std::abs(ShaderWeightAt(weighting, 0.02f) - 1.0f) < 1.0e-4f &&
+              std::abs(ShaderWeightAt(weighting, 0.55f) - 1.0f) < 1.0e-4f &&
+              ShaderWeightAt(weighting, 0.42f) == 0.0f && ShaderWeightAt(weighting, 0.99f) == 0.0f,
+          "a grass texture with two blade rows apart in v, as Mulgore's main grass (v 0.02-0.42 and 0.55-0.99), gets "
+          "the full wind at the tips of both rows and none at their bases, the rows told apart at the middle of the "
+          "gap through c22");
 }
 
 void CheckGrassBladeSurvey()
@@ -178,9 +212,13 @@ void CheckGrassBladeSurvey()
 void CheckGrassWind()
 {
     CheckGrassBladeSurvey();
-    Check(MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource())) == GrassMotionTokens() &&
+    CheckTwoBladeRows();
+    Check(MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource(true))) ==
+                  GrassMotionTokens(true) &&
+              MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource(false))) ==
+                  GrassMotionTokens(false) &&
               BodyOf(MicrosoftAssembled("vs_3_0\n    add r0, r0, c3\n")) == GrassAnchorTokens() &&
-              !GrassMotionTokens().empty(),
+              !GrassMotionTokens(true).empty() && !GrassMotionTokens(false).empty(),
           "Luxvelum writes the grass motion and its anchor into the same bytecode as Microsoft's shader assembler, so "
           "the grass needs no d3dcompiler_47.dll, whose Wine build disassembles to text it cannot assemble again");
 
@@ -206,13 +244,15 @@ void CheckGrassWind()
           "shader of the owner's client does (its length matched one of the module's grass shaders)");
 
     const std::vector<uint32_t> swaying = Swaying(grass);
-    const std::vector<uint32_t> expected = MicrosoftAssembled(WithMotionAfterAnchor(grassSource));
+    const std::vector<uint32_t> expected = MicrosoftAssembled(WithMotionAfterAnchor(grassSource, true));
+    const std::vector<uint32_t> expectedOneCell = MicrosoftAssembled(WithMotionAfterAnchor(grassSource, false));
     const std::vector<uint32_t> unmoved =
         MicrosoftAssembled("vs_3_0\n    dcl_position v0\n    dcl_position o0\n    mov o0, v0\n");
     std::printf("     grass check shader %zu tokens, with the motion %zu, Microsoft's assembly of the motion inserted "
                 "into its text %zu\n",
                 grass.size(), swaying.size(), expected.size());
-    Check(!swaying.empty() && swaying == expected && !unmoved.empty() && Swaying(unmoved).empty(),
+    Check(!swaying.empty() && swaying == expected && Swaying(grass, false) == expectedOneCell && !unmoved.empty() &&
+              Swaying(unmoved).empty(),
           "the grass motion is spliced into the bytecode right after the shader moves the blade into view space, "
           "token for token what Microsoft's assembler makes of the motion inserted into the disassembly, and a "
           "shader without that step is left alone");
