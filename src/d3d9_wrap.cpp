@@ -620,6 +620,7 @@ private:
         if (m_cellRowWritten)
             m_real->SetVertexShaderConstantF(kGrassCellConstant, m_clientCellRow, 1);
         m_cellRowWritten = false;
+        m_grassRowsWritten = false;
     }
     void WriteGrassWind()
     {
@@ -635,6 +636,8 @@ private:
         GrassWindConstants(frame, tuning, rows);
         m_real->SetVertexShaderConstantF(kGrassConstantFirst, &rows[0][0], kGrassConstantCount);
         std::memcpy(m_grassWeightRow, rows[kGrassBladeWeightRow], sizeof(m_grassWeightRow));
+        std::memcpy(m_writtenWeightRow, rows[kGrassBladeWeightRow], sizeof(m_writtenWeightRow));
+        m_grassRowsWritten = true;
         m_grassRowWeighting = StockGrassWeighting();
         WriteGrassCellRow(m_grassRowWeighting);
     }
@@ -644,6 +647,7 @@ private:
             return;
         const float row[4] = {weighting.second.offset, weighting.second.scale, weighting.split, 0.0f};
         m_real->SetVertexShaderConstantF(kGrassCellConstant, row, 1);
+        std::memcpy(m_writtenCellRow, row, sizeof(m_writtenCellRow));
         m_cellRowWritten = true;
     }
     void FollowBoundGrassShader()
@@ -689,13 +693,35 @@ private:
                     static_cast<void*>(texture), rows[0][0], rows[0][1], rows[0][2], rows[0][3], rows[1][0],
                     rows[1][1], rows[1][2], rows[1][3]);
     }
+    void NoteGrassRowsChangedBehindTheWrapper()
+    {
+        if (!m_grassRowsWritten)
+            return;
+        float rows[2][4] = {};
+        m_real->GetVertexShaderConstantF(kGrassConstantFirst + kGrassBladeWeightRow, &rows[0][0], 2);
+        const bool weightRowKept = std::memcmp(rows[0], m_writtenWeightRow, sizeof(m_writtenWeightRow)) == 0;
+        const bool cellRowKept =
+            !m_cellRowWritten || std::memcmp(rows[1], m_writtenCellRow, sizeof(m_writtenCellRow)) == 0;
+        if (weightRowKept && cellRowKept)
+            return;
+        ++m_grassRowsChanged;
+        if (m_grassRowsChanged > kGrassWeightingLogs && m_grassRowsChanged % kGrassMissReport != 0)
+            return;
+        VF_LOG_INFO("grass: %u draws found c21/c22 changed behind the wrapper: c21 (%.3f %.3f %.3f %.3f) for "
+                    "(%.3f %.3f %.3f %.3f), c22 (%.3f %.3f %.3f %.3f) for (%.3f %.3f %.3f %.3f)",
+                    m_grassRowsChanged, rows[0][0], rows[0][1], rows[0][2], rows[0][3], m_writtenWeightRow[0],
+                    m_writtenWeightRow[1], m_writtenWeightRow[2], m_writtenWeightRow[3], rows[1][0], rows[1][1],
+                    rows[1][2], rows[1][3], m_writtenCellRow[0], m_writtenCellRow[1], m_writtenCellRow[2],
+                    m_writtenCellRow[3]);
+    }
     void ApplyGrassWeighting(const GrassTexcoordWeighting& weighting)
     {
-        if (SameGrassWeighting(weighting, m_grassRowWeighting))
-            return;
+        NoteGrassRowsChangedBehindTheWrapper();
         const float row[4] = {m_grassWeightRow[0], m_grassWeightRow[1], weighting.first.offset,
                               weighting.first.scale};
         m_real->SetVertexShaderConstantF(kGrassConstantFirst + kGrassBladeWeightRow, row, 1);
+        std::memcpy(m_writtenWeightRow, row, sizeof(m_writtenWeightRow));
+        m_grassRowsWritten = true;
         WriteGrassCellRow(weighting);
         m_grassRowWeighting = weighting;
     }
@@ -752,6 +778,10 @@ private:
     bool m_cellRowWritten = false;
     float m_clientCellRow[4] = {};
     float m_grassWeightRow[4] = {};
+    float m_writtenWeightRow[4] = {};
+    float m_writtenCellRow[4] = {};
+    bool m_grassRowsWritten = false;
+    unsigned m_grassRowsChanged = 0;
     GrassTexcoordWeighting m_grassRowWeighting;
     float m_clientGrassBlock[kGrassConstantCount][4] = {};
 };
