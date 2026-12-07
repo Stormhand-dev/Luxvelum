@@ -63,6 +63,38 @@ bool CopyLocked(void* destination, const void* source, size_t bytes)
     }
 }
 
+VertexElement FindElement(IDirect3DVertexDeclaration9* declaration, BYTE usage);
+
+std::string DeclarationText(IDirect3DVertexDeclaration9* declaration)
+{
+    D3DVERTEXELEMENT9 elements[kDeclarationCapacity] = {};
+    UINT count = kDeclarationCapacity;
+    if (!declaration || FAILED(declaration->GetDeclaration(elements, &count)))
+        return "unreadable";
+    std::string text;
+    char element[64];
+    for (UINT i = 0; i < count && elements[i].Stream != 0xFF; ++i)
+    {
+        std::snprintf(element, sizeof(element), "%sstream %u offset %u type %u usage %u index %u", i ? ", " : "",
+                      elements[i].Stream, elements[i].Offset, elements[i].Type, elements[i].Usage,
+                      elements[i].UsageIndex);
+        text += element;
+    }
+    return text;
+}
+
+VertexElement BladeTexcoordElement(IDirect3DVertexDeclaration9* declaration)
+{
+    const GrassBladeInput input = GrassShaderBladeInput();
+    D3DVERTEXELEMENT9 elements[kDeclarationCapacity] = {};
+    UINT count = kDeclarationCapacity;
+    if (input.found && declaration && SUCCEEDED(declaration->GetDeclaration(elements, &count)))
+        for (UINT i = 0; i < count && elements[i].Stream != 0xFF; ++i)
+            if (elements[i].Usage == input.usage && elements[i].UsageIndex == input.usageIndex)
+                return {true, elements[i].Stream, elements[i].Offset, elements[i].Type, elements[i].UsageIndex};
+    return FindElement(declaration, D3DDECLUSAGE_TEXCOORD);
+}
+
 VertexElement FindElement(IDirect3DVertexDeclaration9* declaration, BYTE usage)
 {
     D3DVERTEXELEMENT9 elements[kDeclarationCapacity] = {};
@@ -262,7 +294,13 @@ GrassTexcoordWeighting WeighedTexture(IDirect3DDevice9* dev, IDirect3DBaseTextur
     Held<IDirect3DVertexDeclaration9> declaration;
     dev->GetVertexDeclaration(&declaration.p);
     const VertexElement position = FindElement(declaration.p, D3DDECLUSAGE_POSITION);
-    const VertexElement texcoord = FindElement(declaration.p, D3DDECLUSAGE_TEXCOORD);
+    const VertexElement texcoord = BladeTexcoordElement(declaration.p);
+    static bool declarationLogged = false;
+    if (!declarationLogged)
+    {
+        declarationLogged = true;
+        VF_LOG_INFO("grass blades: vertex declaration %s", DeclarationText(declaration.p).c_str());
+    }
     Held<IDirect3DVertexBuffer9> buffer;
     UINT streamOffset = 0;
     UINT stride = 0;

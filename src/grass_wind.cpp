@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -32,6 +33,10 @@ namespace
 constexpr const char* kInjectionAnchor = "add r0, r0, c3";
 constexpr uint32_t kUnitConstant = 13;
 constexpr uint32_t kBladeTexcoord = 3;
+constexpr uint32_t kDclUsageMask = 0x1Fu;
+constexpr unsigned kDclUsageIndexShift = 16;
+constexpr uint32_t kDclUsageIndexMask = 0xFu;
+constexpr size_t kLoggedTokensPerLine = 16;
 constexpr uint32_t kFnvOffset = 2166136261u;
 constexpr uint32_t kFnvPrime = 16777619u;
 constexpr float kTwoPi = 6.2831853f;
@@ -427,6 +432,43 @@ uint32_t CodeHash(const uint32_t* code, uint32_t bytes)
     return hash;
 }
 
+GrassBladeInput& TakenBladeInput()
+{
+    static GrassBladeInput input;
+    return input;
+}
+
+GrassBladeInput BladeInputOf(const uint32_t* code, const std::vector<Instruction>& instructions)
+{
+    for (const Instruction& instruction : instructions)
+    {
+        if (instruction.opcode != kDcl || instruction.length < 2)
+            continue;
+        const Register reg = RegisterOf(code[instruction.at + 2]);
+        if (reg.type == kInput && reg.number == kBladeTexcoord)
+            return {true, code[instruction.at + 1] & kDclUsageMask,
+                    (code[instruction.at + 1] >> kDclUsageIndexShift) & kDclUsageIndexMask};
+    }
+    return {};
+}
+
+void LogShaderTokens(const uint32_t* code, uint32_t bytes)
+{
+    const size_t count = bytes / sizeof(uint32_t);
+    for (size_t first = 0; first < count; first += kLoggedTokensPerLine)
+    {
+        std::string line;
+        char token[12];
+        for (size_t i = first; i < count && i < first + kLoggedTokensPerLine; ++i)
+        {
+            std::snprintf(token, sizeof(token), " %08X", code[i]);
+            line += token;
+        }
+        VF_LOG_INFO("grass: the %u-byte grass shader, tokens %zu..%zu:%s", bytes, first,
+                    std::min(count, first + kLoggedTokensPerLine) - 1, line.c_str());
+    }
+}
+
 SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes)
 {
     const std::vector<Instruction> instructions = Instructions(code, bytes / sizeof(uint32_t));
@@ -437,6 +479,11 @@ SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes)
                 verdict.grass ? "taken for grass" : "not grass: ", verdict.reason.c_str());
     if (!verdict.grass)
         return {};
+    const GrassBladeInput input = BladeInputOf(code, instructions);
+    TakenBladeInput() = input;
+    VF_LOG_INFO("grass: the blade texcoord v3 is declared with usage %u index %u%s", input.usage, input.usageIndex,
+                input.found ? "" : " (no dcl found)");
+    LogShaderTokens(code, bytes);
     SwayingGrassShader swaying;
     swaying.twoCells = verdict.cellConstantFree;
     swaying.tokens = WithGrassMotion(code, bytes, swaying.twoCells);
@@ -503,6 +550,11 @@ std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool
     swaying.insert(swaying.end(), motion.begin(), motion.end());
     swaying.insert(swaying.end(), code + after, code + count);
     return swaying;
+}
+
+GrassBladeInput GrassShaderBladeInput()
+{
+    return TakenBladeInput();
 }
 
 float GrassStillBase()
