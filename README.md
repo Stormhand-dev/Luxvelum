@@ -1693,6 +1693,13 @@ Only vs_3_0 shaders are taken, since the motion's one-source `sincos` exists onl
 taken nor spliced. Every shader with the anchor that is not taken has its reason logged: not vs_3_0, a read of one of
 c14..c21 (named), no `def c13` or no read of v3.
 
+The motion weighs the wind by the blade texcoord: full at v = 0, nothing from v = 0.7 on, as on Blizzard's ground
+clutter whose tips sit at v = 0. On the owner's client (2026-12-06, Mulgore) the tall grass of Project Reforged parted
+around his character, so it is drawn by the 844-byte grass shader, yet it never swayed. The grass blade survey
+(`src/grass_blade_survey`) reads the first 24 grass draws of a session (one per texture and vertex buffer): it walks
+their triangles, takes the highest and lowest corner of each and logs whether the tips sit lower or higher in v than the
+bases, the v ranges of both, the tallest blade and the wind weight the motion gives the tips.
+
 The motion reads its wind, the camera and the parting unit from c14..c21. The module wrote them into the engine's
 constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every
 client write that touches c14..c21 while one is, and puts back the client's last values there when another shader

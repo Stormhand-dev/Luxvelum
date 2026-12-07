@@ -100,7 +100,7 @@ reverse-engineering evidence.
   `transparent_fog` (linear stock fog fitted to the volumetric fog for see-through models after the early composite),
   `vertex_shader_survey` (each new vertex shader's length logged), `grass_wind` (WarcraftXL's grass sway spliced
   into the bytecode of the client's grass shaders, known by their tokens, its constants c14..c21 kept by the device
-  wrapper),
+  wrapper), `grass_blade_survey` (the texcoord layout of the first grass draws, logged against the wind's weighting),
   `overlay` (ImGui settings window: input chaining, `OverlayKey` and `ToggleKey`, drawing at `Present`),
   `settings_panel` (its widgets), `luxvelum_switch` (the off and on request of `ToggleKey` and the window, taken once
   per world frame by the hooks), `config`, `install_paths` (the client folder's `Logs`, `WTF` and `Data\Luxvelum`, the
