@@ -17,6 +17,7 @@ namespace
 constexpr size_t kMaxWeighedGrassTextures = 256;
 constexpr size_t kGrassLoggedCells = 8;
 constexpr size_t kComparedGrassDraws = 6;
+constexpr size_t kGrassLoggedTriangles = 12;
 constexpr UINT kDeclarationCapacity = MAXD3DDECLLENGTH + 1;
 constexpr unsigned kHalfExponentBias = 15;
 constexpr unsigned kFloatExponentBias = 127;
@@ -193,7 +194,8 @@ bool ReadBlades(IDirect3DVertexBuffer9* buffer, UINT streamOffset, UINT stride, 
     {
         const unsigned char* vertex = raw.data() + static_cast<size_t>(i) * stride;
         if (!ReadComponent(vertex + position.offset, position.type, 2, vertices[i].z) ||
-            !ReadComponent(vertex + texcoord.offset, texcoord.type, 1, vertices[i].v))
+            !ReadComponent(vertex + texcoord.offset, texcoord.type, 1, vertices[i].v) ||
+            !ReadComponent(vertex + texcoord.offset, texcoord.type, 0, vertices[i].u))
             return false;
     }
     return true;
@@ -259,6 +261,29 @@ void LogLayout(const void* texture, UINT width, UINT height, const D3DVERTEXBUFF
                 static_cast<unsigned>(usageIndex), layout.triangles, layout.upright, layout.tipsLowerInV,
                 layout.tipsHigherInV, layout.tipVMin, layout.tipVMax, layout.baseVMin, layout.baseVMax,
                 layout.tallest, layout.meanTipSway, CellsText(layout.cells).c_str(), weighed);
+}
+
+void LogFirstTriangles(const void* texture, const std::vector<GrassBladeVertex>& vertices,
+                       const std::vector<uint32_t>& indices)
+{
+    static std::set<const void*> logged;
+    if (!logged.insert(texture).second)
+        return;
+    for (size_t t = 0; t + 2 < indices.size() && t < kGrassLoggedTriangles * 3; t += 3)
+    {
+        std::string line;
+        char corner[64];
+        for (size_t c = 0; c < 3; ++c)
+        {
+            const uint32_t i = indices[t + c];
+            if (i >= vertices.size())
+                continue;
+            std::snprintf(corner, sizeof(corner), " (z %.3f u %.3f v %.3f)", vertices[i].z, vertices[i].u,
+                          vertices[i].v);
+            line += corner;
+        }
+        VF_LOG_INFO("grass blades: texture %p triangle %zu:%s", texture, t / 3, line.c_str());
+    }
 }
 
 GrassCellWeighting CellWeighting(float tipV, float baseV)
@@ -334,6 +359,7 @@ GrassTexcoordWeighting WeighedTexture(IDirect3DDevice9* dev, IDirect3DBaseTextur
     const GrassBladeLayout layout = SurveyGrassBlades(vertices, indices);
     const GrassTexcoordWeighting weighting = GrassWeightingForBlades(layout);
     LogLayout(texture, width, height, desc, texcoord.usageIndex, layout, weighting);
+    LogFirstTriangles(texture, vertices, indices);
     return weighting;
 }
 }
