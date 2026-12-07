@@ -52,6 +52,9 @@ constexpr float kMinWavelength = 0.1f;
 constexpr float kMinShape = 0.01f;
 
 constexpr uint32_t kEndToken = 0x0000FFFFu;
+constexpr uint32_t kMovOpcodeOfLength2 = 0x02000001u;
+constexpr uint32_t kColourOutputXyz = 0xE0070001u;
+constexpr uint32_t kWeightSourceZ = 0x80AA0005u;
 constexpr uint32_t kOpcodeMask = 0xFFFFu;
 constexpr uint32_t kCommentOpcode = 0xFFFEu;
 constexpr unsigned kCommentLengthShift = 16;
@@ -590,7 +593,9 @@ std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool
     const size_t after = anchor->at + 1 + anchor->length;
     std::vector<uint32_t> swaying(code, code + after);
     swaying.insert(swaying.end(), motion.begin(), motion.end());
-    swaying.insert(swaying.end(), code + after, code + count);
+    swaying.insert(swaying.end(), code + after, code + count - 1);
+    swaying.insert(swaying.end(), {kMovOpcodeOfLength2, kColourOutputXyz, kWeightSourceZ});
+    swaying.push_back(code[count - 1]);
     return swaying;
 }
 
