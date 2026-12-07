@@ -104,118 +104,85 @@ bool IsGrass(const std::vector<uint32_t>& code)
     return !code.empty() && IsGrassShader(code.data(), static_cast<uint32_t>(code.size() * sizeof(uint32_t)));
 }
 
-std::vector<uint32_t> Swaying(const std::vector<uint32_t>& code, bool twoCells = true)
+std::vector<uint32_t> Swaying(const std::vector<uint32_t>& code, bool sampledWeights = true)
 {
-    return WithGrassMotion(code.data(), static_cast<uint32_t>(code.size() * sizeof(uint32_t)), twoCells);
+    return WithGrassMotion(code.data(), static_cast<uint32_t>(code.size() * sizeof(uint32_t)), sampledWeights);
 }
 
-std::string WithMotionAfterAnchor(const std::string& source, bool twoCells)
+std::string WithMotionAfterAnchor(const std::string& source, bool sampledWeights)
 {
     const std::string anchor = "add r0, r0, c3\n";
+    const std::string version = "vs_3_0\n";
     std::string injected = source;
-    injected.insert(injected.find(anchor) + anchor.size(), GrassMotionSource(twoCells));
+    injected.insert(injected.find(anchor) + anchor.size(), GrassMotionSource(sampledWeights));
+    if (sampledWeights)
+        injected.insert(injected.find(version) + version.size(), GrassWeightSamplerSource());
     return injected;
 }
 
-constexpr int kSurveyedQuads = 8;
-constexpr float kSurveyedBladeHeight = 1.2f;
+constexpr float kBladeHeight = 1.2f;
+constexpr float kNear = 1.0e-4f;
 
-GrassBladeLayout QuadLayout(float baseV, float tipV)
+void AddQuad(std::vector<GrassBladeVertex>& vertices, std::vector<uint32_t>& indices, float x, float low, float high,
+             float u, float lowV, float highV)
 {
-    std::vector<GrassBladeVertex> quads;
+    const uint32_t first = static_cast<uint32_t>(vertices.size());
+    vertices.insert(vertices.end(), {{x, 0.0f, low, u, lowV},
+                                     {x + 0.1f, 0.0f, low, u + 0.05f, lowV},
+                                     {x, 0.0f, high, u, highV},
+                                     {x + 0.1f, 0.0f, high, u + 0.05f, highV}});
+    indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
+}
+
+float StillWeight(float above)
+{
+    const float still = GrassStillBase();
+    return std::clamp((above - still) / (1.0f - still), 0.0f, 1.0f);
+}
+
+void CheckGrassBladeWeights()
+{
+    std::vector<GrassBladeVertex> vertices;
     std::vector<uint32_t> indices;
-    for (uint32_t q = 0; q < kSurveyedQuads; ++q)
-    {
-        const uint32_t first = static_cast<uint32_t>(quads.size());
-        quads.insert(quads.end(),
-                     {{0.0f, baseV}, {0.0f, baseV}, {kSurveyedBladeHeight, tipV}, {kSurveyedBladeHeight, tipV}});
-        indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
-    }
-    return SurveyGrassBlades(quads, indices);
-}
+    AddQuad(vertices, indices, 0.0f, 0.0f, kBladeHeight, 0.50f, 0.95f, 0.60f);
+    AddQuad(vertices, indices, 2.0f, 0.0f, 0.5f * kBladeHeight, 0.20f, 0.90f, 0.80f);
+    AddQuad(vertices, indices, 2.0f, 0.5f * kBladeHeight, kBladeHeight, 0.30f, 0.40f, 0.30f);
+    AddQuad(vertices, indices, 4.0f, 0.0f, 0.5f * kGrassBladeMinHeight, 0.70f, 0.20f, 0.10f);
+    const GrassBladeHeights heights = GrassBladeWeights(vertices, indices);
+    std::printf("     blade weights: upright blade base %.2f tip %.2f; blade cut at a texcoord seam: base %.2f, seam "
+                "%.2f and %.2f, tip %.2f; flat blade %.2f; %u blades, tallest %.2f yd\n",
+                heights.weights[0], heights.weights[2], heights.weights[4], heights.weights[6], heights.weights[8],
+                heights.weights[10], heights.weights[14], heights.blades, heights.tallest);
+    Check(heights.blades == 3 && std::abs(heights.tallest - kBladeHeight) < kNear && heights.weights[0] == 0.0f &&
+              std::abs(heights.weights[2] - 1.0f) < kNear && heights.weights[4] == 0.0f &&
+              std::abs(heights.weights[6] - StillWeight(0.5f)) < kNear &&
+              std::abs(heights.weights[8] - StillWeight(0.5f)) < kNear &&
+              std::abs(heights.weights[10] - 1.0f) < kNear && heights.weights[14] == 0.0f,
+          "the grass wind weighs each vertex by its height in its own blade, whatever part of the texture the blade "
+          "is drawn from: the base stays still and the tip takes the full wind, a blade cut at a texcoord seam is "
+          "joined back at its shared corners, and a blade lying flat does not sway");
 
-float ShaderWeightAt(const GrassTexcoordWeighting& weighting, float v)
-{
-    const GrassCellWeighting& cell = v > weighting.split ? weighting.second : weighting.first;
-    const float above = std::clamp((1.0f - v + cell.offset) * cell.scale, 0.0f, 1.0f);
-    return above * above;
-}
-
-GrassBladeLayout TwoRowLayout()
-{
-    std::vector<GrassBladeVertex> quads;
-    std::vector<uint32_t> indices;
-    const GrassBladeSpan rows[] = {{0.02f, 0.42f}, {0.55f, 0.99f}};
-    for (uint32_t q = 0; q < kSurveyedQuads; ++q)
-    {
-        const GrassBladeSpan& row = rows[q % 2];
-        const uint32_t first = static_cast<uint32_t>(quads.size());
-        quads.insert(quads.end(), {{0.0f, row.baseV}, {0.0f, row.baseV}, {kSurveyedBladeHeight, row.tipV},
-                                   {kSurveyedBladeHeight, row.tipV}});
-        indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
-    }
-    return SurveyGrassBlades(quads, indices);
-}
-
-void CheckTwoBladeRows()
-{
-    const GrassBladeLayout layout = TwoRowLayout();
-    const GrassTexcoordWeighting weighting = GrassWeightingForBlades(layout);
-    std::printf("     two blade rows: %zu cells, split at %.3f, weight at the tips %.2f and %.2f, at the bases %.2f "
-                "and %.2f\n",
-                layout.cells.size(), weighting.split, ShaderWeightAt(weighting, 0.02f),
-                ShaderWeightAt(weighting, 0.55f), ShaderWeightAt(weighting, 0.42f), ShaderWeightAt(weighting, 0.99f));
-    Check(layout.cells.size() == 2 && weighting.remapped && weighting.split > 0.42f && weighting.split < 0.55f &&
-              std::abs(ShaderWeightAt(weighting, 0.02f) - 1.0f) < 1.0e-4f &&
-              std::abs(ShaderWeightAt(weighting, 0.55f) - 1.0f) < 1.0e-4f &&
-              ShaderWeightAt(weighting, 0.42f) == 0.0f && ShaderWeightAt(weighting, 0.99f) == 0.0f,
-          "a grass texture with two blade rows apart in v, as Mulgore's main grass (v 0.02-0.42 and 0.55-0.99), gets "
-          "the full wind at the tips of both rows and none at their bases, the rows told apart at the middle of the "
-          "gap through c22");
-}
-
-void CheckGrassBladeSurvey()
-{
-    const GrassBladeLayout stock = QuadLayout(1.0f, 0.0f);
-    const GrassBladeLayout flipped = QuadLayout(0.0f, 1.0f);
-    const GrassBladeLayout lowerPart = QuadLayout(1.0f, 0.39f);
-    std::printf("     blade survey sway at the tips: stock %.2f, flipped %.2f, lower part of the texture %.2f\n",
-                stock.meanTipSway, flipped.meanTipSway, lowerPart.meanTipSway);
-    Check(stock.upright == 2 * kSurveyedQuads && stock.tipsLowerInV == stock.upright &&
-              std::abs(stock.meanTipSway - 1.0f) < 1.0e-4f &&
-              stock.tallest == kSurveyedBladeHeight && flipped.tipsHigherInV == flipped.upright &&
-              flipped.meanTipSway == 0.0f && lowerPart.tipsLowerInV == lowerPart.upright &&
-              lowerPart.meanTipSway < 0.2f && lowerPart.tipVMin == 0.39f,
-          "the grass blade survey tells blades whose tips sit near v = 0, which the wind moves, from blades with a "
-          "flipped v or drawn from the lower part of the texture, which it barely moves");
-
-    const GrassTexcoordWeighting stockWeighting = GrassWeightingForBlades(stock);
-    const GrassTexcoordWeighting lowerWeighting = GrassWeightingForBlades(lowerPart);
-    const GrassTexcoordWeighting flippedWeighting = GrassWeightingForBlades(flipped);
-    const GrassTexcoordWeighting tiplessWeighting = GrassWeightingForBlades(QuadLayout(0.5f, 0.5f));
-    std::printf("     wind weight at the tips once weighed: stock %.2f, lower part %.2f (base %.2f), flipped %.2f "
-                "(base %.2f)\n",
-                ShaderWeightAt(stockWeighting, 0.0f), ShaderWeightAt(lowerWeighting, 0.39f),
-                ShaderWeightAt(lowerWeighting, 1.0f), ShaderWeightAt(flippedWeighting, 1.0f),
-                ShaderWeightAt(flippedWeighting, 0.0f));
-    Check(!stockWeighting.remapped && !tiplessWeighting.remapped && lowerWeighting.remapped &&
-              flippedWeighting.remapped && std::abs(ShaderWeightAt(lowerWeighting, 0.39f) - 1.0f) < 1.0e-4f &&
-              ShaderWeightAt(lowerWeighting, 1.0f) == 0.0f &&
-              std::abs(ShaderWeightAt(flippedWeighting, 1.0f) - 1.0f) < 1.0e-4f &&
-              ShaderWeightAt(flippedWeighting, 0.0f) == 0.0f &&
-              std::abs(ShaderWeightAt(stockWeighting, 0.0f) - GrassSwayWeightAt(0.0f)) < 1.0e-4f,
-          "a grass texture whose blades sit in the lower part of the texture, as Project Reforged's tall grass in "
-          "Mulgore (tips at v 0.39), or whose v is flipped gets the full wind at its tips and none at its bases; "
-          "Blizzard's layout and blades without a clear tip keep the stock weighting");
+    GrassWeightMap map = EmptyGrassWeightMap();
+    AddBladesToWeightMap(vertices, indices, map);
+    const std::vector<float> texels = GrassWeightTexels(map);
+    const float tip = GrassWeightTexelAt(texels, vertices[2].u, vertices[2].v);
+    const float base = GrassWeightTexelAt(texels, vertices[0].u, vertices[0].v);
+    const float wrapped = GrassWeightTexelAt(texels, vertices[2].u + 1.0f, vertices[2].v - 1.0f);
+    const float untouched = GrassWeightTexelAt(texels, 0.95f, 0.05f);
+    const float stock = std::sqrt(GrassSwayWeightAt(0.05f));
+    std::printf("     weight map: tip %.2f, base %.2f, tip through a wrapped texcoord %.2f, a texel no blade uses "
+                "%.3f (stock %.3f)\n",
+                tip, base, wrapped, untouched, stock);
+    Check(std::abs(tip - 1.0f) < kNear && base == 0.0f && wrapped == tip &&
+              std::abs(untouched - stock) < 1.0e-2f,
+          "the weight map of a grass texture gives each vertex the weight of its height in its blade at its "
+          "texcoord, wrapped as the texture wraps, and the stock texcoord weighting where no surveyed blade lies");
 }
 
 void CheckGrassWind()
 {
-    CheckGrassBladeSurvey();
-    CheckTwoBladeRows();
-    Check(MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource(true))) ==
-                  GrassMotionTokens(true) &&
-              MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource(false))) ==
+    CheckGrassBladeWeights();
+    Check(MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource(false))) ==
                   GrassMotionTokens(false) &&
               BodyOf(MicrosoftAssembled("vs_3_0\n    add r0, r0, c3\n")) == GrassAnchorTokens() &&
               !GrassMotionTokens(true).empty() && !GrassMotionTokens(false).empty(),
@@ -245,17 +212,17 @@ void CheckGrassWind()
 
     const std::vector<uint32_t> swaying = Swaying(grass);
     const std::vector<uint32_t> expected = MicrosoftAssembled(WithMotionAfterAnchor(grassSource, true));
-    const std::vector<uint32_t> expectedOneCell = MicrosoftAssembled(WithMotionAfterAnchor(grassSource, false));
+    const std::vector<uint32_t> expectedStock = MicrosoftAssembled(WithMotionAfterAnchor(grassSource, false));
     const std::vector<uint32_t> unmoved =
         MicrosoftAssembled("vs_3_0\n    dcl_position v0\n    dcl_position o0\n    mov o0, v0\n");
     std::printf("     grass check shader %zu tokens, with the motion %zu, Microsoft's assembly of the motion inserted "
                 "into its text %zu\n",
                 grass.size(), swaying.size(), expected.size());
-    Check(!swaying.empty() && swaying == expected && Swaying(grass, false) == expectedOneCell && !unmoved.empty() &&
+    Check(!swaying.empty() && swaying == expected && Swaying(grass, false) == expectedStock && !unmoved.empty() &&
               Swaying(unmoved).empty(),
           "the grass motion is spliced into the bytecode right after the shader moves the blade into view space, "
-          "token for token what Microsoft's assembler makes of the motion inserted into the disassembly, and a "
-          "shader without that step is left alone");
+          "with the weight map's sampler declared first, token for token what Microsoft's assembler makes of the "
+          "motion inserted into the disassembly, and a shader without that step is left alone");
 
     float on[kGrassConstantCount][4];
     GrassWindConstants(Standing(), {true, true, 1.0f}, on);

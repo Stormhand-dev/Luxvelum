@@ -423,12 +423,8 @@ public:
                                                    UINT start, UINT count) override
     {
         FollowBoundGrassShader();
-        if (m_grassBound)
-        {
-            TagGrassTexture();
-            ApplyGrassWeighting(GrassWeightingForDraw(m_real, t, base, start, count));
-            LogGrassWeightingInPlace();
-        }
+        if (m_grassBound && m_grassSampled)
+            BindGrassWeights(GrassWeightTextureForDraw(m_real, t, base, start, count));
         return m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
     }
     HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE t, UINT count, const void* data, UINT stride) override
@@ -476,7 +472,7 @@ public:
         if (SUCCEEDED(hr))
             SurveyCreatedVertexShader(reinterpret_cast<const uint32_t*>(code), out ? *out : nullptr);
         if (sways && out && *out)
-            m_grassShaders[*out] = swaying->twoCells;
+            m_grassShaders[*out] = swaying->sampledWeights;
         return hr;
     }
     HRESULT STDMETHODCALLTYPE SetVertexShader(IDirect3DVertexShader9* s) override
@@ -485,12 +481,7 @@ public:
         const HRESULT hr = m_real->SetVertexShader(s);
         const auto found = s ? m_grassShaders.find(s) : m_grassShaders.end();
         const bool grass = found != m_grassShaders.end();
-        m_grassTwoCells = grass && found->second;
-        if (grass)
-            WriteGrassWind();
-        else if (m_grassBound)
-            RestoreClientGrassBlock();
-        m_grassBound = grass;
+        FollowGrassBinding(grass, grass && found->second);
         return hr;
     }
     HRESULT STDMETHODCALLTYPE GetVertexShader(IDirect3DVertexShader9** out) override
@@ -502,7 +493,7 @@ public:
         SurveyVertexConstants(r, n);
         KeepClientGrassBlock(r, d, n);
         const HRESULT hr = m_real->SetVertexShaderConstantF(r, d, n);
-        if (m_grassBound && (OverlapsGrassConstants(r, n) || (r <= kGrassCellConstant && r + n > kGrassCellConstant)))
+        if (m_grassBound && OverlapsGrassConstants(r, n))
             WriteGrassWind();
         return hr;
     }
@@ -594,13 +585,21 @@ public:
 
 private:
     ~FogDevice();
-    static const SwayingGrassShader* SwayingGrassShaderOf(const DWORD* code)
+    const SwayingGrassShader* SwayingGrassShaderOf(const DWORD* code)
     {
         if (!code)
             return nullptr;
+        if (!m_vertexTexturesChecked)
+        {
+            m_vertexTexturesChecked = true;
+            m_vertexTexturesUsable = VertexTexturesUsable(m_real, m_adapter, m_deviceType);
+            VF_LOG_INFO("grass: the device %s R32F vertex textures, so grass sways by %s",
+                        m_vertexTexturesUsable ? "reads" : "reads no",
+                        m_vertexTexturesUsable ? "each vertex's height in its blade" : "its texcoord v");
+        }
         const uint32_t* tokens = reinterpret_cast<const uint32_t*>(code);
         const uint32_t bytes = ShaderCodeBytes(tokens, kMaxSurveyedShaderTokens);
-        return SwayingGrassShaderFor(tokens, bytes);
+        return SwayingGrassShaderFor(tokens, bytes, m_vertexTexturesUsable);
     }
     void KeepClientGrassBlock(UINT start, const float* data, UINT count)
     {
@@ -611,17 +610,14 @@ private:
             const UINT reg = start + i;
             if (reg >= kGrassConstantFirst && reg <= kGrassConstantLast)
                 std::memcpy(m_clientGrassBlock[reg - kGrassConstantFirst], data + 4 * i, 4 * sizeof(float));
-            if (reg == kGrassCellConstant)
-                std::memcpy(m_clientCellRow, data + 4 * i, sizeof(m_clientCellRow));
         }
     }
     void RestoreClientGrassBlock()
     {
         m_real->SetVertexShaderConstantF(kGrassConstantFirst, &m_clientGrassBlock[0][0], kGrassConstantCount);
-        if (m_cellRowWritten)
-            m_real->SetVertexShaderConstantF(kGrassCellConstant, m_clientCellRow, 1);
-        m_cellRowWritten = false;
-        m_grassRowsWritten = false;
+        if (m_grassWeights)
+            m_real->SetTexture(kGrassWeightSampler, nullptr);
+        m_grassWeights = nullptr;
     }
     void WriteGrassWind()
     {
@@ -636,20 +632,32 @@ private:
         float rows[kGrassConstantCount][4];
         GrassWindConstants(frame, tuning, rows);
         m_real->SetVertexShaderConstantF(kGrassConstantFirst, &rows[0][0], kGrassConstantCount);
-        std::memcpy(m_grassWeightRow, rows[kGrassBladeWeightRow], sizeof(m_grassWeightRow));
-        std::memcpy(m_writtenWeightRow, rows[kGrassBladeWeightRow], sizeof(m_writtenWeightRow));
-        m_grassRowsWritten = true;
-        m_grassRowWeighting = StockGrassWeighting();
-        WriteGrassCellRow(m_grassRowWeighting);
     }
-    void WriteGrassCellRow(const GrassTexcoordWeighting& weighting)
+    void PrepareGrassWeightSampler()
     {
-        if (!m_grassTwoCells)
-            return;
-        const float row[4] = {weighting.second.offset, weighting.second.scale, weighting.split, m_grassTextureTag};
-        m_real->SetVertexShaderConstantF(kGrassCellConstant, row, 1);
-        std::memcpy(m_writtenCellRow, row, sizeof(m_writtenCellRow));
-        m_cellRowWritten = true;
+        m_real->SetSamplerState(kGrassWeightSampler, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+        m_real->SetSamplerState(kGrassWeightSampler, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+        m_real->SetSamplerState(kGrassWeightSampler, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+        m_real->SetSamplerState(kGrassWeightSampler, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+        m_real->SetSamplerState(kGrassWeightSampler, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
+    }
+    void BindGrassWeights(IDirect3DTexture9* weights)
+    {
+        m_real->SetTexture(kGrassWeightSampler, weights);
+        m_grassWeights = weights;
+    }
+    void FollowGrassBinding(bool grass, bool sampled)
+    {
+        if (grass)
+        {
+            WriteGrassWind();
+            if (sampled && !(m_grassBound && m_grassSampled))
+                PrepareGrassWeightSampler();
+        }
+        else if (m_grassBound)
+            RestoreClientGrassBlock();
+        m_grassBound = grass;
+        m_grassSampled = grass && sampled;
     }
     void FollowBoundGrassShader()
     {
@@ -660,89 +668,12 @@ private:
         const auto found = bound ? m_grassShaders.find(bound) : m_grassShaders.end();
         const bool grass = found != m_grassShaders.end();
         if (grass == m_grassBound)
-        {
-            m_grassDrawsFollowed += grass ? 1 : 0;
             return;
-        }
         ++m_grassBindingsMissed;
         if (m_grassBindingsMissed == 1 || m_grassBindingsMissed % kGrassMissReport == 0)
-            VF_LOG_INFO("grass: %u draws found the grass shader %s without SetVertexShader telling the wrapper, %u "
-                        "grass draws matched it",
-                        m_grassBindingsMissed, grass ? "bound" : "unbound", m_grassDrawsFollowed);
-        m_grassTwoCells = grass && found->second;
-        if (grass)
-            WriteGrassWind();
-        else
-            RestoreClientGrassBlock();
-        m_grassBound = grass;
-    }
-    void LogGrassWeightingInPlace()
-    {
-        if (m_grassWeightingLogs >= kGrassWeightingLogs)
-            return;
-        IDirect3DBaseTexture9* texture = nullptr;
-        m_real->GetTexture(0, &texture);
-        const bool remapped = m_grassRowWeighting.remapped;
-        if (texture)
-            texture->Release();
-        if (!remapped || !m_loggedWeightedTextures.insert(texture).second)
-            return;
-        ++m_grassWeightingLogs;
-        float rows[2][4] = {};
-        m_real->GetVertexShaderConstantF(kGrassConstantFirst + kGrassBladeWeightRow, &rows[0][0], 2);
-        VF_LOG_INFO("grass blades: texture %p drawn with c21 (%.3f %.3f %.3f %.3f) c22 (%.3f %.3f %.3f %.3f)",
-                    static_cast<void*>(texture), rows[0][0], rows[0][1], rows[0][2], rows[0][3], rows[1][0],
-                    rows[1][1], rows[1][2], rows[1][3]);
-    }
-    void TagGrassTexture()
-    {
-        static constexpr float kTags[] = {0.25f, 0.5f, 1.0f, 0.1f, 0.75f};
-        IDirect3DBaseTexture9* texture = nullptr;
-        m_real->GetTexture(0, &texture);
-        if (texture)
-            texture->Release();
-        const auto found = m_grassTextureTags.find(texture);
-        if (found != m_grassTextureTags.end())
-        {
-            m_grassTextureTag = found->second;
-            return;
-        }
-        const size_t count = sizeof(kTags) / sizeof(kTags[0]);
-        m_grassTextureTag = m_grassTextureTags.size() < count ? kTags[m_grassTextureTags.size()] : 0.0f;
-        m_grassTextureTags.emplace(texture, m_grassTextureTag);
-        VF_LOG_INFO("grass: texture %p painted with green %.2f", static_cast<void*>(texture), m_grassTextureTag);
-    }
-    void NoteGrassRowsChangedBehindTheWrapper()
-    {
-        if (!m_grassRowsWritten)
-            return;
-        float rows[2][4] = {};
-        m_real->GetVertexShaderConstantF(kGrassConstantFirst + kGrassBladeWeightRow, &rows[0][0], 2);
-        const bool weightRowKept = std::memcmp(rows[0], m_writtenWeightRow, sizeof(m_writtenWeightRow)) == 0;
-        const bool cellRowKept =
-            !m_cellRowWritten || std::memcmp(rows[1], m_writtenCellRow, sizeof(m_writtenCellRow)) == 0;
-        if (weightRowKept && cellRowKept)
-            return;
-        ++m_grassRowsChanged;
-        if (m_grassRowsChanged > kGrassWeightingLogs && m_grassRowsChanged % kGrassMissReport != 0)
-            return;
-        VF_LOG_INFO("grass: %u draws found c21/c22 changed behind the wrapper: c21 (%.3f %.3f %.3f %.3f) for "
-                    "(%.3f %.3f %.3f %.3f), c22 (%.3f %.3f %.3f %.3f) for (%.3f %.3f %.3f %.3f)",
-                    m_grassRowsChanged, rows[0][0], rows[0][1], rows[0][2], rows[0][3], m_writtenWeightRow[0],
-                    m_writtenWeightRow[1], m_writtenWeightRow[2], m_writtenWeightRow[3], rows[1][0], rows[1][1],
-                    rows[1][2], rows[1][3], m_writtenCellRow[0], m_writtenCellRow[1], m_writtenCellRow[2],
-                    m_writtenCellRow[3]);
-    }
-    void ApplyGrassWeighting(const GrassTexcoordWeighting& weighting)
-    {
-        NoteGrassRowsChangedBehindTheWrapper();
-        const float row[4] = {m_grassWeightRow[0], m_grassWeightRow[1], weighting.first.offset,
-                              weighting.first.scale};
-        m_real->SetVertexShaderConstantF(kGrassConstantFirst + kGrassBladeWeightRow, row, 1);
-        std::memcpy(m_writtenWeightRow, row, sizeof(m_writtenWeightRow));
-        m_grassRowsWritten = true;
-        WriteGrassCellRow(weighting);
-        m_grassRowWeighting = weighting;
+            VF_LOG_INFO("grass: %u draws found the grass shader %s without SetVertexShader telling the wrapper",
+                        m_grassBindingsMissed, grass ? "bound" : "unbound");
+        FollowGrassBinding(grass, grass && found->second);
     }
     void ReleaseDepth();
     bool BindFallbackDepth();
@@ -787,23 +718,12 @@ private:
     GradingRenderer m_grading;
     std::unordered_map<IDirect3DVertexShader9*, bool> m_grassShaders;
     bool m_grassBound = false;
-    bool m_grassTwoCells = false;
-    static constexpr unsigned kGrassWeightingLogs = 8;
+    bool m_grassSampled = false;
+    bool m_vertexTexturesChecked = false;
+    bool m_vertexTexturesUsable = false;
+    IDirect3DTexture9* m_grassWeights = nullptr;
     static constexpr unsigned kGrassMissReport = 5000;
     unsigned m_grassBindingsMissed = 0;
-    unsigned m_grassDrawsFollowed = 0;
-    unsigned m_grassWeightingLogs = 0;
-    std::unordered_set<const void*> m_loggedWeightedTextures;
-    std::unordered_map<const void*, float> m_grassTextureTags;
-    float m_grassTextureTag = 0.0f;
-    bool m_cellRowWritten = false;
-    float m_clientCellRow[4] = {};
-    float m_grassWeightRow[4] = {};
-    float m_writtenWeightRow[4] = {};
-    float m_writtenCellRow[4] = {};
-    bool m_grassRowsWritten = false;
-    unsigned m_grassRowsChanged = 0;
-    GrassTexcoordWeighting m_grassRowWeighting;
     float m_clientGrassBlock[kGrassConstantCount][4] = {};
 };
 
@@ -1185,6 +1105,7 @@ FogDevice::~FogDevice()
     m_water.ReleaseAll();
     m_renderer.ReleaseAll();
     ReleaseDepth();
+    ReleaseGrassWeightTextures();
     m_real->Release();
     m_parent->Release();
 }

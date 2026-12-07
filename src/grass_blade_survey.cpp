@@ -7,17 +7,18 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <string>
+#include <map>
+#include <numeric>
 #include <set>
+#include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
 namespace
 {
 constexpr size_t kMaxWeighedGrassTextures = 256;
-constexpr size_t kGrassLoggedCells = 8;
-constexpr size_t kComparedGrassDraws = 6;
-constexpr size_t kGrassLoggedTriangles = 12;
+constexpr size_t kSurveyedGrassDraws = 8;
 constexpr UINT kDeclarationCapacity = MAXD3DDECLLENGTH + 1;
 constexpr unsigned kHalfExponentBias = 15;
 constexpr unsigned kFloatExponentBias = 127;
@@ -31,11 +32,19 @@ struct VertexElement
     BYTE usageIndex = 0;
 };
 
+struct WeighedTexture
+{
+    GrassWeightMap map = EmptyGrassWeightMap();
+    IDirect3DTexture9* texture = nullptr;
+    std::set<std::pair<INT, UINT>> surveyedDraws;
+};
+
 struct GrassSurveyState
 {
-    std::unordered_map<const void*, GrassTexcoordWeighting> weighings;
-    std::unordered_map<const void*, std::set<std::pair<INT, UINT>>> comparedDraws;
+    std::unordered_map<const void*, WeighedTexture> weighed;
+    IDirect3DTexture9* stock = nullptr;
     bool unindexedNoted = false;
+    bool declarationLogged = false;
 };
 
 GrassSurveyState& State()
@@ -193,9 +202,12 @@ bool ReadBlades(IDirect3DVertexBuffer9* buffer, UINT streamOffset, UINT stride, 
     for (uint32_t i = 0; i < vertexCount; ++i)
     {
         const unsigned char* vertex = raw.data() + static_cast<size_t>(i) * stride;
-        if (!ReadComponent(vertex + position.offset, position.type, 2, vertices[i].z) ||
-            !ReadComponent(vertex + texcoord.offset, texcoord.type, 1, vertices[i].v) ||
-            !ReadComponent(vertex + texcoord.offset, texcoord.type, 0, vertices[i].u))
+        GrassBladeVertex& blade = vertices[i];
+        if (!ReadComponent(vertex + position.offset, position.type, 0, blade.x) ||
+            !ReadComponent(vertex + position.offset, position.type, 1, blade.y) ||
+            !ReadComponent(vertex + position.offset, position.type, 2, blade.z) ||
+            !ReadComponent(vertex + texcoord.offset, texcoord.type, 0, blade.u) ||
+            !ReadComponent(vertex + texcoord.offset, texcoord.type, 1, blade.v))
             return false;
     }
     return true;
@@ -213,228 +225,323 @@ void TextureSize(IDirect3DBaseTexture9* texture, UINT& width, UINT& height)
     }
 }
 
-std::vector<GrassBladeSpan> MergedSpans(std::vector<GrassBladeSpan> spans)
+
+uint32_t Root(std::vector<uint32_t>& parents, uint32_t i)
 {
-    std::sort(spans.begin(), spans.end(),
-              [](const GrassBladeSpan& a, const GrassBladeSpan& b) { return a.tipV < b.tipV; });
-    std::vector<GrassBladeSpan> cells;
-    for (const GrassBladeSpan& span : spans)
+    while (parents[i] != i)
     {
-        if (!cells.empty() && span.tipV < cells.back().baseV - kGrassTexcoordTie)
-            cells.back().baseV = std::max(cells.back().baseV, span.baseV);
-        else
-            cells.push_back(span);
+        parents[i] = parents[parents[i]];
+        i = parents[i];
     }
-    return cells;
+    return i;
 }
 
-std::string CellsText(const std::vector<GrassBladeSpan>& cells)
+void Join(std::vector<uint32_t>& parents, uint32_t a, uint32_t b)
 {
-    std::string text;
-    char cell[32];
-    for (size_t i = 0; i < cells.size() && i < kGrassLoggedCells; ++i)
+    a = Root(parents, a);
+    b = Root(parents, b);
+    if (a != b)
+        parents[std::max(a, b)] = std::min(a, b);
+}
+
+using Corner = std::tuple<long long, long long, long long>;
+
+Corner CornerOf(const GrassBladeVertex& vertex)
+{
+    const auto snapped = [](float value) { return std::llround(value / kGrassJoinedCorner); };
+    return {snapped(vertex.x), snapped(vertex.y), snapped(vertex.z)};
+}
+
+std::vector<uint32_t> BladeOfEachVertex(const std::vector<GrassBladeVertex>& vertices,
+                                        const std::vector<uint32_t>& triangleIndices, std::vector<bool>& used)
+{
+    std::vector<uint32_t> parents(vertices.size());
+    std::iota(parents.begin(), parents.end(), 0u);
+    used.assign(vertices.size(), false);
+    for (size_t t = 0; t + 2 < triangleIndices.size(); t += 3)
     {
-        std::snprintf(cell, sizeof(cell), "%s%.2f-%.2f", i ? ", " : "", cells[i].tipV, cells[i].baseV);
-        text += cell;
+        const uint32_t a = triangleIndices[t];
+        const uint32_t b = triangleIndices[t + 1];
+        const uint32_t c = triangleIndices[t + 2];
+        if (a >= vertices.size() || b >= vertices.size() || c >= vertices.size())
+            continue;
+        used[a] = used[b] = used[c] = true;
+        Join(parents, a, b);
+        Join(parents, a, c);
     }
-    if (cells.size() > kGrassLoggedCells)
-        text += ", ...";
-    return text.empty() ? "none" : text;
-}
-
-void LogLayout(const void* texture, UINT width, UINT height, const D3DVERTEXBUFFER_DESC& desc, BYTE usageIndex,
-               const GrassBladeLayout& layout, const GrassTexcoordWeighting& weighting)
-{
-    char weighed[160] = "wind left on the stock v weighting";
-    if (weighting.remapped && weighting.split < kGrassNoSecondCell)
-        std::snprintf(weighed, sizeof(weighed),
-                      "wind weighted per blade row, v %.2f to %.2f and v %.2f to %.2f (tips to bases), split at %.2f",
-                      weighting.first.tipV, weighting.first.baseV, weighting.second.tipV, weighting.second.baseV,
-                      weighting.split);
-    else if (weighting.remapped)
-        std::snprintf(weighed, sizeof(weighed), "wind weighted from v %.2f at the tips to %.2f at the bases",
-                      weighting.first.tipV, weighting.first.baseV);
-    VF_LOG_INFO("grass blades: texture %p %ux%u, vertex buffer pool %u usage 0x%X, texcoord%u; %u triangles, %u "
-                "upright, tips lower in v %u, higher %u; tip v %.2f..%.2f, base v %.2f..%.2f, tallest %.2f yd, sway "
-                "at the tips %.2f, blade cells in v %s; %s",
-                texture, width, height, static_cast<unsigned>(desc.Pool), static_cast<unsigned>(desc.Usage),
-                static_cast<unsigned>(usageIndex), layout.triangles, layout.upright, layout.tipsLowerInV,
-                layout.tipsHigherInV, layout.tipVMin, layout.tipVMax, layout.baseVMin, layout.baseVMax,
-                layout.tallest, layout.meanTipSway, CellsText(layout.cells).c_str(), weighed);
-}
-
-void LogFirstTriangles(const void* texture, const std::vector<GrassBladeVertex>& vertices,
-                       const std::vector<uint32_t>& indices)
-{
-    static std::set<const void*> logged;
-    if (!logged.insert(texture).second)
-        return;
-    for (size_t t = 0; t + 2 < indices.size() && t < kGrassLoggedTriangles * 3; t += 3)
-    {
-        std::string line;
-        char corner[64];
-        for (size_t c = 0; c < 3; ++c)
+    std::map<Corner, uint32_t> corners;
+    for (uint32_t i = 0; i < vertices.size(); ++i)
+        if (used[i])
         {
-            const uint32_t i = indices[t + c];
-            if (i >= vertices.size())
-                continue;
-            std::snprintf(corner, sizeof(corner), " (z %.3f u %.3f v %.3f)", vertices[i].z, vertices[i].u,
-                          vertices[i].v);
-            line += corner;
+            const auto placed = corners.emplace(CornerOf(vertices[i]), i);
+            if (!placed.second)
+                Join(parents, i, placed.first->second);
         }
-        VF_LOG_INFO("grass blades: texture %p triangle %zu:%s", texture, t / 3, line.c_str());
+    for (uint32_t i = 0; i < vertices.size(); ++i)
+        parents[i] = Root(parents, i);
+    return parents;
+}
+
+int TexelIndex(float coordinate)
+{
+    const float wrapped = coordinate - std::floor(coordinate);
+    return std::clamp(static_cast<int>(wrapped * kGrassWeightMapSize), 0, kGrassWeightMapSize - 1);
+}
+
+size_t TexelOf(float u, float v)
+{
+    return static_cast<size_t>(TexelIndex(v)) * kGrassWeightMapSize + static_cast<size_t>(TexelIndex(u));
+}
+
+float StockTexelWeight(int row)
+{
+    const float v = (static_cast<float>(row) + 0.5f) / static_cast<float>(kGrassWeightMapSize);
+    return std::sqrt(GrassSwayWeightAt(v));
+}
+
+float NeighbourWeight(const GrassWeightMap& map, int row, int column, bool& found)
+{
+    float sum = 0.0f;
+    uint32_t count = 0;
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+        {
+            const int r = (row + dy + kGrassWeightMapSize) % kGrassWeightMapSize;
+            const int c = (column + dx + kGrassWeightMapSize) % kGrassWeightMapSize;
+            const size_t texel = static_cast<size_t>(r) * kGrassWeightMapSize + static_cast<size_t>(c);
+            if (map.weighings[texel])
+            {
+                sum += map.weightSums[texel] / static_cast<float>(map.weighings[texel]);
+                ++count;
+            }
+        }
+    found = count > 0;
+    return found ? sum / static_cast<float>(count) : 0.0f;
+}
+
+unsigned WeighedTexels(const GrassWeightMap& map)
+{
+    return static_cast<unsigned>(
+        std::count_if(map.weighings.begin(), map.weighings.end(), [](uint32_t count) { return count > 0; }));
+}
+
+bool UploadTexels(IDirect3DTexture9* texture, const std::vector<float>& texels)
+{
+    D3DLOCKED_RECT locked = {};
+    if (!texture || FAILED(texture->LockRect(0, &locked, nullptr, 0)) || !locked.pBits)
+        return false;
+    for (int row = 0; row < kGrassWeightMapSize; ++row)
+        std::memcpy(static_cast<unsigned char*>(locked.pBits) + static_cast<size_t>(row) * locked.Pitch,
+                    texels.data() + static_cast<size_t>(row) * kGrassWeightMapSize,
+                    kGrassWeightMapSize * sizeof(float));
+    texture->UnlockRect(0);
+    return true;
+}
+
+IDirect3DTexture9* CreatedWeightTexture(IDirect3DDevice9* dev, const GrassWeightMap& map)
+{
+    IDirect3DTexture9* texture = nullptr;
+    if (FAILED(dev->CreateTexture(kGrassWeightMapSize, kGrassWeightMapSize, 1, 0, D3DFMT_R32F, D3DPOOL_MANAGED,
+                                  &texture, nullptr)) ||
+        !UploadTexels(texture, GrassWeightTexels(map)))
+    {
+        if (texture)
+            texture->Release();
+        VF_LOG_INFO("grass blades: no %dx%d R32F weight map could be made; that grass sways by its stock texcoord",
+                    kGrassWeightMapSize, kGrassWeightMapSize);
+        return nullptr;
     }
+    return texture;
 }
 
-GrassCellWeighting CellWeighting(float tipV, float baseV)
+IDirect3DTexture9* StockTexture(IDirect3DDevice9* dev)
 {
-    const float still = GrassStillBase();
-    const float span = baseV - tipV;
-    GrassCellWeighting cell;
-    cell.tipV = tipV;
-    cell.baseV = baseV;
-    cell.offset = baseV - 1.0f - still * span;
-    cell.scale = 1.0f / (span * (1.0f - still));
-    return cell;
+    GrassSurveyState& state = State();
+    if (!state.stock)
+        state.stock = CreatedWeightTexture(dev, EmptyGrassWeightMap());
+    return state.stock;
 }
 
-GrassTexcoordWeighting WeightingFrom(float tipV, float baseV)
+bool SurveyDraw(IDirect3DDevice9* dev, IDirect3DBaseTexture9* texture, D3DPRIMITIVETYPE type, INT baseVertex,
+                UINT startIndex, UINT primitives, WeighedTexture& weighed)
 {
-    GrassTexcoordWeighting weighting;
-    weighting.remapped = true;
-    weighting.first = CellWeighting(tipV, baseV);
-    weighting.second = weighting.first;
-    return weighting;
-}
-
-GrassTexcoordWeighting TwoCellWeighting(const GrassBladeSpan& upper, const GrassBladeSpan& lower)
-{
-    GrassTexcoordWeighting weighting;
-    weighting.remapped = true;
-    weighting.first = CellWeighting(upper.tipV, upper.baseV);
-    weighting.second = CellWeighting(lower.tipV, lower.baseV);
-    weighting.split = 0.5f * (upper.baseV + lower.tipV);
-    return weighting;
-}
-
-GrassTexcoordWeighting WeighedTexture(IDirect3DDevice9* dev, IDirect3DBaseTexture9* texture, D3DPRIMITIVETYPE type,
-                                      INT baseVertex, UINT startIndex, UINT primitives)
-{
+    GrassSurveyState& state = State();
     Held<IDirect3DVertexDeclaration9> declaration;
     dev->GetVertexDeclaration(&declaration.p);
     const VertexElement position = FindElement(declaration.p, D3DDECLUSAGE_POSITION);
     const VertexElement texcoord = BladeTexcoordElement(declaration.p);
-    static bool declarationLogged = false;
-    if (!declarationLogged)
+    if (!state.declarationLogged)
     {
-        declarationLogged = true;
+        state.declarationLogged = true;
         VF_LOG_INFO("grass blades: vertex declaration %s", DeclarationText(declaration.p).c_str());
     }
     Held<IDirect3DVertexBuffer9> buffer;
     UINT streamOffset = 0;
     UINT stride = 0;
-    D3DVERTEXBUFFER_DESC desc = {};
     const bool bound = position.found && texcoord.found && position.stream == texcoord.stream &&
-                       SUCCEEDED(dev->GetStreamSource(position.stream, &buffer.p, &streamOffset, &stride)) &&
-                       buffer.p && SUCCEEDED(buffer.p->GetDesc(&desc));
-    UINT width = 0;
-    UINT height = 0;
-    TextureSize(texture, width, height);
+                       SUCCEEDED(dev->GetStreamSource(position.stream, &buffer.p, &streamOffset, &stride)) && buffer.p;
     std::vector<uint32_t> indices;
     std::vector<GrassBladeVertex> vertices;
     const bool read = bound && type == D3DPT_TRIANGLELIST && stride > 0 &&
                       ReadIndices(dev, baseVertex, startIndex, primitives * 3, indices) && !indices.empty() &&
                       ReadBlades(buffer.p, streamOffset, stride, position, texcoord,
                                  *std::max_element(indices.begin(), indices.end()) + 1, vertices);
+    UINT width = 0;
+    UINT height = 0;
+    TextureSize(texture, width, height);
     if (!read)
     {
-        VF_LOG_INFO("grass blades: texture %p %ux%u, vertex buffer pool %u usage 0x%X, primitive type %u, position "
-                    "type %u, texcoord%u type %u: not readable; wind left on the stock v weighting",
-                    static_cast<void*>(texture), width, height, static_cast<unsigned>(desc.Pool),
-                    static_cast<unsigned>(desc.Usage), static_cast<unsigned>(type),
-                    static_cast<unsigned>(position.type), static_cast<unsigned>(texcoord.usageIndex),
-                    static_cast<unsigned>(texcoord.type));
-        return StockGrassWeighting();
+        VF_LOG_INFO("grass blades: texture %p %ux%u, primitive type %u, position type %u, texcoord%u type %u: not "
+                    "readable; those blades keep the weights they have",
+                    static_cast<void*>(texture), width, height, static_cast<unsigned>(type),
+                    static_cast<unsigned>(position.type),
+                    static_cast<unsigned>(texcoord.usageIndex), static_cast<unsigned>(texcoord.type));
+        return false;
     }
-    const GrassBladeLayout layout = SurveyGrassBlades(vertices, indices);
-    const GrassTexcoordWeighting weighting = GrassWeightingForBlades(layout);
-    LogLayout(texture, width, height, desc, texcoord.usageIndex, layout, weighting);
-    LogFirstTriangles(texture, vertices, indices);
-    return weighting;
+    const GrassBladeHeights heights = GrassBladeWeights(vertices, indices);
+    AddBladesToWeightMap(vertices, indices, weighed.map);
+    VF_LOG_INFO("grass blades: texture %p %ux%u, draw %zu of at most %zu: %zu triangles in %u blades, tallest %.2f "
+                "yd; its weight map holds %u texels from %u vertices",
+                static_cast<void*>(texture), width, height, weighed.surveyedDraws.size(), kSurveyedGrassDraws,
+                indices.size() / 3,
+                heights.blades, heights.tallest, WeighedTexels(weighed.map), weighed.map.vertices);
+    return true;
 }
 }
 
-GrassBladeLayout SurveyGrassBlades(const std::vector<GrassBladeVertex>& vertices,
-                                   const std::vector<uint32_t>& triangleIndices)
+GrassWeightMap EmptyGrassWeightMap()
 {
-    GrassBladeLayout layout;
-    std::vector<GrassBladeSpan> spans;
-    double swaySum = 0.0;
-    bool first = true;
-    for (size_t t = 0; t + 2 < triangleIndices.size(); t += 3)
+    GrassWeightMap map;
+    map.weightSums.assign(static_cast<size_t>(kGrassWeightMapSize) * kGrassWeightMapSize, 0.0f);
+    map.weighings.assign(map.weightSums.size(), 0u);
+    return map;
+}
+
+GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertices,
+                                    const std::vector<uint32_t>& triangleIndices)
+{
+    std::vector<bool> used;
+    const std::vector<uint32_t> blade = BladeOfEachVertex(vertices, triangleIndices, used);
+    std::unordered_map<uint32_t, std::pair<float, float>> spans;
+    for (uint32_t i = 0; i < vertices.size(); ++i)
+        if (used[i])
+        {
+            const auto placed = spans.emplace(blade[i], std::make_pair(vertices[i].z, vertices[i].z));
+            placed.first->second.first = std::min(placed.first->second.first, vertices[i].z);
+            placed.first->second.second = std::max(placed.first->second.second, vertices[i].z);
+        }
+    GrassBladeHeights heights;
+    heights.weights.assign(vertices.size(), 0.0f);
+    heights.blades = static_cast<unsigned>(spans.size());
+    const float still = GrassStillBase();
+    for (const auto& span : spans)
+        heights.tallest = std::max(heights.tallest, span.second.second - span.second.first);
+    for (uint32_t i = 0; i < vertices.size(); ++i)
     {
-        ++layout.triangles;
-        const uint32_t corners[3] = {triangleIndices[t], triangleIndices[t + 1], triangleIndices[t + 2]};
-        if (std::any_of(corners, corners + 3, [&](uint32_t i) { return i >= vertices.size(); }))
+        if (!used[i])
             continue;
-        const auto byHeight = [&](uint32_t a, uint32_t b) { return vertices[a].z < vertices[b].z; };
-        const GrassBladeVertex& base = vertices[*std::min_element(corners, corners + 3, byHeight)];
-        const GrassBladeVertex& tip = vertices[*std::max_element(corners, corners + 3, byHeight)];
-        const float height = tip.z - base.z;
-        if (height < kGrassBladeMinHeight)
-            continue;
-        ++layout.upright;
-        layout.tipsLowerInV += tip.v < base.v - kGrassTexcoordTie ? 1 : 0;
-        if (tip.v < base.v - kGrassTexcoordTie)
-            spans.push_back({tip.v, base.v});
-        layout.tipsHigherInV += tip.v > base.v + kGrassTexcoordTie ? 1 : 0;
-        layout.tipVMin = first ? tip.v : std::min(layout.tipVMin, tip.v);
-        layout.tipVMax = first ? tip.v : std::max(layout.tipVMax, tip.v);
-        layout.baseVMin = first ? base.v : std::min(layout.baseVMin, base.v);
-        layout.baseVMax = first ? base.v : std::max(layout.baseVMax, base.v);
-        layout.tallest = std::max(layout.tallest, height);
-        swaySum += GrassSwayWeightAt(tip.v);
-        first = false;
+        const std::pair<float, float>& span = spans[blade[i]];
+        const float tall = span.second - span.first;
+        const float above = tall >= kGrassBladeMinHeight ? (vertices[i].z - span.first) / tall : 0.0f;
+        heights.weights[i] = std::clamp((above - still) / (1.0f - still), 0.0f, 1.0f);
     }
-    layout.meanTipSway = layout.upright ? static_cast<float>(swaySum / layout.upright) : 0.0f;
-    layout.cells = MergedSpans(spans);
-    return layout;
+    return heights;
 }
 
-GrassTexcoordWeighting StockGrassWeighting()
+void AddBladesToWeightMap(const std::vector<GrassBladeVertex>& vertices, const std::vector<uint32_t>& triangleIndices,
+                          GrassWeightMap& map)
 {
-    GrassTexcoordWeighting stock = WeightingFrom(0.0f, 1.0f);
-    stock.remapped = false;
-    return stock;
-}
-
-bool SameGrassWeighting(const GrassTexcoordWeighting& a, const GrassTexcoordWeighting& b)
-{
-    return a.remapped == b.remapped && a.first.offset == b.first.offset && a.first.scale == b.first.scale &&
-           a.second.offset == b.second.offset && a.second.scale == b.second.scale && a.split == b.split;
-}
-
-GrassTexcoordWeighting GrassWeightingForBlades(const GrassBladeLayout& layout)
-{
-    const float agreeing = kGrassLayoutAgreement * static_cast<float>(layout.upright);
-    if (layout.upright < kGrassLayoutMinUpright)
-        return StockGrassWeighting();
-    if (layout.cells.size() == 2 &&
-        static_cast<float>(layout.tipsLowerInV) >= kGrassCellAgreement * static_cast<float>(layout.upright) &&
-        layout.cells[1].tipV - layout.cells[0].baseV >= kGrassCellMinGap &&
-        layout.cells[0].baseV - layout.cells[0].tipV >= kGrassLayoutMinSpan &&
-        layout.cells[1].baseV - layout.cells[1].tipV >= kGrassLayoutMinSpan)
-        return TwoCellWeighting(layout.cells[0], layout.cells[1]);
-    if (static_cast<float>(layout.tipsLowerInV) >= agreeing)
+    const GrassBladeHeights heights = GrassBladeWeights(vertices, triangleIndices);
+    std::vector<bool> counted(vertices.size(), false);
+    for (uint32_t index : triangleIndices)
     {
-        if (layout.baseVMax - layout.tipVMin < kGrassLayoutMinSpan ||
-            (layout.tipVMin <= kGrassStockTipV && layout.baseVMax >= kGrassStockBaseV))
-            return StockGrassWeighting();
-        return WeightingFrom(layout.tipVMin, layout.baseVMax);
+        if (index >= vertices.size() || counted[index])
+            continue;
+        counted[index] = true;
+        const size_t texel = TexelOf(vertices[index].u, vertices[index].v);
+        map.weightSums[texel] += heights.weights[index];
+        ++map.weighings[texel];
+        ++map.vertices;
     }
-    if (static_cast<float>(layout.tipsHigherInV) >= agreeing && layout.tipVMax - layout.baseVMin >= kGrassLayoutMinSpan)
-        return WeightingFrom(layout.tipVMax, layout.baseVMin);
-    return StockGrassWeighting();
+    map.blades += heights.blades;
+    map.tallest = std::max(map.tallest, heights.tallest);
+}
+
+std::vector<float> GrassWeightTexels(const GrassWeightMap& map)
+{
+    std::vector<float> texels(map.weightSums.size(), 0.0f);
+    for (int row = 0; row < kGrassWeightMapSize; ++row)
+        for (int column = 0; column < kGrassWeightMapSize; ++column)
+        {
+            const size_t texel = static_cast<size_t>(row) * kGrassWeightMapSize + static_cast<size_t>(column);
+            bool found = false;
+            if (map.weighings[texel])
+                texels[texel] = map.weightSums[texel] / static_cast<float>(map.weighings[texel]);
+            else
+            {
+                const float neighbour = NeighbourWeight(map, row, column, found);
+                texels[texel] = found ? neighbour : StockTexelWeight(row);
+            }
+        }
+    return texels;
+}
+
+float GrassWeightTexelAt(const std::vector<float>& texels, float u, float v)
+{
+    const size_t texel = TexelOf(u, v);
+    return texel < texels.size() ? texels[texel] : 0.0f;
+}
+
+bool VertexTexturesUsable(IDirect3DDevice9* dev, UINT adapter, D3DDEVTYPE deviceType)
+{
+    Held<IDirect3D9> d3d;
+    D3DDISPLAYMODE mode = {};
+    if (!dev || FAILED(dev->GetDirect3D(&d3d.p)) || !d3d.p)
+        return false;
+    const D3DFORMAT adapterFormat =
+        SUCCEEDED(d3d.p->GetAdapterDisplayMode(adapter, &mode)) && mode.Format != D3DFMT_UNKNOWN ? mode.Format
+                                                                                                  : D3DFMT_X8R8G8B8;
+    return SUCCEEDED(d3d.p->CheckDeviceFormat(adapter, deviceType, adapterFormat, D3DUSAGE_QUERY_VERTEXTEXTURE,
+                                              D3DRTYPE_TEXTURE, D3DFMT_R32F));
+}
+
+IDirect3DTexture9* GrassWeightTextureForDraw(IDirect3DDevice9* dev, D3DPRIMITIVETYPE type, INT baseVertex,
+                                             UINT startIndex, UINT primitives)
+{
+    GrassSurveyState& state = State();
+    Held<IDirect3DBaseTexture9> texture;
+    if (!dev || FAILED(dev->GetTexture(0, &texture.p)) || !texture.p)
+        return StockTexture(dev);
+    auto found = state.weighed.find(texture.p);
+    if (found == state.weighed.end())
+    {
+        if (state.weighed.size() >= kMaxWeighedGrassTextures)
+            return StockTexture(dev);
+        found = state.weighed.emplace(texture.p, WeighedTexture{}).first;
+    }
+    WeighedTexture& weighed = found->second;
+    if (weighed.surveyedDraws.size() < kSurveyedGrassDraws &&
+        weighed.surveyedDraws.insert({baseVertex, startIndex}).second &&
+        SurveyDraw(dev, texture.p, type, baseVertex, startIndex, primitives, weighed))
+    {
+        if (!weighed.texture)
+            weighed.texture = CreatedWeightTexture(dev, weighed.map);
+        else
+            UploadTexels(weighed.texture, GrassWeightTexels(weighed.map));
+    }
+    return weighed.texture ? weighed.texture : StockTexture(dev);
+}
+
+void ReleaseGrassWeightTextures()
+{
+    GrassSurveyState& state = State();
+    for (auto& weighed : state.weighed)
+        if (weighed.second.texture)
+            weighed.second.texture->Release();
+    if (state.stock)
+        state.stock->Release();
+    state.weighed.clear();
+    state.stock = nullptr;
 }
 
 void NoteGrassDrawnWithoutIndices(const char* call)
@@ -444,27 +551,4 @@ void NoteGrassDrawnWithoutIndices(const char* call)
         return;
     state.unindexedNoted = true;
     VF_LOG_INFO("grass blades: grass drawn with %s, which the blade survey does not read", call);
-}
-
-GrassTexcoordWeighting GrassWeightingForDraw(IDirect3DDevice9* dev, D3DPRIMITIVETYPE type, INT baseVertex,
-                                             UINT startIndex, UINT primitives)
-{
-    GrassSurveyState& state = State();
-    Held<IDirect3DBaseTexture9> texture;
-    if (!dev || FAILED(dev->GetTexture(0, &texture.p)) || !texture.p)
-        return StockGrassWeighting();
-    const auto found = state.weighings.find(texture.p);
-    if (found != state.weighings.end())
-    {
-        std::set<std::pair<INT, UINT>>& compared = state.comparedDraws[texture.p];
-        if (compared.size() < kComparedGrassDraws && compared.insert({baseVertex, startIndex}).second)
-            WeighedTexture(dev, texture.p, type, baseVertex, startIndex, primitives);
-        return found->second;
-    }
-    if (state.weighings.size() >= kMaxWeighedGrassTextures)
-        return StockGrassWeighting();
-    const GrassTexcoordWeighting weighting = WeighedTexture(dev, texture.p, type, baseVertex, startIndex, primitives);
-    state.weighings.emplace(texture.p, weighting);
-    state.comparedDraws[texture.p].insert({baseVertex, startIndex});
-    return weighting;
 }

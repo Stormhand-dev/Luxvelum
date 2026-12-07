@@ -6,66 +6,44 @@
 #include <d3d9.h>
 
 constexpr float kGrassBladeMinHeight = 0.05f;
-constexpr float kGrassTexcoordTie = 0.01f;
-constexpr unsigned kGrassLayoutMinUpright = 8;
-constexpr float kGrassLayoutAgreement = 0.9f;
-constexpr float kGrassLayoutMinSpan = 0.05f;
-constexpr float kGrassStockTipV = 0.02f;
-constexpr float kGrassStockBaseV = 0.98f;
-constexpr float kGrassCellAgreement = 0.75f;
-constexpr float kGrassCellMinGap = 0.02f;
-constexpr float kGrassNoSecondCell = 2.0f;
+constexpr float kGrassJoinedCorner = 0.001f;
+constexpr int kGrassWeightMapSize = 256;
+constexpr DWORD kGrassWeightSampler = D3DVERTEXTEXTURESAMPLER0;
 
 struct GrassBladeVertex
 {
+    float x;
+    float y;
     float z;
+    float u;
     float v;
-    float u = 0.0f;
 };
 
-struct GrassBladeSpan
+struct GrassWeightMap
 {
-    float tipV;
-    float baseV;
-};
-
-struct GrassBladeLayout
-{
-    std::vector<GrassBladeSpan> cells;
-    unsigned triangles = 0;
-    unsigned upright = 0;
-    unsigned tipsLowerInV = 0;
-    unsigned tipsHigherInV = 0;
-    float tipVMin = 0.0f;
-    float tipVMax = 0.0f;
-    float baseVMin = 0.0f;
-    float baseVMax = 0.0f;
+    std::vector<float> weightSums;
+    std::vector<uint32_t> weighings;
+    unsigned blades = 0;
+    unsigned vertices = 0;
     float tallest = 0.0f;
-    float meanTipSway = 0.0f;
 };
 
-struct GrassCellWeighting
+struct GrassBladeHeights
 {
-    float tipV = 0.0f;
-    float baseV = 1.0f;
-    float offset = 0.0f;
-    float scale = 1.0f;
+    std::vector<float> weights;
+    unsigned blades = 0;
+    float tallest = 0.0f;
 };
 
-struct GrassTexcoordWeighting
-{
-    bool remapped = false;
-    GrassCellWeighting first;
-    GrassCellWeighting second;
-    float split = kGrassNoSecondCell;
-};
-
-bool SameGrassWeighting(const GrassTexcoordWeighting& a, const GrassTexcoordWeighting& b);
-
-GrassTexcoordWeighting StockGrassWeighting();
-GrassTexcoordWeighting GrassWeightingForBlades(const GrassBladeLayout& layout);
-GrassBladeLayout SurveyGrassBlades(const std::vector<GrassBladeVertex>& vertices,
-                                   const std::vector<uint32_t>& triangleIndices);
-GrassTexcoordWeighting GrassWeightingForDraw(IDirect3DDevice9* dev, D3DPRIMITIVETYPE type, INT baseVertex,
+GrassWeightMap EmptyGrassWeightMap();
+GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertices,
+                                    const std::vector<uint32_t>& triangleIndices);
+void AddBladesToWeightMap(const std::vector<GrassBladeVertex>& vertices, const std::vector<uint32_t>& triangleIndices,
+                          GrassWeightMap& map);
+std::vector<float> GrassWeightTexels(const GrassWeightMap& map);
+float GrassWeightTexelAt(const std::vector<float>& texels, float u, float v);
+bool VertexTexturesUsable(IDirect3DDevice9* dev, UINT adapter, D3DDEVTYPE deviceType);
+IDirect3DTexture9* GrassWeightTextureForDraw(IDirect3DDevice9* dev, D3DPRIMITIVETYPE type, INT baseVertex,
                                              UINT startIndex, UINT primitives);
+void ReleaseGrassWeightTextures();
 void NoteGrassDrawnWithoutIndices(const char* call);

@@ -28,15 +28,15 @@ std::vector<uint32_t> AssembleShaderBody(const std::string& source);
 struct SwayingGrassShader
 {
     std::vector<uint32_t> tokens;
-    bool twoCells = false;
+    bool sampledWeights = false;
 };
 
-std::string GrassMotionSource(bool twoCells);
-const std::vector<uint32_t>& GrassMotionTokens(bool twoCells);
+std::string GrassMotionSource(bool sampledWeights);
+const std::vector<uint32_t>& GrassMotionTokens(bool sampledWeights);
+const char* GrassWeightSamplerSource();
 const std::vector<uint32_t>& GrassAnchorTokens();
 bool IsGrassShader(const uint32_t* code, uint32_t bytes);
-std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool twoCells);
-constexpr int kGrassBladeWeightRow = 7;
+std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool sampledWeights);
 
 struct GrassBladeInput
 {
@@ -48,4 +48,4 @@ struct GrassBladeInput
 GrassBladeInput GrassShaderBladeInput();
 float GrassStillBase();
 float GrassSwayWeightAt(float texcoordV);
-const SwayingGrassShader* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes);
+const SwayingGrassShader* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes, bool vertexTextures);
