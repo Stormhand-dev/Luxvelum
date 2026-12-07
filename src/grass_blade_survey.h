@@ -20,6 +20,7 @@ struct GrassBladeVertex
 {
     float z;
     float v;
+    float u = 0.0f;
 };
 
 struct GrassBladeSpan
