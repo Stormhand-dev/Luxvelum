@@ -422,6 +422,7 @@ public:
     HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE t, INT base, UINT minIndex, UINT vertices,
                                                    UINT start, UINT count) override
     {
+        FollowBoundGrassShader();
         if (m_grassBound)
         {
             ApplyGrassWeighting(GrassWeightingForDraw(m_real, t, base, start, count));
@@ -645,6 +646,31 @@ private:
         m_real->SetVertexShaderConstantF(kGrassCellConstant, row, 1);
         m_cellRowWritten = true;
     }
+    void FollowBoundGrassShader()
+    {
+        IDirect3DVertexShader9* bound = nullptr;
+        m_real->GetVertexShader(&bound);
+        if (bound)
+            bound->Release();
+        const auto found = bound ? m_grassShaders.find(bound) : m_grassShaders.end();
+        const bool grass = found != m_grassShaders.end();
+        if (grass == m_grassBound)
+        {
+            m_grassDrawsFollowed += grass ? 1 : 0;
+            return;
+        }
+        ++m_grassBindingsMissed;
+        if (m_grassBindingsMissed == 1 || m_grassBindingsMissed % kGrassMissReport == 0)
+            VF_LOG_INFO("grass: %u draws found the grass shader %s without SetVertexShader telling the wrapper, %u "
+                        "grass draws matched it",
+                        m_grassBindingsMissed, grass ? "bound" : "unbound", m_grassDrawsFollowed);
+        m_grassTwoCells = grass && found->second;
+        if (grass)
+            WriteGrassWind();
+        else
+            RestoreClientGrassBlock();
+        m_grassBound = grass;
+    }
     void LogGrassWeightingInPlace()
     {
         if (m_grassWeightingLogs >= kGrassWeightingLogs)
@@ -718,6 +744,9 @@ private:
     bool m_grassBound = false;
     bool m_grassTwoCells = false;
     static constexpr unsigned kGrassWeightingLogs = 8;
+    static constexpr unsigned kGrassMissReport = 5000;
+    unsigned m_grassBindingsMissed = 0;
+    unsigned m_grassDrawsFollowed = 0;
     unsigned m_grassWeightingLogs = 0;
     std::unordered_set<const void*> m_loggedWeightedTextures;
     bool m_cellRowWritten = false;
