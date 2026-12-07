@@ -18,33 +18,22 @@
 #include "grass_wind.h"
 
 #include "log.h"
-
-#include <windows.h>
-#include <d3dcommon.h>
+#include "vertex_shader_survey.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
-#include <memory>
 
 namespace
 {
-using DisassembleFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, UINT, LPCSTR, ID3DBlob**);
-using AssembleFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, UINT,
-                                     ID3DBlob**, ID3DBlob**);
-
-constexpr const char* kShaderCompiler = "d3dcompiler_47.dll";
 constexpr const char* kInjectionAnchor = "add r0, r0, c3";
-constexpr const char* kUnitConstant = "def c13";
-constexpr const char* kBladeTexcoord = "v3";
-constexpr const char* const kMotionConstants[] = {"c14", "c15", "c16", "c17", "c18", "c19", "c20", "c21"};
+constexpr uint32_t kUnitConstant = 13;
+constexpr uint32_t kBladeTexcoord = 3;
 constexpr uint32_t kFnvOffset = 2166136261u;
 constexpr uint32_t kFnvPrime = 16777619u;
-constexpr const char* kAssembledName = "grassMotion";
 constexpr float kTwoPi = 6.2831853f;
 constexpr float kDegrees = kTwoPi / 360.0f;
 constexpr float kRepulsionEpsilon = 1.0e-3f;
@@ -54,9 +43,75 @@ constexpr float kBladeHashY = 1.311f;
 constexpr float kCrossWaveSpeedRatio = 1.37f;
 constexpr float kMinWavelength = 0.1f;
 constexpr float kMinShape = 0.01f;
-constexpr int kPlainDecimalDigits = 20;
-constexpr size_t kPlainDecimalLength = 64;
-constexpr const char* kErrorLinePrefix = "Line ";
+
+constexpr uint32_t kEndToken = 0x0000FFFFu;
+constexpr uint32_t kVertexShader3Version = 0xFFFE0300u;
+constexpr uint32_t kOpcodeMask = 0xFFFFu;
+constexpr uint32_t kCommentOpcode = 0xFFFEu;
+constexpr unsigned kCommentLengthShift = 16;
+constexpr uint32_t kCommentLengthMask = 0x7FFFu;
+constexpr unsigned kInstructionLengthShift = 24;
+constexpr uint32_t kInstructionLengthMask = 0x0Fu;
+constexpr uint32_t kParameterBit = 0x80000000u;
+constexpr uint32_t kRegisterNumberMask = 0x7FFu;
+constexpr unsigned kRegisterTypeLowShift = 28;
+constexpr uint32_t kRegisterTypeLowMask = 0x7u;
+constexpr unsigned kRegisterTypeHighShift = 8;
+constexpr uint32_t kRegisterTypeHighMask = 0x18u;
+constexpr unsigned kWriteMaskShift = 16;
+constexpr uint32_t kFullWriteMask = 0xFu;
+constexpr uint32_t kSaturate = 1u << 20;
+constexpr unsigned kSwizzleShift = 16;
+constexpr unsigned kSwizzleComponentBits = 2;
+constexpr uint32_t kNegate = 1u << 24;
+constexpr int kComponents = 4;
+constexpr const char* kComponentNames = "xyzw";
+constexpr const char* kSaturateSuffix = "_sat";
+
+enum Opcode : uint32_t
+{
+    kMov = 0x01,
+    kAdd = 0x02,
+    kMad = 0x04,
+    kMul = 0x05,
+    kRcp = 0x06,
+    kRsq = 0x07,
+    kDp3 = 0x08,
+    kSlt = 0x0C,
+    kFrc = 0x13,
+    kDcl = 0x1F,
+    kSinCos = 0x25,
+    kDefB = 0x2F,
+    kDefI = 0x50,
+    kDef = 0x51,
+};
+
+enum RegisterType : uint32_t
+{
+    kTemp = 0,
+    kInput = 1,
+    kConst = 2,
+};
+
+struct Mnemonic
+{
+    const char* name;
+    Opcode opcode;
+    int sources;
+};
+
+constexpr Mnemonic kMnemonics[] = {
+    {"mov", kMov, 1}, {"add", kAdd, 2}, {"mad", kMad, 3}, {"mul", kMul, 2},      {"rcp", kRcp, 1},
+    {"rsq", kRsq, 1}, {"dp3", kDp3, 2}, {"slt", kSlt, 2}, {"frc", kFrc, 1}, {"sincos", kSinCos, 1},
+};
+
+struct RegisterLetter
+{
+    char letter;
+    RegisterType type;
+};
+
+constexpr RegisterLetter kRegisterLetters[] = {{'r', kTemp}, {'v', kInput}, {'c', kConst}};
 
 constexpr float kWindHeadingDegrees = 45.0f;
 constexpr float kWindSpeed = 3.0f;
@@ -131,62 +186,225 @@ const char* const kMotionInject = "    dp3 r2.x, c0, r0\n"
                                   "    mad r3.xyz, c1, r2.y, r3.xyz\n"
                                   "    add r0.xyz, r0, r3\n";
 
-struct BlobRelease
+struct Instruction
 {
-    void operator()(ID3DBlob* blob) const
+    size_t at;
+    uint32_t opcode;
+    uint32_t length;
+};
+
+struct Register
+{
+    uint32_t type;
+    uint32_t number;
+};
+
+std::string Trimmed(const std::string& text)
+{
+    const size_t first = text.find_first_not_of(" \t\r");
+    if (first == std::string::npos)
+        return {};
+    return text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
+}
+
+std::vector<std::string> Split(const std::string& text, char separator)
+{
+    std::vector<std::string> parts;
+    size_t start = 0;
+    for (size_t at = text.find(separator); at != std::string::npos; at = text.find(separator, start))
     {
-        if (blob)
-            blob->Release();
+        parts.push_back(Trimmed(text.substr(start, at - start)));
+        start = at + 1;
     }
-};
-using Blob = std::unique_ptr<ID3DBlob, BlobRelease>;
+    parts.push_back(Trimmed(text.substr(start)));
+    return parts;
+}
 
-struct Compiler
+uint32_t RegisterBits(RegisterType type, uint32_t number)
 {
-    DisassembleFn disassemble = nullptr;
-    AssembleFn assemble = nullptr;
-};
+    return kParameterBit | ((type & kRegisterTypeLowMask) << kRegisterTypeLowShift) |
+           ((type & kRegisterTypeHighMask) << kRegisterTypeHighShift) | (number & kRegisterNumberMask);
+}
 
-const Compiler& TheCompiler()
+Register RegisterOf(uint32_t parameter)
 {
-    static const Compiler compiler = [] {
-        Compiler loaded;
-        HMODULE module = GetModuleHandleA(kShaderCompiler);
-        if (!module)
-            module = LoadLibraryA(kShaderCompiler);
-        if (module)
+    const uint32_t type = ((parameter >> kRegisterTypeLowShift) & kRegisterTypeLowMask) |
+                          ((parameter >> kRegisterTypeHighShift) & kRegisterTypeHighMask);
+    return {type, parameter & kRegisterNumberMask};
+}
+
+bool ParseRegister(const std::string& text, uint32_t& bits, std::string& components)
+{
+    const size_t dot = text.find('.');
+    const std::string name = text.substr(0, dot);
+    components = dot == std::string::npos ? std::string() : text.substr(dot + 1);
+    if (name.size() < 2 || components.size() > kComponents ||
+        !std::all_of(name.begin() + 1, name.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
+        return false;
+    for (const RegisterLetter& letter : kRegisterLetters)
+        if (letter.letter == name[0])
         {
-            loaded.disassemble = reinterpret_cast<DisassembleFn>(GetProcAddress(module, "D3DDisassemble"));
-            loaded.assemble = reinterpret_cast<AssembleFn>(GetProcAddress(module, "D3DAssemble"));
-        }
-        return loaded;
-    }();
-    return compiler;
-}
-
-std::string BlobText(ID3DBlob* blob)
-{
-    return std::string(static_cast<const char*>(blob->GetBufferPointer()), blob->GetBufferSize());
-}
-
-std::vector<uint32_t> BlobTokens(ID3DBlob* blob)
-{
-    std::vector<uint32_t> tokens(blob->GetBufferSize() / sizeof(uint32_t));
-    std::memcpy(tokens.data(), blob->GetBufferPointer(), tokens.size() * sizeof(uint32_t));
-    return tokens;
-}
-
-bool UsesRegister(const std::string& disassembly, const char* name)
-{
-    const size_t length = std::strlen(name);
-    for (size_t at = disassembly.find(name); at != std::string::npos; at = disassembly.find(name, at + 1))
-    {
-        const char after = at + length < disassembly.size() ? disassembly[at + length] : '\0';
-        const char before = at > 0 ? disassembly[at - 1] : ' ';
-        if (!std::isalnum(static_cast<unsigned char>(after)) && !std::isalnum(static_cast<unsigned char>(before)))
+            bits = RegisterBits(letter.type, static_cast<uint32_t>(std::strtoul(name.c_str() + 1, nullptr, 10)));
             return true;
-    }
+        }
     return false;
+}
+
+bool ComponentIndex(char name, uint32_t& index)
+{
+    const char* found = std::strchr(kComponentNames, name);
+    if (!name || !found)
+        return false;
+    index = static_cast<uint32_t>(found - kComponentNames);
+    return true;
+}
+
+bool EncodeDestination(const std::string& text, bool saturate, uint32_t& token)
+{
+    std::string components;
+    if (!ParseRegister(text, token, components))
+        return false;
+    uint32_t mask = components.empty() ? kFullWriteMask : 0;
+    for (char name : components)
+    {
+        uint32_t index = 0;
+        if (!ComponentIndex(name, index))
+            return false;
+        mask |= 1u << index;
+    }
+    token |= (mask << kWriteMaskShift) | (saturate ? kSaturate : 0);
+    return true;
+}
+
+bool EncodeSource(const std::string& text, uint32_t& token)
+{
+    const bool negated = !text.empty() && text[0] == '-';
+    std::string components;
+    if (!ParseRegister(negated ? text.substr(1) : text, token, components))
+        return false;
+    if (components.empty())
+        components = kComponentNames;
+    uint32_t swizzle = 0;
+    for (int i = 0; i < kComponents; ++i)
+    {
+        uint32_t index = 0;
+        if (!ComponentIndex(components[std::min<size_t>(i, components.size() - 1)], index))
+            return false;
+        swizzle |= index << (kSwizzleComponentBits * i);
+    }
+    token |= (swizzle << kSwizzleShift) | (negated ? kNegate : 0);
+    return true;
+}
+
+const Mnemonic* MnemonicNamed(const std::string& name)
+{
+    for (const Mnemonic& mnemonic : kMnemonics)
+        if (name == mnemonic.name)
+            return &mnemonic;
+    return nullptr;
+}
+
+bool EncodeInstruction(const std::string& line, std::vector<uint32_t>& tokens)
+{
+    const size_t space = line.find(' ');
+    if (space == std::string::npos)
+        return false;
+    std::string name = line.substr(0, space);
+    const size_t suffix = name.size() - std::min(name.size(), std::strlen(kSaturateSuffix));
+    const bool saturate = name.compare(suffix, std::string::npos, kSaturateSuffix) == 0;
+    if (saturate)
+        name.erase(suffix);
+    const Mnemonic* mnemonic = MnemonicNamed(name);
+    const std::vector<std::string> operands = Split(line.substr(space + 1), ',');
+    if (!mnemonic || static_cast<int>(operands.size()) != mnemonic->sources + 1)
+        return false;
+    tokens.push_back(mnemonic->opcode | (static_cast<uint32_t>(operands.size()) << kInstructionLengthShift));
+    uint32_t token = 0;
+    if (!EncodeDestination(operands[0], saturate, token))
+        return false;
+    tokens.push_back(token);
+    for (size_t i = 1; i < operands.size(); ++i)
+    {
+        if (!EncodeSource(operands[i], token))
+            return false;
+        tokens.push_back(token);
+    }
+    return true;
+}
+
+std::vector<Instruction> Instructions(const uint32_t* code, size_t count)
+{
+    std::vector<Instruction> found;
+    for (size_t at = 1; at < count;)
+    {
+        const uint32_t token = code[at];
+        if (token == kEndToken)
+            return found;
+        const uint32_t opcode = token & kOpcodeMask;
+        const uint32_t length = opcode == kCommentOpcode ? (token >> kCommentLengthShift) & kCommentLengthMask
+                                                         : (token >> kInstructionLengthShift) & kInstructionLengthMask;
+        if (at + 1 + length > count)
+            return {};
+        if (opcode != kCommentOpcode)
+            found.push_back({at, opcode, length});
+        at += 1 + length;
+    }
+    return {};
+}
+
+std::vector<Register> Registers(const uint32_t* code, const Instruction& instruction)
+{
+    const bool defines = instruction.opcode == kDef || instruction.opcode == kDefI || instruction.opcode == kDefB;
+    const size_t first = instruction.at + (instruction.opcode == kDcl ? 2 : 1);
+    const size_t last = defines ? instruction.at + 1 : instruction.at + instruction.length;
+    std::vector<Register> registers;
+    for (size_t at = first; at <= last && at <= instruction.at + instruction.length; ++at)
+        registers.push_back(RegisterOf(code[at]));
+    return registers;
+}
+
+bool IsAnchor(const uint32_t* code, const Instruction& instruction, const std::vector<uint32_t>& anchor)
+{
+    return instruction.length + 1 == anchor.size() &&
+           std::equal(anchor.begin(), anchor.end(), code + instruction.at);
+}
+
+const Instruction* AnchorIn(const uint32_t* code, const std::vector<Instruction>& instructions)
+{
+    const std::vector<uint32_t>& anchor = GrassAnchorTokens();
+    for (const Instruction& instruction : instructions)
+        if (IsAnchor(code, instruction, anchor))
+            return &instruction;
+    return nullptr;
+}
+
+struct GrassVerdict
+{
+    bool grass = false;
+    std::string reason;
+};
+
+GrassVerdict GrassVerdictOf(const uint32_t* code, const std::vector<Instruction>& instructions)
+{
+    if (code[0] != kVertexShader3Version)
+        return {false, "not a vs_3_0 shader"};
+    if (!AnchorIn(code, instructions))
+        return {false, "no view-space step"};
+    bool unitConstant = false;
+    bool bladeTexcoord = false;
+    for (const Instruction& instruction : instructions)
+        for (const Register& reg : Registers(code, instruction))
+        {
+            unitConstant |= instruction.opcode == kDef && reg.type == kConst && reg.number == kUnitConstant;
+            bladeTexcoord |= reg.type == kInput && reg.number == kBladeTexcoord;
+            if (reg.type == kConst && reg.number >= kGrassConstantFirst && reg.number <= kGrassConstantLast)
+                return {false, "reads c" + std::to_string(reg.number) + ", which the motion needs"};
+        }
+    if (!unitConstant)
+        return {false, "defines no c13"};
+    if (!bladeTexcoord)
+        return {false, "reads no blade texcoord v3"};
+    return {true, ""};
 }
 
 uint32_t CodeHash(const uint32_t* code, uint32_t bytes)
@@ -198,126 +416,23 @@ uint32_t CodeHash(const uint32_t* code, uint32_t bytes)
     return hash;
 }
 
-std::string Disassembly(const uint32_t* code, uint32_t bytes)
-{
-    const Compiler& compiler = TheCompiler();
-    ID3DBlob* text = nullptr;
-    if (!compiler.disassemble || FAILED(compiler.disassemble(code, bytes, 0, nullptr, &text)) || !text)
-        return {};
-    const Blob held(text);
-    return BlobText(text);
-}
-
-std::string SourceLine(const std::string& source, const std::string& message)
-{
-    const size_t at = message.find(kErrorLinePrefix);
-    if (at == std::string::npos)
-        return {};
-    const long number = std::strtol(message.c_str() + at + std::strlen(kErrorLinePrefix), nullptr, 10);
-    size_t start = 0;
-    for (long line = 1; line < number && start != std::string::npos; ++line)
-    {
-        start = source.find('\n', start);
-        start = start == std::string::npos ? start : start + 1;
-    }
-    if (number < 1 || start == std::string::npos)
-        return {};
-    return source.substr(start, source.find('\n', start) - start);
-}
-
-bool AssembleInto(const std::string& source, std::vector<uint32_t>& tokens, std::string& message)
-{
-    ID3DBlob* assembled = nullptr;
-    ID3DBlob* errors = nullptr;
-    const HRESULT hr = TheCompiler().assemble(source.c_str(), source.size(), kAssembledName, nullptr, nullptr, 0,
-                                              &assembled, &errors);
-    const Blob shader(assembled);
-    const Blob messages(errors);
-    message = errors ? BlobText(errors) : "no message";
-    if (FAILED(hr) || !assembled)
-        return false;
-    tokens = BlobTokens(assembled);
-    return true;
-}
-
-void LogAssemblyFailure(const char* attempt, uint32_t bytes, const std::string& source, const std::string& message)
-{
-    const std::string line = SourceLine(source, message);
-    VF_LOG_INFO("grass: the %u-byte grass shader did not assemble%s: %s%s%s", bytes, attempt, message.c_str(),
-                line.empty() ? "" : "; the line reads: ", line.c_str());
-}
-
-std::vector<uint32_t> Assembled(const std::string& source, uint32_t bytes)
-{
-    std::vector<uint32_t> tokens;
-    std::string message;
-    if (!AssembleInto(source, tokens, message))
-    {
-        LogAssemblyFailure("", bytes, source, message);
-        const std::string plain = WithoutExponentFloats(source);
-        if (plain == source)
-            return {};
-        if (!AssembleInto(plain, tokens, message))
-        {
-            LogAssemblyFailure(" with its floats written without exponents", bytes, plain, message);
-            return {};
-        }
-        VF_LOG_INFO("grass: the %u-byte grass shader assembled with its floats written without exponents", bytes);
-    }
-    VF_LOG_INFO("grass: wind added to the %u-byte grass shader (%u bytes now)", bytes,
-                static_cast<unsigned>(tokens.size() * sizeof(uint32_t)));
-    return tokens;
-}
-
-bool StartsANumber(const std::string& text, size_t at)
-{
-    const auto isDigit = [&](size_t i) { return i < text.size() && std::isdigit(static_cast<unsigned char>(text[i])); };
-    const bool signedDigit = (text[at] == '-' || text[at] == '+') && isDigit(at + 1);
-    if (!isDigit(at) && !signedDigit)
-        return false;
-    if (at == 0)
-        return true;
-    const unsigned char before = static_cast<unsigned char>(text[at - 1]);
-    return !std::isalnum(before) && before != '_' && before != '.';
-}
-
-std::string PlainDecimal(double value)
-{
-    char text[kPlainDecimalLength];
-    std::snprintf(text, sizeof(text), "%.*f", kPlainDecimalDigits, value);
-    std::string plain = text;
-    std::replace(plain.begin(), plain.end(), ',', '.');
-    const size_t point = plain.find('.');
-    if (point == std::string::npos)
-        return plain;
-    const size_t last = plain.find_last_not_of('0');
-    plain.erase(std::max(last, point + 1) + 1);
-    return plain;
-}
-
 std::vector<uint32_t> BuildGrassShader(const uint32_t* code, uint32_t bytes)
 {
-    const Compiler& compiler = TheCompiler();
-    if (!compiler.disassemble || !compiler.assemble)
+    const std::vector<Instruction> instructions = Instructions(code, bytes / sizeof(uint32_t));
+    if (!AnchorIn(code, instructions))
         return {};
-    const std::string disassembly = Disassembly(code, bytes);
-    if (disassembly.find(kInjectionAnchor) == std::string::npos)
+    const GrassVerdict verdict = GrassVerdictOf(code, instructions);
+    VF_LOG_INFO("grass: the %u-byte vertex shader moves its vertices with \"%s\"; %s%s", bytes, kInjectionAnchor,
+                verdict.grass ? "taken for grass" : "not grass: ", verdict.reason.c_str());
+    if (!verdict.grass)
         return {};
-    VF_LOG_INFO("grass: the %u-byte vertex shader moves its vertices with \"%s\"%s", bytes, kInjectionAnchor,
-                IsGrassDisassembly(disassembly) ? "; taken for grass" : "; not grass");
-    return IsGrassDisassembly(disassembly) ? Assembled(InjectGrassMotion(disassembly), bytes)
-                                           : std::vector<uint32_t>{};
-}
-
-void ReportCompilerOnce()
-{
-    static bool reported = false;
-    if (reported)
-        return;
-    reported = true;
-    const Compiler& compiler = TheCompiler();
-    VF_LOG_INFO("grass: %s %s", kShaderCompiler,
-                compiler.disassemble && compiler.assemble ? "available" : "missing; the grass stays still");
+    const std::vector<uint32_t> swaying = WithGrassMotion(code, bytes);
+    if (swaying.empty())
+        VF_LOG_INFO("grass: the grass motion could not be written; the %u-byte grass shader stays still", bytes);
+    else
+        VF_LOG_INFO("grass: wind added to the %u-byte grass shader (%u bytes now)", bytes,
+                    static_cast<unsigned>(swaying.size() * sizeof(uint32_t)));
+    return swaying;
 }
 
 float Clamped(float value, float low, float high)
@@ -326,50 +441,52 @@ float Clamped(float value, float low, float high)
 }
 }
 
-std::string WithoutExponentFloats(const std::string& source)
+std::vector<uint32_t> AssembleShaderBody(const std::string& source)
 {
-    std::string plain;
-    plain.reserve(source.size());
-    for (size_t at = 0; at < source.size();)
-    {
-        if (!StartsANumber(source, at))
-        {
-            plain += source[at++];
-            continue;
-        }
-        char* end = nullptr;
-        const double value = std::strtod(source.c_str() + at, &end);
-        const size_t length = static_cast<size_t>(end - (source.c_str() + at));
-        const std::string written = source.substr(at, length ? length : 1);
-        const bool exponent = written.find_first_of("eE") != std::string::npos;
-        plain += exponent ? PlainDecimal(value) : written;
-        at += written.size();
-    }
-    return plain;
+    std::vector<uint32_t> tokens;
+    for (const std::string& line : Split(source, '\n'))
+        if (!line.empty() && !EncodeInstruction(line, tokens))
+            return {};
+    return tokens;
 }
 
-std::string InjectGrassMotion(const std::string& disassembly)
+const std::vector<uint32_t>& GrassMotionTokens()
 {
-    const size_t anchor = disassembly.find(kInjectionAnchor);
-    if (anchor == std::string::npos)
-        return {};
-    const size_t lineEnd = disassembly.find('\n', anchor);
-    if (lineEnd == std::string::npos)
-        return {};
-    std::string injected = disassembly;
-    injected.insert(lineEnd + 1, kMotionInject);
-    return injected;
+    static const std::vector<uint32_t> tokens = AssembleShaderBody(kMotionInject);
+    return tokens;
 }
 
-bool IsGrassDisassembly(const std::string& disassembly)
+const std::vector<uint32_t>& GrassAnchorTokens()
 {
-    if (disassembly.find(kInjectionAnchor) == std::string::npos ||
-        disassembly.find(kUnitConstant) == std::string::npos || !UsesRegister(disassembly, kBladeTexcoord))
+    static const std::vector<uint32_t> tokens = AssembleShaderBody(kInjectionAnchor);
+    return tokens;
+}
+
+const char* GrassMotionSource()
+{
+    return kMotionInject;
+}
+
+bool IsGrassShader(const uint32_t* code, uint32_t bytes)
+{
+    if (!code || bytes < sizeof(uint32_t))
         return false;
-    for (const char* name : kMotionConstants)
-        if (UsesRegister(disassembly, name))
-            return false;
-    return true;
+    return GrassVerdictOf(code, Instructions(code, bytes / sizeof(uint32_t))).grass;
+}
+
+std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes)
+{
+    const std::vector<uint32_t>& motion = GrassMotionTokens();
+    const size_t count = bytes / sizeof(uint32_t);
+    const std::vector<Instruction> instructions = code ? Instructions(code, count) : std::vector<Instruction>{};
+    const Instruction* anchor = AnchorIn(code, instructions);
+    if (motion.empty() || !anchor || code[0] != kVertexShader3Version)
+        return {};
+    const size_t after = anchor->at + 1 + anchor->length;
+    std::vector<uint32_t> swaying(code, code + after);
+    swaying.insert(swaying.end(), motion.begin(), motion.end());
+    swaying.insert(swaying.end(), code + after, code + count);
+    return swaying;
 }
 
 const std::vector<uint32_t>* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes)
@@ -377,7 +494,6 @@ const std::vector<uint32_t>* SwayingGrassShaderFor(const uint32_t* code, uint32_
     static std::map<uint32_t, std::vector<uint32_t>> built;
     if (!code || bytes == 0)
         return nullptr;
-    ReportCompilerOnce();
     const uint32_t key = CodeHash(code, bytes);
     auto found = built.find(key);
     if (found == built.end())
