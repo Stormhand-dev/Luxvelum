@@ -12,6 +12,9 @@ constexpr float kGrassLayoutAgreement = 0.9f;
 constexpr float kGrassLayoutMinSpan = 0.05f;
 constexpr float kGrassStockTipV = 0.02f;
 constexpr float kGrassStockBaseV = 0.98f;
+constexpr float kGrassCellAgreement = 0.75f;
+constexpr float kGrassCellMinGap = 0.02f;
+constexpr float kGrassNoSecondCell = 2.0f;
 
 struct GrassBladeVertex
 {
@@ -40,14 +43,23 @@ struct GrassBladeLayout
     float meanTipSway = 0.0f;
 };
 
-struct GrassTexcoordWeighting
+struct GrassCellWeighting
 {
-    bool remapped = false;
     float tipV = 0.0f;
     float baseV = 1.0f;
     float offset = 0.0f;
     float scale = 1.0f;
 };
+
+struct GrassTexcoordWeighting
+{
+    bool remapped = false;
+    GrassCellWeighting first;
+    GrassCellWeighting second;
+    float split = kGrassNoSecondCell;
+};
+
+bool SameGrassWeighting(const GrassTexcoordWeighting& a, const GrassTexcoordWeighting& b);
 
 GrassTexcoordWeighting StockGrassWeighting();
 GrassTexcoordWeighting GrassWeightingForBlades(const GrassBladeLayout& layout);

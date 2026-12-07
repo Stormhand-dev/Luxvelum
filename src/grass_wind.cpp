@@ -130,7 +130,7 @@ constexpr float kPartingEdge = 0.0f;
 constexpr float kPartingConeHeight = 0.5f;
 constexpr float kPartingMinHeight = 0.3f;
 
-const char* const kMotionInject = "    dp3 r2.x, c0, r0\n"
+const char* const kMotionRepulsion = "    dp3 r2.x, c0, r0\n"
                                   "    dp3 r2.y, c1, r0\n"
                                   "    add r2.xy, r2, c14\n"
                                   "    mov r4.xy, r2\n"
@@ -151,11 +151,20 @@ const char* const kMotionInject = "    dp3 r2.x, c0, r0\n"
                                   "    mul r3.y, r3.y, r3.z\n"
                                   "    mul r3.y, r3.y, r4.z\n"
                                   "    mul r3.y, r3.y, r2.w\n"
-                                  "    mul r2.xy, r2, r3.y\n"
-                                  "    add r5.z, c13.y, -v3.y\n"
-                                  "    add r5.z, r5.z, c21.z\n"
-                                  "    mul_sat r5.z, r5.z, c21.w\n"
-                                  "    mul r5.z, r5.z, r5.z\n"
+                                  "    mul r2.xy, r2, r3.y\n";
+
+const char* const kOneCellWeighting = "    add r5.z, c13.y, -v3.y\n"
+                                      "    add r5.z, r5.z, c21.z\n"
+                                      "    mul_sat r5.z, r5.z, c21.w\n";
+
+const char* const kTwoCellWeighting = "    add r5.z, c13.y, -v3.y\n"
+                                      "    slt r5.w, c22.z, v3.y\n"
+                                      "    add r3.xy, c22.xy, -c21.zw\n"
+                                      "    mad r3.xy, r5.w, r3.xy, c21.zw\n"
+                                      "    add r5.z, r5.z, r3.x\n"
+                                      "    mul_sat r5.z, r5.z, r3.y\n";
+
+const char* const kMotionSway = "    mul r5.z, r5.z, r5.z\n"
                                   "    mov r5.w, c13.y\n"
                                   "    mad r5.w, r0.z, c20.w, r5.w\n"
                                   "    rcp r5.w, r5.w\n"
@@ -380,30 +389,33 @@ const Instruction* AnchorIn(const uint32_t* code, const std::vector<Instruction>
 struct GrassVerdict
 {
     bool grass = false;
+    bool cellConstantFree = true;
     std::string reason;
 };
 
 GrassVerdict GrassVerdictOf(const uint32_t* code, const std::vector<Instruction>& instructions)
 {
     if (code[0] != kVertexShader30Version)
-        return {false, "not a vs_3_0 shader"};
+        return {false, true, "not a vs_3_0 shader"};
     if (!AnchorIn(code, instructions))
-        return {false, "no view-space step"};
+        return {false, true, "no view-space step"};
     bool unitConstant = false;
     bool bladeTexcoord = false;
+    bool cellConstantFree = true;
     for (const Instruction& instruction : instructions)
         for (const Register& reg : Registers(code, instruction))
         {
+            cellConstantFree &= !(reg.type == kConst && reg.number == kGrassCellConstant);
             unitConstant |= instruction.opcode == kDef && reg.type == kConst && reg.number == kUnitConstant;
             bladeTexcoord |= reg.type == kInput && reg.number == kBladeTexcoord;
             if (reg.type == kConst && reg.number >= kGrassConstantFirst && reg.number <= kGrassConstantLast)
-                return {false, "reads c" + std::to_string(reg.number) + ", which the motion needs"};
+                return {false, true, "reads c" + std::to_string(reg.number) + ", which the motion needs"};
         }
     if (!unitConstant)
-        return {false, "defines no c13"};
+        return {false, true, "defines no c13"};
     if (!bladeTexcoord)
-        return {false, "reads no blade texcoord v3"};
-    return {true, ""};
+        return {false, true, "reads no blade texcoord v3"};
+    return {true, cellConstantFree, ""};
 }
 
 uint32_t CodeHash(const uint32_t* code, uint32_t bytes)
@@ -415,7 +427,7 @@ uint32_t CodeHash(const uint32_t* code, uint32_t bytes)
     return hash;
 }
 
-std::vector<uint32_t> BuildGrassShader(const uint32_t* code, uint32_t bytes)
+SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes)
 {
     const std::vector<Instruction> instructions = Instructions(code, bytes / sizeof(uint32_t));
     if (!AnchorIn(code, instructions))
@@ -425,12 +437,16 @@ std::vector<uint32_t> BuildGrassShader(const uint32_t* code, uint32_t bytes)
                 verdict.grass ? "taken for grass" : "not grass: ", verdict.reason.c_str());
     if (!verdict.grass)
         return {};
-    const std::vector<uint32_t> swaying = WithGrassMotion(code, bytes);
-    if (swaying.empty())
+    SwayingGrassShader swaying;
+    swaying.twoCells = verdict.cellConstantFree;
+    swaying.tokens = WithGrassMotion(code, bytes, swaying.twoCells);
+    if (swaying.tokens.empty())
         VF_LOG_INFO("grass: the grass motion could not be written; the %u-byte grass shader stays still", bytes);
     else
-        VF_LOG_INFO("grass: wind added to the %u-byte grass shader (%u bytes now)", bytes,
-                    static_cast<unsigned>(swaying.size() * sizeof(uint32_t)));
+        VF_LOG_INFO("grass: wind added to the %u-byte grass shader (%u bytes now), %s", bytes,
+                    static_cast<unsigned>(swaying.tokens.size() * sizeof(uint32_t)),
+                    swaying.twoCells ? "two blade rows weighed apart through c22"
+                                     : "one blade row weighed, since the shader reads c22");
     return swaying;
 }
 
@@ -449,21 +465,22 @@ std::vector<uint32_t> AssembleShaderBody(const std::string& source)
     return tokens;
 }
 
-const std::vector<uint32_t>& GrassMotionTokens()
+std::string GrassMotionSource(bool twoCells)
 {
-    static const std::vector<uint32_t> tokens = AssembleShaderBody(kMotionInject);
-    return tokens;
+    return std::string(kMotionRepulsion) + (twoCells ? kTwoCellWeighting : kOneCellWeighting) + kMotionSway;
+}
+
+const std::vector<uint32_t>& GrassMotionTokens(bool twoCells)
+{
+    static const std::vector<uint32_t> oneCell = AssembleShaderBody(GrassMotionSource(false));
+    static const std::vector<uint32_t> twoCell = AssembleShaderBody(GrassMotionSource(true));
+    return twoCells ? twoCell : oneCell;
 }
 
 const std::vector<uint32_t>& GrassAnchorTokens()
 {
     static const std::vector<uint32_t> tokens = AssembleShaderBody(kInjectionAnchor);
     return tokens;
-}
-
-const char* GrassMotionSource()
-{
-    return kMotionInject;
 }
 
 bool IsGrassShader(const uint32_t* code, uint32_t bytes)
@@ -473,9 +490,9 @@ bool IsGrassShader(const uint32_t* code, uint32_t bytes)
     return GrassVerdictOf(code, Instructions(code, bytes / sizeof(uint32_t))).grass;
 }
 
-std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes)
+std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool twoCells)
 {
-    const std::vector<uint32_t>& motion = GrassMotionTokens();
+    const std::vector<uint32_t>& motion = GrassMotionTokens(twoCells);
     const size_t count = bytes / sizeof(uint32_t);
     const std::vector<Instruction> instructions = code ? Instructions(code, count) : std::vector<Instruction>{};
     const Instruction* anchor = AnchorIn(code, instructions);
@@ -500,16 +517,16 @@ float GrassSwayWeightAt(float texcoordV)
     return above * above;
 }
 
-const std::vector<uint32_t>* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes)
+const SwayingGrassShader* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes)
 {
-    static std::map<uint32_t, std::vector<uint32_t>> built;
+    static std::map<uint32_t, SwayingGrassShader> built;
     if (!code || bytes == 0)
         return nullptr;
     const uint32_t key = CodeHash(code, bytes);
     auto found = built.find(key);
     if (found == built.end())
         found = built.emplace(key, BuildGrassShader(code, bytes)).first;
-    return found->second.empty() ? nullptr : &found->second;
+    return found->second.tokens.empty() ? nullptr : &found->second;
 }
 
 void GrassWindConstants(const GrassWindFrame& frame, const GrassWindTuning& tuning,
