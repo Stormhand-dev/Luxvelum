@@ -1,11 +1,12 @@
-## What's new in v1.4.0
+## What's new in v1.4.1
 
-- **Brightness, contrast and gamma on the login, character and loading screens.** These screens have no 3D world,
-  so the World image settings now change the whole screen there, interface included. Every loading screen counts,
-  the first one after Enter World as well as those of portals, instances and teleports. In the game nothing changes:
-  only the world is adjusted and the interface keeps its colours.
-- **Separate settings for those screens.** Under World image, the new "Login, character and loading screens" part
-  has a "Same as the world" box. Untick it to give these screens their own brightness, contrast and gamma, so a dark,
-  contrasty world can keep lighter menus. The shipped settings use their own values: brightness 0.45, contrast 0.55.
+- **Grass wind works under Proton and Wine again.** Luxvelum now writes the grass sway straight into the bytecode of
+  the client's grass shader. It no longer passes the shader through a disassembler, whose Wine build gave back text
+  that could not be read again, so on some Proton and Wine setups the grass never moved.
+- **Project Reforged's tall grass sways.** Its blades are curved models cut from a texture atlas, so the old rule,
+  which took the wind from where a vertex sits in the texture, left most of them still while only the small blades
+  moved. The wind now follows each vertex's height in its own blade: the base stays rooted and the upper part sways.
+  This also stops Blizzard's own grass from moving at its base. On graphics drivers without vertex textures
+  (AMD's native Direct3D 9 drivers), the grass keeps the previous wind.
 
-Tested in game by the owner on 2026-12-04.
+Tested in game by the owner on 2026-12-07 (Windows, DXVK).
