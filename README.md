@@ -1706,6 +1706,14 @@ and squared, as before). A flipped v gets a negative scale. Blizzard's layout (t
 more), blades without a clear direction and textures whose buffers cannot be read keep the stock weighting. Each weighed
 texture logs a "grass blades:" line with the layout and the decision.
 
+Mulgore's main grass texture (1.2-yard blades, tips at v 0.02 to 0.93) packs two blade rows, v 0.02 to 0.42 and 0.55 to
+0.99, with a gap between them (2026-12-06); the owner saw its large blades stand still while the small ones swayed. Such
+a texture, two rows at least 0.02 apart in v and at least 75% of its upright triangles with the tip lower in v, gets one
+weighting per row: c21.zw keep the upper row's offset and scale, c22 holds the lower row's and the split in the middle
+of the gap, and the motion picks the row with `slt r5.w, c22.z, v3.y`. A grass shader that reads c22 itself keeps the
+one-row motion. c22 is kept and given back to the client like c14..c21. Rows that touch cannot be told apart by v, since
+a vertex on the shared edge is the base of one blade and the tip of the next.
+
 The motion reads its wind, the camera and the parting unit from c14..c21. The module wrote them into the engine's
 constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every
 client write that touches c14..c21 while one is, and puts back the client's last values there when another shader
