@@ -1693,31 +1693,35 @@ Only vs_3_0 shaders are taken, since the motion's one-source `sincos` exists onl
 taken nor spliced. Every shader with the anchor that is not taken has its reason logged: not vs_3_0, a read of one of
 c14..c21 (named), no `def c13` or no read of v3.
 
-The motion weighs the wind by the blade texcoord: full at v = 0, nothing from v = 0.7 on, as on Blizzard's ground
-clutter whose tips sit at v = 0. On the owner's client (2026-12-06, Mulgore) the tall grass of Project Reforged parted
-around his character, so it is drawn by the 844-byte grass shader, yet it never swayed. Read from the grass vertex
-buffers (pool 0, usage 0x208, texcoord0), its 1.4-yard blades keep their tips at v 0.39 to 0.87 and their bases at v
-0.56 to 1.00, every tip lower in v than its base: the blades sit in the lower part of a 512x512 texture and their tips
-got a wind weight of 0.02 on average. Luxvelum therefore weighs each grass texture once, on its first draw
-(`src/grass_blade_survey`): it walks the draw's triangles, takes the highest and lowest corner of each and, when at
-least 90% of the upright triangles agree on the direction, maps the lowest tip v to the full wind and the highest base v
-to none by writing the offset and scale of c21.zw before each draw of that texture (`(1 - v + c21.z) * c21.w`, saturated
-and squared, as before). A flipped v gets a negative scale. Blizzard's layout (tips at v 0.02 or less, bases at 0.98 or
-more), blades without a clear direction and textures whose buffers cannot be read keep the stock weighting. Each weighed
-texture logs a "grass blades:" line with the layout and the decision.
+Stock ground clutter puts each blade's tip at v = 0 and its base at v = 1, and the module weighs the wind by that
+texcoord: full at v = 0, nothing from v = 0.7 on (`(1 - v + c21.z) * c21.w`, saturated and squared). Project
+Reforged's grass breaks that rule. On the owner's client (2026-12-06, Mulgore) its tall grass parted around his
+character, so the 844-byte grass shader draws it, yet it never swayed. Test builds that painted the grass with its
+wind weight, then with c22, then with stripes of `frac(4 * u)` and `frac(4 * v)` (2026-12-07) settled why. The
+constants reached the GPU unchanged; the blades are curved 3D meshes cut from an atlas, a blade's top lying anywhere
+from v 0.39 to 0.75 and its base near v 1.0. A remap of v per texture (one row, then two rows through c22, tried in
+the test builds before) gave the tops almost no wind, and the vertices the survey logged showed why no rule in v alone
+can hold for such an atlas: one top at (u 0.836, v 0.605, 1.5 yd up), another blade's at (u 0.416, v 0.386).
 
-Mulgore's main grass texture (1.2-yard blades, tips at v 0.02 to 0.93) packs two blade rows, v 0.02 to 0.42 and 0.55 to
-0.99, with a gap between them (2026-12-06); the owner saw its large blades stand still while the small ones swayed. Such
-a texture, two rows at least 0.02 apart in v and at least 75% of its upright triangles with the tip lower in v, gets one
-weighting per row: c21.zw keep the upper row's offset and scale, c22 holds the lower row's and the split in the middle
-of the gap, and the motion picks the row with `slt r5.w, c22.z, v3.y`. A grass shader that reads c22 itself keeps the
-one-row motion. c22 is kept and given back to the client like c14..c21. Rows that touch cannot be told apart by v, since
-a vertex on the shared edge is the base of one blade and the tip of the next.
+The wind is therefore weighed by each vertex's height in its own blade (`src/grass_blade_survey`). For the first eight
+distinct draws of each grass texture (stage 0), Luxvelum reads the draw's vertices (position and the texcoord the
+shader declares as v3) and indices, joins triangles that share a vertex or a corner within 1 mm into blades (a blade cut
+at a texcoord seam stays one), and gives each vertex `(z - lowest) / (highest - lowest)` of its blade. The lowest 30%
+stays still, as before, and blades less than 0.05 yd tall get no wind. The weights go into a 256x256 R32F texture over
+the texture's uv: each vertex's texel takes the mean of the weights that land there, an empty texel next to weighed
+ones the mean of those, and the rest the stock weight of its v. The motion reads that map with `texldl` through
+vertex sampler 0 (`D3DVERTEXTEXTURESAMPLER0`, point sampling, wrapped like the texture) and squares the weight as
+before; the splice declares `dcl_2d s0` right after the version token. The device wrapper binds the map of the bound
+stage-0 texture before every indexed grass draw and unbinds it when another shader is bound. Each surveyed draw logs a
+"grass blades:" line with its blades, the tallest and the texels the map holds. Where the device reads no R32F vertex
+textures (`CheckDeviceFormat` with `D3DUSAGE_QUERY_VERTEXTEXTURE`, as on AMD's native Direct3D 9 drivers), or the
+grass shader samples a texture itself, the motion keeps the stock weighting by v; the log says which.
 
 The motion reads its wind, the camera and the parting unit from c14..c21. The module wrote them into the engine's
 constant block; Luxvelum writes them to the device whenever a swaying grass shader is bound and again after every
 client write that touches c14..c21 while one is, and puts back the client's last values there when another shader
-is bound. The survey build showed why: the client uploads whole blocks through c14..c21 (c2..c33, c6..c216) for
+is bound. Each indexed draw also checks the vertex shader actually bound, and logs it when the client bound or
+unbound the grass shader without `SetVertexShader` passing through the wrapper. The survey build showed why: the client uploads whole blocks through c14..c21 (c2..c33, c6..c216) for
 most of its shaders. The camera position is read when the grass shader is bound, so the world position the motion
 rebuilds matches the view of the same frame; the parting follows the unit the camera follows
 (`client_camera_focus`), and stops where that address could not be verified. `GrassWind`, `GrassWindStrength` and

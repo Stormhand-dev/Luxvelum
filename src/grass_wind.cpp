@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <map>
 
 namespace
@@ -52,12 +53,6 @@ constexpr float kMinWavelength = 0.1f;
 constexpr float kMinShape = 0.01f;
 
 constexpr uint32_t kEndToken = 0x0000FFFFu;
-constexpr uint32_t kDebugPaint[] = {
-    0x03000002u, 0x80010005u, 0x90000003u, 0x90000003u, 0x03000002u, 0x80010005u, 0x80000005u, 0x80000005u,
-    0x02000013u, 0x80010005u, 0x80000005u, 0x03000002u, 0x80020005u, 0x90550003u, 0x90550003u, 0x03000002u,
-    0x80020005u, 0x80550005u, 0x80550005u, 0x02000013u, 0x80020005u, 0x80550005u, 0x02000001u, 0xE0030001u,
-    0x80E40005u, 0x02000001u, 0xE0040001u, 0xA000000Du,
-};
 constexpr uint32_t kOpcodeMask = 0xFFFFu;
 constexpr uint32_t kCommentOpcode = 0xFFFEu;
 constexpr unsigned kCommentLengthShift = 16;
@@ -90,6 +85,7 @@ enum Opcode : uint32_t
     kRsq = 0x07,
     kDp3 = 0x08,
     kSlt = 0x0C,
+    kTexLdl = 0x5F,
     kFrc = 0x13,
     kDcl = 0x1F,
     kSinCos = 0x25,
@@ -103,6 +99,7 @@ enum RegisterType : uint32_t
     kTemp = 0,
     kInput = 1,
     kConst = 2,
+    kSampler = 10,
 };
 
 struct Mnemonic
@@ -115,6 +112,7 @@ struct Mnemonic
 constexpr Mnemonic kMnemonics[] = {
     {"mov", kMov, 1}, {"add", kAdd, 2}, {"mad", kMad, 3}, {"mul", kMul, 2},      {"rcp", kRcp, 1},
     {"rsq", kRsq, 1}, {"dp3", kDp3, 2}, {"slt", kSlt, 2}, {"frc", kFrc, 1}, {"sincos", kSinCos, 1},
+    {"texldl", kTexLdl, 2},
 };
 
 struct RegisterLetter
@@ -123,7 +121,7 @@ struct RegisterLetter
     RegisterType type;
 };
 
-constexpr RegisterLetter kRegisterLetters[] = {{'r', kTemp}, {'v', kInput}, {'c', kConst}};
+constexpr RegisterLetter kRegisterLetters[] = {{'r', kTemp}, {'v', kInput}, {'c', kConst}, {'s', kSampler}};
 
 constexpr float kWindHeadingDegrees = 45.0f;
 constexpr float kWindSpeed = 3.0f;
@@ -166,16 +164,17 @@ const char* const kMotionRepulsion = "    dp3 r2.x, c0, r0\n"
                                   "    mul r3.y, r3.y, r2.w\n"
                                   "    mul r2.xy, r2, r3.y\n";
 
-const char* const kOneCellWeighting = "    add r5.z, c13.y, -v3.y\n"
-                                      "    add r5.z, r5.z, c21.z\n"
-                                      "    mul_sat r5.z, r5.z, c21.w\n";
+const char* const kStockWeighting = "    add r5.z, c13.y, -v3.y\n"
+                                    "    add r5.z, r5.z, c21.z\n"
+                                    "    mul_sat r5.z, r5.z, c21.w\n";
 
-const char* const kTwoCellWeighting = "    add r5.z, c13.y, -v3.y\n"
-                                      "    slt r5.w, c22.z, v3.y\n"
-                                      "    add r3.xy, c22.xy, -c21.zw\n"
-                                      "    mad r3.xy, r5.w, r3.xy, c21.zw\n"
-                                      "    add r5.z, r5.z, r3.x\n"
-                                      "    mul_sat r5.z, r5.z, r3.y\n";
+const char* const kSampledWeighting = "    mov r5, c13.x\n"
+                                      "    mov r5.xy, v3\n"
+                                      "    texldl r5, r5, s0\n"
+                                      "    mov r5.z, r5.x\n";
+
+const char* const kWeightSamplerDeclaration = "    dcl_2d s0\n";
+constexpr uint32_t kWeightSamplerDeclarationTokens[] = {0x0200001Fu, 0x90000000u, 0xA00F0800u};
 
 const char* const kMotionSway = "    mul r5.z, r5.z, r5.z\n"
                                   "    mov r5.w, c13.y\n"
@@ -402,7 +401,7 @@ const Instruction* AnchorIn(const uint32_t* code, const std::vector<Instruction>
 struct GrassVerdict
 {
     bool grass = false;
-    bool cellConstantFree = true;
+    bool samplerFree = true;
     bool grassLike = false;
     std::string reason;
 };
@@ -412,7 +411,7 @@ struct ShaderInputs
     bool unitConstant = false;
     bool bladeTexcoord = false;
     bool skinned = false;
-    bool cellConstantFree = true;
+    bool samplerFree = true;
     std::vector<uint32_t> motionConstantsRead;
 };
 
@@ -429,7 +428,7 @@ ShaderInputs InputsOf(const uint32_t* code, const std::vector<Instruction>& inst
         }
         for (const Register& reg : Registers(code, instruction))
         {
-            inputs.cellConstantFree &= !(reg.type == kConst && reg.number == kGrassCellConstant);
+            inputs.samplerFree &= reg.type != kSampler;
             inputs.unitConstant |= instruction.opcode == kDef && reg.type == kConst && reg.number == kUnitConstant;
             inputs.bladeTexcoord |= reg.type == kInput && reg.number == kBladeTexcoord;
             if (reg.type == kConst && reg.number >= kGrassConstantFirst && reg.number <= kGrassConstantLast &&
@@ -466,7 +465,7 @@ GrassVerdict GrassVerdictOf(const uint32_t* code, const std::vector<Instruction>
         return {false, true, false, "defines no c13"};
     if (!inputs.bladeTexcoord)
         return {false, true, false, "reads no blade texcoord v3"};
-    return {true, inputs.cellConstantFree, true, ""};
+    return {true, inputs.samplerFree, true, ""};
 }
 
 uint32_t CodeHash(const uint32_t* code, uint32_t bytes)
@@ -515,7 +514,7 @@ void LogShaderTokens(const uint32_t* code, uint32_t bytes)
     }
 }
 
-SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes)
+SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes, bool vertexTextures)
 {
     const std::vector<Instruction> instructions = Instructions(code, bytes / sizeof(uint32_t));
     if (!AnchorIn(code, instructions))
@@ -531,19 +530,19 @@ SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes)
     TakenBladeInput() = input;
     VF_LOG_INFO("grass: the blade texcoord v3 is declared with usage %u index %u%s", input.usage, input.usageIndex,
                 input.found ? "" : " (no dcl found)");
-    LogShaderTokens(code, bytes);
     SwayingGrassShader swaying;
-    swaying.twoCells = verdict.cellConstantFree;
-    swaying.tokens = WithGrassMotion(code, bytes, swaying.twoCells);
-    if (!swaying.tokens.empty())
-        swaying.tokens.insert(swaying.tokens.end() - 1, std::begin(kDebugPaint), std::end(kDebugPaint));
+    swaying.sampledWeights = vertexTextures && verdict.samplerFree;
+    swaying.tokens = WithGrassMotion(code, bytes, swaying.sampledWeights);
     if (swaying.tokens.empty())
         VF_LOG_INFO("grass: the grass motion could not be written; the %u-byte grass shader stays still", bytes);
     else
         VF_LOG_INFO("grass: wind added to the %u-byte grass shader (%u bytes now), %s", bytes,
                     static_cast<unsigned>(swaying.tokens.size() * sizeof(uint32_t)),
-                    swaying.twoCells ? "two blade rows weighed apart through c22"
-                                     : "one blade row weighed, since the shader reads c22");
+                    swaying.sampledWeights ? "each vertex weighed by its height in its blade, read from a weight "
+                                             "map of the grass texture"
+                    : vertexTextures       ? "weighed by its texcoord v, since the shader samples a texture itself"
+                                           : "weighed by its texcoord v, since the device reads no R32F vertex "
+                                             "textures");
     return swaying;
 }
 
@@ -562,16 +561,21 @@ std::vector<uint32_t> AssembleShaderBody(const std::string& source)
     return tokens;
 }
 
-std::string GrassMotionSource(bool twoCells)
+std::string GrassMotionSource(bool sampledWeights)
 {
-    return std::string(kMotionRepulsion) + (twoCells ? kTwoCellWeighting : kOneCellWeighting) + kMotionSway;
+    return std::string(kMotionRepulsion) + (sampledWeights ? kSampledWeighting : kStockWeighting) + kMotionSway;
 }
 
-const std::vector<uint32_t>& GrassMotionTokens(bool twoCells)
+const std::vector<uint32_t>& GrassMotionTokens(bool sampledWeights)
 {
-    static const std::vector<uint32_t> oneCell = AssembleShaderBody(GrassMotionSource(false));
-    static const std::vector<uint32_t> twoCell = AssembleShaderBody(GrassMotionSource(true));
-    return twoCells ? twoCell : oneCell;
+    static const std::vector<uint32_t> stock = AssembleShaderBody(GrassMotionSource(false));
+    static const std::vector<uint32_t> sampled = AssembleShaderBody(GrassMotionSource(true));
+    return sampledWeights ? sampled : stock;
+}
+
+const char* GrassWeightSamplerSource()
+{
+    return kWeightSamplerDeclaration;
 }
 
 const std::vector<uint32_t>& GrassAnchorTokens()
@@ -587,9 +591,9 @@ bool IsGrassShader(const uint32_t* code, uint32_t bytes)
     return GrassVerdictOf(code, Instructions(code, bytes / sizeof(uint32_t))).grass;
 }
 
-std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool twoCells)
+std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool sampledWeights)
 {
-    const std::vector<uint32_t>& motion = GrassMotionTokens(twoCells);
+    const std::vector<uint32_t>& motion = GrassMotionTokens(sampledWeights);
     const size_t count = bytes / sizeof(uint32_t);
     const std::vector<Instruction> instructions = code ? Instructions(code, count) : std::vector<Instruction>{};
     const Instruction* anchor = AnchorIn(code, instructions);
@@ -597,6 +601,9 @@ std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool
         return {};
     const size_t after = anchor->at + 1 + anchor->length;
     std::vector<uint32_t> swaying(code, code + after);
+    if (sampledWeights)
+        swaying.insert(swaying.begin() + 1, std::begin(kWeightSamplerDeclarationTokens),
+                       std::end(kWeightSamplerDeclarationTokens));
     swaying.insert(swaying.end(), motion.begin(), motion.end());
     swaying.insert(swaying.end(), code + after, code + count);
     return swaying;
@@ -619,15 +626,15 @@ float GrassSwayWeightAt(float texcoordV)
     return above * above;
 }
 
-const SwayingGrassShader* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes)
+const SwayingGrassShader* SwayingGrassShaderFor(const uint32_t* code, uint32_t bytes, bool vertexTextures)
 {
-    static std::map<uint32_t, SwayingGrassShader> built;
+    static std::map<std::pair<uint32_t, bool>, SwayingGrassShader> built;
     if (!code || bytes == 0)
         return nullptr;
-    const uint32_t key = CodeHash(code, bytes);
+    const std::pair<uint32_t, bool> key(CodeHash(code, bytes), vertexTextures);
     auto found = built.find(key);
     if (found == built.end())
-        found = built.emplace(key, BuildGrassShader(code, bytes)).first;
+        found = built.emplace(key, BuildGrassShader(code, bytes, vertexTextures)).first;
     return found->second.tokens.empty() ? nullptr : &found->second;
 }
 
