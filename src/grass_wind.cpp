@@ -532,6 +532,8 @@ SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes)
     SwayingGrassShader swaying;
     swaying.twoCells = verdict.cellConstantFree;
     swaying.tokens = WithGrassMotion(code, bytes, swaying.twoCells);
+    if (!swaying.tokens.empty())
+        swaying.tokens.insert(swaying.tokens.end() - 1, {kMovOpcodeOfLength2, kColourOutputXyz, kWeightSourceZ});
     if (swaying.tokens.empty())
         VF_LOG_INFO("grass: the grass motion could not be written; the %u-byte grass shader stays still", bytes);
     else
@@ -593,9 +595,7 @@ std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool
     const size_t after = anchor->at + 1 + anchor->length;
     std::vector<uint32_t> swaying(code, code + after);
     swaying.insert(swaying.end(), motion.begin(), motion.end());
-    swaying.insert(swaying.end(), code + after, code + count - 1);
-    swaying.insert(swaying.end(), {kMovOpcodeOfLength2, kColourOutputXyz, kWeightSourceZ});
-    swaying.push_back(code[count - 1]);
+    swaying.insert(swaying.end(), code + after, code + count);
     return swaying;
 }
 
