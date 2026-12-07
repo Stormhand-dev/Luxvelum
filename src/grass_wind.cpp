@@ -37,6 +37,8 @@ constexpr uint32_t kDclUsageMask = 0x1Fu;
 constexpr unsigned kDclUsageIndexShift = 16;
 constexpr uint32_t kDclUsageIndexMask = 0xFu;
 constexpr size_t kLoggedTokensPerLine = 16;
+constexpr uint32_t kBlendWeightUsage = 1;
+constexpr uint32_t kBlendIndicesUsage = 2;
 constexpr uint32_t kFnvOffset = 2166136261u;
 constexpr uint32_t kFnvPrime = 16777619u;
 constexpr float kTwoPi = 6.2831853f;
@@ -395,32 +397,70 @@ struct GrassVerdict
 {
     bool grass = false;
     bool cellConstantFree = true;
+    bool grassLike = false;
     std::string reason;
 };
+
+struct ShaderInputs
+{
+    bool unitConstant = false;
+    bool bladeTexcoord = false;
+    bool skinned = false;
+    bool cellConstantFree = true;
+    std::vector<uint32_t> motionConstantsRead;
+};
+
+ShaderInputs InputsOf(const uint32_t* code, const std::vector<Instruction>& instructions)
+{
+    ShaderInputs inputs;
+    for (const Instruction& instruction : instructions)
+    {
+        if (instruction.opcode == kDcl && instruction.length >= 2 &&
+            RegisterOf(code[instruction.at + 2]).type == kInput)
+        {
+            const uint32_t usage = code[instruction.at + 1] & kDclUsageMask;
+            inputs.skinned |= usage == kBlendWeightUsage || usage == kBlendIndicesUsage;
+        }
+        for (const Register& reg : Registers(code, instruction))
+        {
+            inputs.cellConstantFree &= !(reg.type == kConst && reg.number == kGrassCellConstant);
+            inputs.unitConstant |= instruction.opcode == kDef && reg.type == kConst && reg.number == kUnitConstant;
+            inputs.bladeTexcoord |= reg.type == kInput && reg.number == kBladeTexcoord;
+            if (reg.type == kConst && reg.number >= kGrassConstantFirst && reg.number <= kGrassConstantLast &&
+                std::find(inputs.motionConstantsRead.begin(), inputs.motionConstantsRead.end(), reg.number) ==
+                    inputs.motionConstantsRead.end())
+                inputs.motionConstantsRead.push_back(reg.number);
+        }
+    }
+    std::sort(inputs.motionConstantsRead.begin(), inputs.motionConstantsRead.end());
+    return inputs;
+}
+
+std::string ConstantList(const std::vector<uint32_t>& numbers)
+{
+    std::string text;
+    for (uint32_t number : numbers)
+        text += (text.empty() ? "c" : ", c") + std::to_string(number);
+    return text;
+}
 
 GrassVerdict GrassVerdictOf(const uint32_t* code, const std::vector<Instruction>& instructions)
 {
     if (code[0] != kVertexShader30Version)
-        return {false, true, "not a vs_3_0 shader"};
+        return {false, true, false, "not a vs_3_0 shader"};
     if (!AnchorIn(code, instructions))
-        return {false, true, "no view-space step"};
-    bool unitConstant = false;
-    bool bladeTexcoord = false;
-    bool cellConstantFree = true;
-    for (const Instruction& instruction : instructions)
-        for (const Register& reg : Registers(code, instruction))
-        {
-            cellConstantFree &= !(reg.type == kConst && reg.number == kGrassCellConstant);
-            unitConstant |= instruction.opcode == kDef && reg.type == kConst && reg.number == kUnitConstant;
-            bladeTexcoord |= reg.type == kInput && reg.number == kBladeTexcoord;
-            if (reg.type == kConst && reg.number >= kGrassConstantFirst && reg.number <= kGrassConstantLast)
-                return {false, true, "reads c" + std::to_string(reg.number) + ", which the motion needs"};
-        }
-    if (!unitConstant)
-        return {false, true, "defines no c13"};
-    if (!bladeTexcoord)
-        return {false, true, "reads no blade texcoord v3"};
-    return {true, cellConstantFree, ""};
+        return {false, true, false, "no view-space step"};
+    const ShaderInputs inputs = InputsOf(code, instructions);
+    const bool grassLike = inputs.unitConstant && inputs.bladeTexcoord && !inputs.skinned;
+    if (!inputs.motionConstantsRead.empty())
+        return {false, true, grassLike,
+                "reads " + ConstantList(inputs.motionConstantsRead) + ", which the motion needs" +
+                    (grassLike ? "; defines c13, reads v3 and is not skinned, like the grass shader" : "")};
+    if (!inputs.unitConstant)
+        return {false, true, false, "defines no c13"};
+    if (!inputs.bladeTexcoord)
+        return {false, true, false, "reads no blade texcoord v3"};
+    return {true, inputs.cellConstantFree, true, ""};
 }
 
 uint32_t CodeHash(const uint32_t* code, uint32_t bytes)
@@ -477,6 +517,8 @@ SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes)
     const GrassVerdict verdict = GrassVerdictOf(code, instructions);
     VF_LOG_INFO("grass: the %u-byte vertex shader moves its vertices with \"%s\"; %s%s", bytes, kInjectionAnchor,
                 verdict.grass ? "taken for grass" : "not grass: ", verdict.reason.c_str());
+    if (verdict.grassLike && !verdict.grass)
+        LogShaderTokens(code, bytes);
     if (!verdict.grass)
         return {};
     const GrassBladeInput input = BladeInputOf(code, instructions);
