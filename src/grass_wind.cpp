@@ -53,8 +53,12 @@ constexpr float kMinShape = 0.01f;
 
 constexpr uint32_t kEndToken = 0x0000FFFFu;
 constexpr uint32_t kMovOpcodeOfLength2 = 0x02000001u;
-constexpr uint32_t kColourOutputXyz = 0xE0070001u;
+constexpr uint32_t kColourOutputX = 0xE0010001u;
+constexpr uint32_t kColourOutputY = 0xE0020001u;
+constexpr uint32_t kColourOutputZ = 0xE0040001u;
+constexpr uint32_t kCellSplitSource = 0xA0AA0016u;
 constexpr uint32_t kWeightSourceZ = 0x80AA0005u;
+constexpr uint32_t kZeroSource = 0xA000000Du;
 constexpr uint32_t kOpcodeMask = 0xFFFFu;
 constexpr uint32_t kCommentOpcode = 0xFFFEu;
 constexpr unsigned kCommentLengthShift = 16;
@@ -533,7 +537,9 @@ SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes)
     swaying.twoCells = verdict.cellConstantFree;
     swaying.tokens = WithGrassMotion(code, bytes, swaying.twoCells);
     if (!swaying.tokens.empty())
-        swaying.tokens.insert(swaying.tokens.end() - 1, {kMovOpcodeOfLength2, kColourOutputXyz, kWeightSourceZ});
+        swaying.tokens.insert(swaying.tokens.end() - 1,
+                              {kMovOpcodeOfLength2, kColourOutputX, kCellSplitSource, kMovOpcodeOfLength2,
+                               kColourOutputY, kWeightSourceZ, kMovOpcodeOfLength2, kColourOutputZ, kZeroSource});
     if (swaying.tokens.empty())
         VF_LOG_INFO("grass: the grass motion could not be written; the %u-byte grass shader stays still", bytes);
     else
