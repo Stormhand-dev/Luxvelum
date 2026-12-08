@@ -441,6 +441,11 @@ void UseTestForeverLookFrame(const ForeverLookFrame& frame)
     g_worldGradedSincePresent = false;
 }
 
+bool OnGlueScreens()
+{
+    return g_glueScreens.onGlueScreens();
+}
+
 void UseTestGlueScreens(bool onGlueScreens)
 {
     g_testOnGlueScreens = onGlueScreens;

@@ -1713,7 +1713,15 @@ ones the mean of those, and the rest the stock weight of its v. The motion reads
 vertex sampler 0 (`D3DVERTEXTEXTURESAMPLER0`, point sampling, wrapped like the texture) and squares the weight as
 before; the splice declares `dcl_2d s0` right after the version token. The device wrapper binds the map of the bound
 stage-0 texture before every indexed grass draw and unbinds it when another shader is bound. Each surveyed draw logs a
-"grass blades:" line with its blades, the tallest and the texels the map holds. Where the device reads no R32F vertex
+"grass blades:" line with its blades, the tallest, the texels the map holds and the milliseconds it took.
+
+v1.4.1 froze the client for about ten seconds after each loading screen (a player's log of 2026-12-07: 48 surveys, one
+every 0.3 to 0.4 s, from 22:00:10 to 22:00:19). The grass vertex and index buffers are dynamic (usage 0x208), and a
+read-only lock of a dynamic buffer waits until the GPU has finished every draw that uses it; the survey also locked
+everything from the buffer's first vertex to the highest index. Since v1.4.2 the survey locks dynamic buffers with
+`D3DLOCK_READONLY | D3DLOCK_NOOVERWRITE`, which reads what the client wrote before the draw without that wait, locks
+only the vertices the draw's indices reach, and surveys at most one draw per frame. The grass textures load anew after
+each loading screen, so the weight maps are forgotten there. Where the device reads no R32F vertex
 textures (`CheckDeviceFormat` with `D3DUSAGE_QUERY_VERTEXTEXTURE`, as on AMD's native Direct3D 9 drivers), or the
 grass shader samples a texture itself, the motion keeps the stock weighting by v; the log says which.
 
