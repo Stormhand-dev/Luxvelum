@@ -4,6 +4,7 @@
 #include "log.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -19,6 +20,7 @@ namespace
 {
 constexpr size_t kMaxWeighedGrassTextures = 256;
 constexpr size_t kSurveyedGrassDraws = 8;
+constexpr unsigned kGrassSurveysPerFrame = 1;
 constexpr UINT kDeclarationCapacity = MAXD3DDECLLENGTH + 1;
 constexpr unsigned kHalfExponentBias = 15;
 constexpr unsigned kFloatExponentBias = 127;
@@ -43,6 +45,8 @@ struct GrassSurveyState
 {
     std::unordered_map<const void*, WeighedTexture> weighed;
     IDirect3DTexture9* stock = nullptr;
+    unsigned surveysThisFrame = 0;
+    bool onGlueScreens = false;
     bool unindexedNoted = false;
     bool declarationLogged = false;
 };
@@ -165,7 +169,8 @@ bool ReadIndices(IDirect3DDevice9* dev, INT baseVertex, UINT startIndex, UINT co
         return false;
     const UINT size = desc.Format == D3DFMT_INDEX32 ? 4 : 2;
     void* locked = nullptr;
-    if (FAILED(buffer.p->Lock(startIndex * size, count * size, &locked, D3DLOCK_READONLY)) || !locked)
+    if (FAILED(buffer.p->Lock(startIndex * size, count * size, &locked, GrassSurveyLockFlags(desc.Usage))) ||
+        !locked)
         return false;
     std::vector<unsigned char> raw(static_cast<size_t>(count) * size);
     const bool copied = CopyLocked(raw.data(), locked, raw.size());
@@ -191,7 +196,7 @@ bool ReadBlades(IDirect3DVertexBuffer9* buffer, UINT streamOffset, UINT stride, 
         return false;
     void* locked = nullptr;
     const UINT bytes = vertexCount * stride;
-    if (FAILED(buffer->Lock(streamOffset, bytes, &locked, D3DLOCK_READONLY)) || !locked)
+    if (FAILED(buffer->Lock(streamOffset, bytes, &locked, GrassSurveyLockFlags(desc.Usage))) || !locked)
         return false;
     std::vector<unsigned char> raw(bytes);
     const bool copied = CopyLocked(raw.data(), locked, raw.size());
@@ -211,6 +216,17 @@ bool ReadBlades(IDirect3DVertexBuffer9* buffer, UINT streamOffset, UINT stride, 
             return false;
     }
     return true;
+}
+
+bool ReadUsedBlades(IDirect3DVertexBuffer9* buffer, UINT streamOffset, UINT stride, const VertexElement& position,
+                    const VertexElement& texcoord, std::vector<uint32_t>& indices,
+                    std::vector<GrassBladeVertex>& vertices)
+{
+    const GrassVertexRange range = RebasedGrassIndices(indices);
+    const uint64_t offset = static_cast<uint64_t>(streamOffset) + static_cast<uint64_t>(range.first) * stride;
+    if (offset > UINT_MAX)
+        return false;
+    return ReadBlades(buffer, static_cast<UINT>(offset), stride, position, texcoord, range.count, vertices);
 }
 
 void TextureSize(IDirect3DBaseTexture9* texture, UINT& width, UINT& height)
@@ -280,6 +296,17 @@ std::vector<uint32_t> BladeOfEachVertex(const std::vector<GrassBladeVertex>& ver
     for (uint32_t i = 0; i < vertices.size(); ++i)
         parents[i] = Root(parents, i);
     return parents;
+}
+
+double MillisecondsSince(const LARGE_INTEGER& start)
+{
+    LARGE_INTEGER now = {};
+    LARGE_INTEGER frequency = {};
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    return frequency.QuadPart ? 1000.0 * static_cast<double>(now.QuadPart - start.QuadPart) /
+                                    static_cast<double>(frequency.QuadPart)
+                              : 0.0;
 }
 
 int TexelIndex(float coordinate)
@@ -362,10 +389,20 @@ IDirect3DTexture9* StockTexture(IDirect3DDevice9* dev)
     return state.stock;
 }
 
+void ForgetWeighedTextures(GrassSurveyState& state)
+{
+    for (auto& weighed : state.weighed)
+        if (weighed.second.texture)
+            weighed.second.texture->Release();
+    state.weighed.clear();
+}
+
 bool SurveyDraw(IDirect3DDevice9* dev, IDirect3DBaseTexture9* texture, D3DPRIMITIVETYPE type, INT baseVertex,
                 UINT startIndex, UINT primitives, WeighedTexture& weighed)
 {
     GrassSurveyState& state = State();
+    LARGE_INTEGER started = {};
+    QueryPerformanceCounter(&started);
     Held<IDirect3DVertexDeclaration9> declaration;
     dev->GetVertexDeclaration(&declaration.p);
     const VertexElement position = FindElement(declaration.p, D3DDECLUSAGE_POSITION);
@@ -382,31 +419,48 @@ bool SurveyDraw(IDirect3DDevice9* dev, IDirect3DBaseTexture9* texture, D3DPRIMIT
                        SUCCEEDED(dev->GetStreamSource(position.stream, &buffer.p, &streamOffset, &stride)) && buffer.p;
     std::vector<uint32_t> indices;
     std::vector<GrassBladeVertex> vertices;
-    const bool read = bound && type == D3DPT_TRIANGLELIST && stride > 0 &&
-                      ReadIndices(dev, baseVertex, startIndex, primitives * 3, indices) && !indices.empty() &&
-                      ReadBlades(buffer.p, streamOffset, stride, position, texcoord,
-                                 *std::max_element(indices.begin(), indices.end()) + 1, vertices);
+    const bool drawn = bound && type == D3DPT_TRIANGLELIST && stride > 0;
+    const bool indexed = drawn && ReadIndices(dev, baseVertex, startIndex, primitives * 3, indices) && !indices.empty();
+    const bool read =
+        indexed && ReadUsedBlades(buffer.p, streamOffset, stride, position, texcoord, indices, vertices);
     UINT width = 0;
     UINT height = 0;
     TextureSize(texture, width, height);
     if (!read)
     {
-        VF_LOG_INFO("grass blades: texture %p %ux%u, primitive type %u, position type %u, texcoord%u type %u: not "
-                    "readable; those blades keep the weights they have",
+        VF_LOG_INFO("grass blades: texture %p %ux%u, primitive type %u, position type %u, texcoord%u type %u: its %s "
+                    "not readable; those blades keep the weights they have",
                     static_cast<void*>(texture), width, height, static_cast<unsigned>(type),
-                    static_cast<unsigned>(position.type),
-                    static_cast<unsigned>(texcoord.usageIndex), static_cast<unsigned>(texcoord.type));
+                    static_cast<unsigned>(position.type), static_cast<unsigned>(texcoord.usageIndex),
+                    static_cast<unsigned>(texcoord.type),
+                    !drawn ? "draw is" : !indexed ? "indices are" : "vertices are");
         return false;
     }
     const GrassBladeHeights heights = GrassBladeWeights(vertices, indices);
     AddBladesToWeightMap(vertices, indices, weighed.map);
     VF_LOG_INFO("grass blades: texture %p %ux%u, draw %zu of at most %zu: %zu triangles in %u blades, tallest %.2f "
-                "yd; its weight map holds %u texels from %u vertices",
+                "yd; its weight map holds %u texels from %u vertices; read and weighed in %.2f ms",
                 static_cast<void*>(texture), width, height, weighed.surveyedDraws.size(), kSurveyedGrassDraws,
-                indices.size() / 3,
-                heights.blades, heights.tallest, WeighedTexels(weighed.map), weighed.map.vertices);
+                indices.size() / 3, heights.blades, heights.tallest, WeighedTexels(weighed.map),
+                weighed.map.vertices, MillisecondsSince(started));
     return true;
 }
+}
+
+GrassVertexRange RebasedGrassIndices(std::vector<uint32_t>& indices)
+{
+    if (indices.empty())
+        return {};
+    const auto range = std::minmax_element(indices.begin(), indices.end());
+    const GrassVertexRange used = {*range.first, *range.second - *range.first + 1};
+    for (uint32_t& index : indices)
+        index -= used.first;
+    return used;
+}
+
+DWORD GrassSurveyLockFlags(DWORD usage)
+{
+    return D3DLOCK_READONLY | ((usage & D3DUSAGE_DYNAMIC) ? D3DLOCK_NOOVERWRITE : 0u);
 }
 
 GrassWeightMap EmptyGrassWeightMap()
@@ -520,9 +574,12 @@ IDirect3DTexture9* GrassWeightTextureForDraw(IDirect3DDevice9* dev, D3DPRIMITIVE
         found = state.weighed.emplace(texture.p, WeighedTexture{}).first;
     }
     WeighedTexture& weighed = found->second;
-    if (weighed.surveyedDraws.size() < kSurveyedGrassDraws &&
-        weighed.surveyedDraws.insert({baseVertex, startIndex}).second &&
-        SurveyDraw(dev, texture.p, type, baseVertex, startIndex, primitives, weighed))
+    const bool surveyed = state.surveysThisFrame < kGrassSurveysPerFrame &&
+                          weighed.surveyedDraws.size() < kSurveyedGrassDraws &&
+                          weighed.surveyedDraws.insert({baseVertex, startIndex}).second;
+    if (surveyed)
+        ++state.surveysThisFrame;
+    if (surveyed && SurveyDraw(dev, texture.p, type, baseVertex, startIndex, primitives, weighed))
     {
         if (!weighed.texture)
             weighed.texture = CreatedWeightTexture(dev, weighed.map);
@@ -532,16 +589,27 @@ IDirect3DTexture9* GrassWeightTextureForDraw(IDirect3DDevice9* dev, D3DPRIMITIVE
     return weighed.texture ? weighed.texture : StockTexture(dev);
 }
 
+
 void ReleaseGrassWeightTextures()
 {
     GrassSurveyState& state = State();
-    for (auto& weighed : state.weighed)
-        if (weighed.second.texture)
-            weighed.second.texture->Release();
+    ForgetWeighedTextures(state);
     if (state.stock)
         state.stock->Release();
-    state.weighed.clear();
     state.stock = nullptr;
+}
+
+void StartGrassSurveyFrame(bool onGlueScreens)
+{
+    GrassSurveyState& state = State();
+    state.surveysThisFrame = 0;
+    if (onGlueScreens && !state.onGlueScreens && !state.weighed.empty())
+    {
+        VF_LOG_INFO("grass blades: %zu weight maps forgotten on a loading screen, since the grass textures load anew",
+                    state.weighed.size());
+        ForgetWeighedTextures(state);
+    }
+    state.onGlueScreens = onGlueScreens;
 }
 
 void NoteGrassDrawnWithoutIndices(const char* call)

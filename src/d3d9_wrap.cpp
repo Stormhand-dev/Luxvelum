@@ -213,6 +213,7 @@ public:
     HRESULT STDMETHODCALLTYPE Present(const RECT* src, const RECT* dst, HWND wnd, const RGNDATA* dirty) override
     {
         ForeverLookAtPresent(this);
+        StartGrassSurveyFrame(OnGlueScreens());
         DrawOverlay(m_real);
         return m_real->Present(src, dst, wnd, dirty);
     }
