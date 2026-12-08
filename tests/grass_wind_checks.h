@@ -162,6 +162,13 @@ void CheckGrassBladeWeights()
           "is drawn from: the base stays still and the tip takes the full wind, a blade cut at a texcoord seam is "
           "joined back at its shared corners, and a blade lying flat does not sway");
 
+    std::vector<uint32_t> drawIndices = {5003, 5001, 5002, 5001, 5007, 5003};
+    const GrassVertexRange range = RebasedGrassIndices(drawIndices);
+    Check(range.first == 5001 && range.count == 7 &&
+              drawIndices == std::vector<uint32_t>({2, 0, 1, 0, 6, 2}),
+          "the blade survey reads only the vertices a grass draw's indices reach, from the lowest to the highest, "
+          "and counts the indices from the first of them");
+
     const DWORD dynamicLock = GrassSurveyLockFlags(D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY);
     const DWORD managedLock = GrassSurveyLockFlags(D3DUSAGE_WRITEONLY);
     Check(dynamicLock == (D3DLOCK_READONLY | D3DLOCK_NOOVERWRITE) && managedLock == D3DLOCK_READONLY,

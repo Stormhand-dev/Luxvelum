@@ -28,6 +28,12 @@ struct GrassWeightMap
     float tallest = 0.0f;
 };
 
+struct GrassVertexRange
+{
+    uint32_t first = 0;
+    uint32_t count = 0;
+};
+
 struct GrassBladeHeights
 {
     std::vector<float> weights;
@@ -35,6 +41,7 @@ struct GrassBladeHeights
     float tallest = 0.0f;
 };
 
+GrassVertexRange RebasedGrassIndices(std::vector<uint32_t>& indices);
 DWORD GrassSurveyLockFlags(DWORD usage);
 GrassWeightMap EmptyGrassWeightMap();
 GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertices,
