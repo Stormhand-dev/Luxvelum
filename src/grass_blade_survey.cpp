@@ -222,15 +222,11 @@ bool ReadUsedBlades(IDirect3DVertexBuffer9* buffer, UINT streamOffset, UINT stri
                     const VertexElement& texcoord, std::vector<uint32_t>& indices,
                     std::vector<GrassBladeVertex>& vertices)
 {
-    const auto range = std::minmax_element(indices.begin(), indices.end());
-    const uint32_t first = *range.first;
-    const uint64_t offset = static_cast<uint64_t>(streamOffset) + static_cast<uint64_t>(first) * stride;
+    const GrassVertexRange range = RebasedGrassIndices(indices);
+    const uint64_t offset = static_cast<uint64_t>(streamOffset) + static_cast<uint64_t>(range.first) * stride;
     if (offset > UINT_MAX)
         return false;
-    for (uint32_t& index : indices)
-        index -= first;
-    return ReadBlades(buffer, static_cast<UINT>(offset), stride, position, texcoord, *range.second - first + 1,
-                      vertices);
+    return ReadBlades(buffer, static_cast<UINT>(offset), stride, position, texcoord, range.count, vertices);
 }
 
 void TextureSize(IDirect3DBaseTexture9* texture, UINT& width, UINT& height)
@@ -423,19 +419,21 @@ bool SurveyDraw(IDirect3DDevice9* dev, IDirect3DBaseTexture9* texture, D3DPRIMIT
                        SUCCEEDED(dev->GetStreamSource(position.stream, &buffer.p, &streamOffset, &stride)) && buffer.p;
     std::vector<uint32_t> indices;
     std::vector<GrassBladeVertex> vertices;
-    const bool read = bound && type == D3DPT_TRIANGLELIST && stride > 0 &&
-                      ReadIndices(dev, baseVertex, startIndex, primitives * 3, indices) && !indices.empty() &&
-                      ReadUsedBlades(buffer.p, streamOffset, stride, position, texcoord, indices, vertices);
+    const bool drawn = bound && type == D3DPT_TRIANGLELIST && stride > 0;
+    const bool indexed = drawn && ReadIndices(dev, baseVertex, startIndex, primitives * 3, indices) && !indices.empty();
+    const bool read =
+        indexed && ReadUsedBlades(buffer.p, streamOffset, stride, position, texcoord, indices, vertices);
     UINT width = 0;
     UINT height = 0;
     TextureSize(texture, width, height);
     if (!read)
     {
-        VF_LOG_INFO("grass blades: texture %p %ux%u, primitive type %u, position type %u, texcoord%u type %u: not "
-                    "readable; those blades keep the weights they have",
+        VF_LOG_INFO("grass blades: texture %p %ux%u, primitive type %u, position type %u, texcoord%u type %u: its %s "
+                    "not readable; those blades keep the weights they have",
                     static_cast<void*>(texture), width, height, static_cast<unsigned>(type),
-                    static_cast<unsigned>(position.type),
-                    static_cast<unsigned>(texcoord.usageIndex), static_cast<unsigned>(texcoord.type));
+                    static_cast<unsigned>(position.type), static_cast<unsigned>(texcoord.usageIndex),
+                    static_cast<unsigned>(texcoord.type),
+                    !drawn ? "draw is" : !indexed ? "indices are" : "vertices are");
         return false;
     }
     const GrassBladeHeights heights = GrassBladeWeights(vertices, indices);
@@ -447,6 +445,17 @@ bool SurveyDraw(IDirect3DDevice9* dev, IDirect3DBaseTexture9* texture, D3DPRIMIT
                 weighed.map.vertices, MillisecondsSince(started));
     return true;
 }
+}
+
+GrassVertexRange RebasedGrassIndices(std::vector<uint32_t>& indices)
+{
+    if (indices.empty())
+        return {};
+    const auto range = std::minmax_element(indices.begin(), indices.end());
+    const GrassVertexRange used = {*range.first, *range.second - *range.first + 1};
+    for (uint32_t& index : indices)
+        index -= used.first;
+    return used;
 }
 
 DWORD GrassSurveyLockFlags(DWORD usage)
