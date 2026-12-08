@@ -36,6 +36,7 @@ float ForeverLookWeight(float coverage);
 void EnableForeverLook(FogDevice* (*device)(), bool glowPassColour, bool gradingPlacement, bool glueScreensReadable);
 void UseTestForeverLookFrame(const ForeverLookFrame& frame);
 void UseTestGlueScreens(bool onGlueScreens);
+bool OnGlueScreens();
 void ForeverLookAtPresent(FogDevice* device);
 void ForeverLookBeforeEarlyFog();
 void ForeverLookAtWorldDone();
