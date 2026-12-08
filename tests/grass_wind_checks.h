@@ -162,6 +162,12 @@ void CheckGrassBladeWeights()
           "is drawn from: the base stays still and the tip takes the full wind, a blade cut at a texcoord seam is "
           "joined back at its shared corners, and a blade lying flat does not sway");
 
+    const DWORD dynamicLock = GrassSurveyLockFlags(D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY);
+    const DWORD managedLock = GrassSurveyLockFlags(D3DUSAGE_WRITEONLY);
+    Check(dynamicLock == (D3DLOCK_READONLY | D3DLOCK_NOOVERWRITE) && managedLock == D3DLOCK_READONLY,
+          "the blade survey reads the client's dynamic grass buffers without waiting for the GPU, since it only "
+          "reads what the client wrote before the draw, and other buffers read-only");
+
     GrassWeightMap map = EmptyGrassWeightMap();
     AddBladesToWeightMap(vertices, indices, map);
     const std::vector<float> texels = GrassWeightTexels(map);

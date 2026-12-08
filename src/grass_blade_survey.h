@@ -35,6 +35,7 @@ struct GrassBladeHeights
     float tallest = 0.0f;
 };
 
+DWORD GrassSurveyLockFlags(DWORD usage);
 GrassWeightMap EmptyGrassWeightMap();
 GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertices,
                                     const std::vector<uint32_t>& triangleIndices);
@@ -46,4 +47,5 @@ bool VertexTexturesUsable(IDirect3DDevice9* dev, UINT adapter, D3DDEVTYPE device
 IDirect3DTexture9* GrassWeightTextureForDraw(IDirect3DDevice9* dev, D3DPRIMITIVETYPE type, INT baseVertex,
                                              UINT startIndex, UINT primitives);
 void ReleaseGrassWeightTextures();
+void StartGrassSurveyFrame(bool onGlueScreens);
 void NoteGrassDrawnWithoutIndices(const char* call);
