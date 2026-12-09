@@ -36,6 +36,8 @@ struct AuthoredLayer
     float sunless;
     float sunlessByDay;
     float clearSky;
+    float shadowed;
+    float relativeHeights;
     uint32_t flags;
     AuthoredNoise noise;
 };
@@ -246,4 +248,5 @@ bool ReadFogBandProbes(const std::string& path, std::vector<FogBandProbe>& probe
 
 constexpr float kMinLoggedLightWeight = 0.005f;
 bool CountsInLoggedBlend(float weight);
+AuthoredLayer BlendedAuthoredLayer(const AuthoredLayer* layers, const float* weights, int count);
 uint32_t BlendSetSignature(const AuthoredFog& fog);

@@ -606,6 +606,13 @@ over the `MaxDistance` fog range, and scatter intensities up to 50 in linear lig
 by the client's direct-light luminance over Classic's, capped at 1, which keeps the fog consistent with the older
 client's darker lighting; this is a compatibility calibration, not a reproduction of the modern renderer.
 
+Flag bits 0 and 1 are blended as shares across the lights, like the other layer values: a layer's heights sit over
+the player by the weighted share of its lights that set bit 1, and over sea level for the rest. Up to v1.4.2 the
+blended layer took the flags of its heaviest light, so where two lights of equal weight disagreed, one step moved the
+ground fog by the terrain height. The owner met it at Algaz Station in Loch Modan on 2026-12-08 (lights 26 and 1,
+terrain 329 yd): the ground fog layers' base flipped between 328.7 and 0.0 yd, the fog thick on one side and gone on
+the other.
+
 Classic data applies on maps where any Classic light has fog, wherever Classic lights hold at least half of the
 blend weight. A light without fog in the active slot counts with zero density, so the fog thins smoothly into it
 and the distance fog hides the far clip there. Other maps use the derived layers.
