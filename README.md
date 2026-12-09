@@ -129,7 +129,9 @@ Every full-screen pass draws one triangle whose edges lie outside the viewport (
 **Local lights.** The captured diffuse includes the M2 light's animated intensity (see World lights), so a light
 brighter than 1 carries it in the colour. In linear light a colour whose brightest channel is above 1 decodes only its
 chromaticity, `(c/peak)^2.2 · peak`, as the modern client scales light colours linearly (a choice; the kit lacks its CPU
-packing). Every point light scatters with one Henyey–Greenstein phase normalised to 1 toward the light, g =
+packing). A light's peak scatters at no more than 8, in its own hue: the statue of Elune in Darnassus's Temple of the
+Moon carries (17, 355, 359) in linear light, against about 2 for the brightest lamps logged elsewhere, and its glow
+turned the fog in and before the temple into a flat cyan wash (2026-12-09). Every point light scatters with one Henyey–Greenstein phase normalised to 1 toward the light, g =
 `LocalLightPhase`, as the modern fog-light kernel 6227851 reads one g for all local lights. A layer start below 50 yd is
 the client's clearance around the camera, not distance fog, so the lamps scatter in that layer from the camera on,
 without its extinction: at Falcon Watch in Hellfire Peninsula the ground fog starts at 15 yd and the glow of a lamp the
