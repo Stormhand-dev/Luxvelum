@@ -17,6 +17,8 @@ constexpr uint32_t kFormatWithoutBandProbes = 4;
 constexpr uint32_t kBandKeys = 16;
 constexpr float kHalfMinutesPerDay = 2880.0f;
 constexpr uint32_t kMinimumOutlinePoints = 3;
+constexpr uint32_t kShadowedLayerFlag = 0x1;
+constexpr uint32_t kRelativeHeightsLayerFlag = 0x2;
 constexpr uint32_t kClientSelectedLayerFlag = 0x8;
 constexpr uint32_t kClientNoiseLayerFlag = 0x4;
 constexpr uint32_t kNoSunLayerFlag = 0x10;
@@ -110,6 +112,8 @@ void AddScaled(AuthoredLayer& acc, const AuthoredLayer& l, float w)
     acc.sunless += l.sunless * w;
     acc.sunlessByDay += l.sunlessByDay * w;
     acc.clearSky += l.clearSky * w;
+    acc.shadowed += l.shadowed * w;
+    acc.relativeHeights += l.relativeHeights * w;
 }
 
 float PresentLayersMean(const AuthoredLayer* layers, int count, float AuthoredLayer::*field)
@@ -603,6 +607,8 @@ AuthoredLayer FogData::Unpack(const Layer& layer)
     out.sunless = layer.flags & kNoSunLayerFlag ? 1.0f : 0.0f;
     out.sunlessByDay = layer.flags & kNoSunByDayLayerFlag ? 1.0f : 0.0f;
     out.clearSky = layer.flags & kClearSkyLayerFlag ? 1.0f : 0.0f;
+    out.shadowed = layer.flags & kShadowedLayerFlag ? 1.0f : 0.0f;
+    out.relativeHeights = layer.flags & kRelativeHeightsLayerFlag ? 1.0f : 0.0f;
     out.flags = layer.flags;
     out.noise = UnpackNoise(layer);
     return out;
@@ -819,4 +825,12 @@ uint32_t BlendSetSignature(const AuthoredFog& fog)
         if (CountsInLoggedBlend(fog.lightWeights[i]))
             signature = signature * 31u + fog.lightIds[i];
     return signature;
+}
+
+AuthoredLayer BlendedAuthoredLayer(const AuthoredLayer* layers, const float* weights, int count)
+{
+    LayerBlend blend;
+    for (int i = 0; i < count; ++i)
+        blend.Add(layers[i], weights[i]);
+    return blend.Result();
 }
