@@ -22,6 +22,7 @@ EXPORTS
     vf_test_load_water_data
     vf_test_water_begin
     vf_test_water_tag
+    vf_test_water_underwater
     vf_test_water_untag
     vf_test_water_end
     vf_test_set_water_seconds
