@@ -1265,6 +1265,27 @@ void DescribeGlarePassEntry(char* text, size_t size)
                       entry[3], entry[4], entry[5], entry[6]);
 }
 
+const void* CameraLiquidSettings()
+{
+    SettingsBank bank = {};
+    if (!ReadSettingsBank(bank))
+        return nullptr;
+    __try
+    {
+        const uint32_t id = Read<uint32_t>(kCameraInLiquid);
+        return id && id < bank.count ? reinterpret_cast<const void*>(Read<uintptr_t>(bank.entries + id * 4u)) : nullptr;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return nullptr;
+    }
+}
+
+WaterClass ClassifyCameraLiquid()
+{
+    return ClassifyWaterSettings(CameraLiquidSettings());
+}
+
 WaterClass ClassifyWaterSettings(const void* liquidSettings)
 {
     SettingsBank bank = {};

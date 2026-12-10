@@ -502,20 +502,25 @@ Orgrimmar (2026-10-27) and reported only improvements: rain, the Darkshore wisps
 visible in the fog, and lamp glows faded with distance. `TransparentFog=0` remains the fallback if distant effects look
 wrongly fogged.
 
-**Water under water.** Under water the client draws the scene through its own fog under water, whose colour comes
-from the light tables and is nearly black at night (2026-12-09, Ashenvale at night: the owner saw nothing), and
-`Underwater=1` drew the fog of the air instead, so a lake looked like air with no surface above. WoW Forever draws the
-water as a medium. With `UnderwaterMedium=1` the fog of the air is not drawn under water, whatever `Underwater` says,
-and after the world the water renderer copies the scene and its depth and draws one full-screen pass
-(`vw_underwater.hlsl`): the client's fog under water is undone with the frame's stock fog colour and range, as on the
+**Water under water.** Under water the client keeps the day/night fog and lighting of the place: `[0xCD8794]` holds
+the LiquidType id of the camera's liquid (`0x790A58 A3 94 87 CD 00`, compared against the LiquidType id range at
+`0x7909F3`-`0x790A0E`), and the light blend `0x7F3230` uses that liquid's own `LightID` (`+0x28`, `0x7F3280 39 7B 28`)
+only while `[0xD39008]` is set (`0x7F3286`). The owner's log of 2026-12-09 shows the stock fog under water equal to the
+fog above (Loch Modan `FF060E1C` from 104 to 661 yd, Sunstrider Isle `FF161626` from 64 to 1057 yd). The screen effect
+blurs a third of the screen while the camera is in liquid (`0x4F8807 C6 45 FF 54`). So at night the scene under water
+was nearly black (Ashenvale), and `Underwater=1` drew the fog of the air, so a lake looked like air with no surface
+above. WoW Forever draws the water as a medium. With `UnderwaterMedium=1` the fog of the air is not drawn under water,
+whatever `Underwater` says, and after the world the water renderer copies the scene and its depth and draws one
+full-screen pass (`vw_underwater.hlsl`): the stock fog is undone with the frame's stock fog colour and range, as on the
 surface, then each pixel keeps `exp(-absorption · d)` of the scene, d its distance in yards, and takes `(1 −
 transmittance)` of the medium's colour, from the preset's bottom scattering colour looking down to its top colour
 looking up, lit by the sky light and the sun or moon through the surface with the preset's phase, times
 `UnderwaterLight`. The absorption, colours, phase, `WaterClarity` and `WaterZoneColors` are those of the modern water
-of the camera's liquid. That liquid is the class most drawn in the frame's liquid pass, which the client still runs
-under water for the surface it sees from below; the pass classifies those draws without arming the water pass, and
-the last class seen stays (a lake until one is). Each dive logs `under water: the <class> medium is drawn` with the
-client's fog under water, and skips are logged as `under water: the water medium was skipped`.
+of the camera's liquid: its LiquidType id indexes the liquid settings bank (`[0xD43B1C]`), whose entry is classified
+as the water draws are; when that fails, the class most drawn in the frame's liquid pass, which the client still runs
+under water for the surface it sees from below, and the last class seen stays (a lake until one is). Each dive logs
+`under water: the <class> medium is drawn` with the stock fog, and skips are logged as
+`under water: the water medium was skipped`.
 
 **Water.** The client draws every water and ocean surface, and nothing else, inside one call of its liquid
 renderer. Before that call the DLL copies the scene colour and its linear depth, clears the stencil and turns on

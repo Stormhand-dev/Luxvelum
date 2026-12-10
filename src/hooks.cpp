@@ -593,6 +593,7 @@ struct WaterClient
     void (*contacts)(const FrameInputs& in, WaterContactFrame& out);
     bool (*contactsSupported)();
     WaterClass (*classify)(const void* liquidSettings);
+    WaterClass (*cameraLiquid)();
 };
 
 bool GameWaterFrameInputs(FrameInputs& in)
@@ -622,7 +623,8 @@ const WaterClient kGameWaterClient = {&GameFogDevice,
                                       &GameWaterInputs,
                                       &GameWaterContacts,
                                       &engine::WaterContactsSupported,
-                                      &engine::ClassifyWaterSettings};
+                                      &engine::ClassifyWaterSettings,
+                                      &engine::ClassifyCameraLiquid};
 
 FrameInputs g_testWaterFrame = {};
 WaterInputs g_testWaterInputs = {};
@@ -658,8 +660,14 @@ WaterClass TestWaterClass(const void* liquidSettings)
     return liquidSettings ? static_cast<WaterClass>(*static_cast<const int*>(liquidSettings)) : WaterClass::None;
 }
 
+WaterClass TestCameraLiquid()
+{
+    return WaterClass::None;
+}
+
 const WaterClient kTestWaterClient = {&LatestFogDevice,   &TestWaterFrameInputs,       &TestWaterInputs,
-                                      &TestWaterContacts, &TestWaterContactsSupported, &TestWaterClass};
+                                      &TestWaterContacts, &TestWaterContactsSupported, &TestWaterClass,
+                                      &TestCameraLiquid};
 const WaterClient* g_waterClient = &kGameWaterClient;
 
 void RecordFogFrame(bool rendered, bool cameraUnderLiquid, const char* skip)
@@ -712,8 +720,16 @@ WorldFogInputs ReadWorldFogInputs(const Config& cfg)
     return world;
 }
 
+void FollowTheCameraLiquid()
+{
+    const WaterClass camera = g_waterClient->cameraLiquid();
+    if (camera != WaterClass::None)
+        g_underwaterClass = camera;
+}
+
 void DrawUnderwaterMedium(FogDevice* device, const FrameInputs& in, const Config& cfg)
 {
+    FollowTheCameraLiquid();
     WaterInputs water = {};
     const char* skip = "the client's water colours are unavailable";
     const bool drawn = g_waterClient->waterInputs(water) &&
@@ -721,8 +737,7 @@ void DrawUnderwaterMedium(FogDevice* device, const FrameInputs& in, const Config
     if (drawn)
     {
         if (!g_underwaterMediumDrawn)
-            VF_LOG_INFO("under water: the %s medium is drawn over the client's fog under water %08X from %.1f to "
-                        "%.1f yd",
+            VF_LOG_INFO("under water: the %s medium is drawn over the stock fog %08X from %.1f to %.1f yd",
                         WaterClassLabel(g_underwaterClass), in.fogColor, in.fogStart, in.fogEnd);
         g_underwaterMediumDrawn = true;
         g_underwaterLog.Drawn();
