@@ -86,7 +86,8 @@ bool SameWaterSettings(const Config& a, const Config& b)
            a.waterMoonGlint == b.waterMoonGlint && a.waterGlintWidth == b.waterGlintWidth &&
            a.waterClarity == b.waterClarity &&
            a.waterZoneColors == b.waterZoneColors && a.waterRipples == b.waterRipples &&
-           a.waterClientSplashes == b.waterClientSplashes && a.waterDebugView == b.waterDebugView;
+           a.waterClientSplashes == b.waterClientSplashes && a.waterDebugView == b.waterDebugView &&
+           a.underwaterMedium == b.underwaterMedium && a.underwaterLight == b.underwaterLight;
 }
 
 Config ShippedWaterTuning()
@@ -97,8 +98,10 @@ Config ShippedWaterTuning()
     tuned.waterFoam = 0.3f;
     tuned.waterReflections = 0.5f;
     tuned.waterSpecular = 1.5f;
-    tuned.waterMoonGlint = 1.5f;
+    tuned.waterMoonGlint = 4.8f;
     tuned.waterGlintWidth = 4.15f;
+    tuned.waterRipples = 1.0f;
+    tuned.underwaterLight = 1.25f;
     return tuned;
 }
 
@@ -141,17 +144,19 @@ void CheckShippedWaterSettings(const std::wstring& shippedIni)
     ConfigStore store;
     store.Load(NarrowPath(shippedIni));
     Check(SameWaterSettings(store.Get(), ShippedWaterTuning()),
-          "the shipped INI's water keys load with its tuned waves, wind, foam, reflections and glint and "
-          "the built-in defaults of the other water keys");
-    Check(Config().waterRipples == 0.5f && store.Get().waterRipples == 0.5f,
-          "WaterRipples defaults to 0.5, in the code and in the shipped INI");
+          "the shipped INI's water keys load with its tuned waves, wind, foam, reflections, glint, ripples and light "
+          "under water and the built-in defaults of the other water keys");
+    Check(Config().waterRipples == 0.5f && store.Get().waterRipples == 1.0f && Config().underwaterMedium &&
+              Config().underwaterLight == 1.0f,
+          "WaterRipples defaults to 0.5 in the code and the shipped INI carries the owner's 1, and the water under "
+          "water is on at its own light by default");
     const std::vector<std::string> lines = IniLines(ReadText(shippedIni));
     const char* const shippedLines[] = {"Water=1",           "WaterQuality=2",   "WaterWaves=0.5",
                                         "WaterWind=1",       "WaterFoam=0.3",    "WaterReflections=0.5",
                                         "WaterReflectionWaviness=0.35", "WaterGlintWidth=4.15",
-                                        "WaterSpecular=1.5", "WaterMoonGlint=1.5", "WaterClarity=1",
-                                        "WaterZoneColors=0.5", "WaterRipples=0.5", "WaterClientSplashes=0",
-                                        "WaterDebugView=0"};
+                                        "WaterSpecular=1.5", "WaterMoonGlint=4.8", "WaterClarity=1",
+                                        "WaterZoneColors=0.5", "WaterRipples=1", "WaterClientSplashes=0",
+                                        "UnderwaterMedium=1", "UnderwaterLight=1.25", "WaterDebugView=0"};
     int found = 0;
     for (const char* shipped : shippedLines)
         found += std::count(lines.begin(), lines.end(), std::string(shipped)) == 1 ? 1 : 0;
