@@ -87,37 +87,35 @@ reverse-engineering evidence.
   `local_light_stabiliser` (eight slots with hysteresis, fades and holds across captures), `client_code` (client code
   views and byte guards), `client_light_stay` (the in-memory lightstay byte), `client_map` (the map id the far clip
   setter reads, the loading screen's as fallback), `client_glue` (the game initialised byte and the loading screen's
-  draw layer, which tell the login, character and loading screens), `client_camera_focus` (the position of the unit
-  the camera follows, the camera position as fallback), `fog_data` (Classic fog data), `fog_data_choice` (the
-  `fogdata*.bin` whose band probes match the client's loaded `LightIntBand`), `client_light_bands` (that table's
-  records in the client), `fog_model` (layer parameters), `renderer` (passes), `light_on_screen` (the sun's or
-  moon's position on screen),
-  `celestial_occlusion` (the smoothed share of the sun's or moon's sight line that the world hides, with the farthest
-  occluder), `character_on_screen` (the own character's cylinder around the camera focus and its box on screen, kept out
-  of the god rays), `character_last` (the own character's elements drawn last in the opaque M2 pass, where the god
-  rays take their source), `draw_order_survey` (the logged order of the M2 batches), `fullscreen_triangle` (the
-  triangle every full-screen pass draws, its edges outside the viewport),
-  `transparent_fog` (linear stock fog fitted to the volumetric fog for see-through models after the early composite),
-  `vertex_shader_survey` (each new vertex shader's length logged), `grass_wind` (WarcraftXL's grass sway spliced
-  into the bytecode of the client's grass shaders, known by their tokens, its constants c14..c21 kept by the device
-  wrapper), `grass_blade_survey` (each grass texture's blades, weighed by height into a uv weight map that the
-  motion samples as a vertex texture),
-  `overlay` (ImGui settings window: input chaining, `OverlayKey` and `ToggleKey`, drawing at `Present`),
-  `settings_panel` (its widgets), `luxvelum_switch` (the off and on request of `ToggleKey` and the window, taken once
-  per world frame by the hooks), `config`, `install_paths` (the client folder's `Logs`, `WTF` and `Data\Luxvelum`, the
-  DLL's folder as fallback), `zone_halo` (the sun and moon halo and fog density factors per client zone, shipped in
-  `Data\Luxvelum\zones.ini` and the player's own in `WTF\Luxvelum-zones.ini`, faded across zone borders), `log`,
-  `status_log`; water: `water_data` (Forever presets, FFT tiles, foam masks), `water_classify` (liquid classes),
-  `water_spectrum` and `water_fft` (GPU FFT waves), `water_contacts` (contact tracker, ring impulses at the client's
-  ripple events), `water_ripples` (ripple map simulation), `client_ripple_sprites` (hold on the client's `waterRipples`
-  splash and wake sprites), `water_renderer` (copies, stencil tagging, shading); look: `forever_look` (Forever glow byte
-  before the fog composite, grading decisions at world done and frame end), `grading_renderer` (colour grading pass),
-  `world_image` (brightness, contrast and gamma of the 3D view, applied in the grading pass, and to the
-  whole screen on the login, character and loading screens).
-- `shaders/` — the ps_3_0 passes: `vf_*` fog (march, temporal, composite and its multisampled silhouette split, god
-  rays and their late composite after an early one, depth probe and depth-copy check), `vw_*` water (FFT, ripple
-  step, depth copy, shading) and `vp_grade` (colour grading). Among the includes, `vf_pixel_noise` holds the pixel
-  noise of the step jitter and the display dither.
+  draw layer, which tell the login, character and loading screens), `client_camera_focus` (the position of the unit the
+  camera follows, the camera position as fallback), `fog_data` (Classic fog data), `fog_data_choice` (the `fogdata*.bin`
+  whose band probes match the client's loaded `LightIntBand`), `client_light_bands` (that table's records in the
+  client), `fog_model` (layer parameters), `renderer` (passes), `light_on_screen` (the sun's or moon's position on
+  screen), `celestial_occlusion` (the smoothed share of the sun's or moon's sight line that the world hides, with the
+  farthest occluder), `character_on_screen` (the own character's cylinder around the camera focus and its box on screen,
+  kept out of the god rays), `character_last` (the own character's elements drawn last in the opaque M2 pass, where the
+  god rays take their source), `draw_order_survey` (the logged order of the M2 batches), `fullscreen_triangle` (the
+  triangle every full-screen pass draws, its edges outside the viewport), `transparent_fog` (linear stock fog fitted to
+  the volumetric fog for see-through models after the early composite), `vertex_shader_survey` (each new vertex shader's
+  length logged), `grass_wind` (WarcraftXL's grass sway spliced into the bytecode of the client's grass shaders, known
+  by their tokens, its constants c14..c21 kept by the device wrapper), `grass_blade_survey` (each grass texture's
+  blades, weighed by height into a uv weight map that the motion samples as a vertex texture), `overlay` (ImGui settings
+  window: input chaining, `OverlayKey` and `ToggleKey`, drawing at `Present`), `settings_panel` (its widgets),
+  `luxvelum_switch` (the off and on request of `ToggleKey` and the window, taken once per world frame by the hooks),
+  `config`, `install_paths` (the client folder's `Logs`, `WTF` and `Data\Luxvelum`, the DLL's folder as fallback),
+  `zone_halo` (the sun and moon halo and fog density factors per client zone, shipped in `Data\Luxvelum\zones.ini` and
+  the player's own in `WTF\Luxvelum-zones.ini`, faded across zone borders), `log`, `status_log`; water: `water_data`
+  (Forever presets, FFT tiles, foam masks), `water_classify` (liquid classes), `water_spectrum` and `water_fft` (GPU FFT
+  waves), `water_contacts` (contact tracker, ring impulses at the client's ripple events), `water_ripples` (ripple map
+  simulation), `client_ripple_sprites` (hold on the client's `waterRipples` splash and wake sprites), `water_renderer`
+  (copies, stencil tagging, shading, the medium under water); look: `forever_look` (Forever glow byte before the fog
+  composite, grading decisions at world done and frame end), `grading_renderer` (colour grading pass), `world_image`
+  (brightness, contrast and gamma of the 3D view, applied in the grading pass, and to the whole screen on the login,
+  character and loading screens).
+- `shaders/` — the ps_3_0 passes: `vf_*` fog (march, temporal, composite and its multisampled silhouette split, god rays
+  and their late composite after an early one, depth probe and depth-copy check), `vw_*` water (FFT, ripple step, depth
+  copy, shading, the medium under water) and `vp_grade` (colour grading). Among the includes, `vf_pixel_noise` holds the
+  pixel noise of the step jitter and the display dither.
 - `tests/harness.cpp` — the offline D3D9 harness; `--scene harbour` renders a logged in-game frame, `--scene ripples`
   units wading through the basin. `tests/shaders/` holds a copy of the client's M2 fog shader for the transparent fog
   checks.

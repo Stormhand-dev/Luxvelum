@@ -486,6 +486,7 @@ struct WaterFrame
     int fault = kNoWaterFault;
     IDirect3DSurface9* depthAtEnd = nullptr;
     bool otherPass = true;
+    int underwaterClass = 0;
 };
 
 struct WaterFrameResult
@@ -501,6 +502,8 @@ struct WaterFrameResult
     bool fogRendered = false;
     bool shaded = false;
     const char* endSkip = "";
+    bool underwater = false;
+    const char* underwaterSkip = "";
 };
 
 bool BeginWaterFaulted(const FrameInputs* in, const WaterInputs* water, const char** skip, bool* began)
@@ -603,6 +606,9 @@ public:
             const char* skip = "";
             result.fogRendered = vf_test_render(&m_v.in, &skip) != 0;
         }
+        if (frame.underwaterClass > 0)
+            result.underwater =
+                vf_test_water_underwater(&m_v.in, &m_v.water, frame.underwaterClass, &result.underwaterSkip) != 0;
         result.image = Capture(dev);
         dev->EndScene();
         dev->Present(nullptr, nullptr, nullptr, nullptr);
@@ -1144,6 +1150,36 @@ void CheckSkipsAndUntouchedFrames(Harness& h, BasinClient& client, const Config&
     Check(noData == 0 && !missing.began && std::strcmp(missing.skip, "no water data") == 0 &&
               SameImage(missing.image, stock),
           "without water data the pass is skipped and the frame is untouched");
+}
+
+float MeanLuma(const Image& image)
+{
+    float sum = 0.0f;
+    for (UINT y = 0; y < image.h; ++y)
+        for (UINT x = 0; x < image.w; ++x)
+            sum += image.Luma(x, y);
+    return image.w && image.h ? sum / static_cast<float>(image.w * image.h) : 0.0f;
+}
+
+void CheckWaterMediumUnderWater(BasinClient& client, const Config& base, const Image& stock)
+{
+    Config on = WaterConfig(base);
+    vf_test_set_config(&on);
+    WaterFrame dive;
+    dive.calls = WaterCalls::None;
+    dive.underwaterClass = static_cast<int>(WaterClass::Lake);
+    const WaterFrameResult lit = client.Render(dive);
+    Config dark = on;
+    dark.underwaterLight = 0.0f;
+    vf_test_set_config(&dark);
+    const WaterFrameResult unlit = client.Render(dive);
+    vf_test_set_config(&on);
+    std::printf("     water medium under water: mean luma %.3f lit, %.3f with UnderwaterLight=0, %.3f stock\n",
+                MeanLuma(lit.image), MeanLuma(unlit.image), MeanLuma(stock));
+    Check(lit.underwater && unlit.underwater && !SameImage(lit.image, stock) &&
+              MeanLuma(unlit.image) < MeanLuma(lit.image) && MeanLuma(unlit.image) < MeanLuma(stock),
+          "under water the scene is drawn through a medium of the camera's liquid that absorbs it with distance and "
+          "scatters the sun and sky light in its place");
 }
 
 void CheckQueuedTransparentLiquidsDecideArming()
@@ -2672,6 +2708,7 @@ void CheckWaterPass(Harness& h, const std::wstring& outDir, const std::string& w
 
     CheckSkipsAndUntouchedFrames(h, client, base, stock.image);
     Check(AssignWaterData(MakeSyntheticWaterData()), "synthetic water data re-assigned");
+    CheckWaterMediumUnderWater(client, base, stock.image);
     CheckDepthWriteNesting(h, client);
     CheckOpticsAgainstReference(client, base, outDir);
     CheckWaterDepthReachesFog(h, base);
