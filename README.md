@@ -75,7 +75,10 @@ fog lights that flickered or went out:
 - **Modern water** on lakes, rivers, the sea and indoor pools: FFT waves from Forever's wave tiles, refraction,
   depth absorption and in-scattering, foam on wave crests, along shores and in shallow water, a sun or moon glint,
   and reflections of the scene with the sky as a fallback. The zone's own water colours can tint it
-  (`WaterZoneColors`). Magma, slime, custom non-water liquids and water seen from below keep the client's look.
+  (`WaterZoneColors`). Magma, slime and custom non-water liquids keep the client's look.
+- **Water under water** (`UnderwaterMedium`): with the camera in a lake, river, the sea or an indoor pool, the water
+  itself absorbs the scene with distance and scatters the sun, moon and sky light in its place, with the colours of
+  that liquid's modern water (`UnderwaterLight`); the surface seen from below keeps the client's look.
   Players, creatures, pets and mounts that wade or swim drag a V-shaped wake and stir the water as they start and
   stop (`WaterRipples`), in place of the client's flat splash and wake sprites (`WaterClientSplashes`).
 - **Multisampling**: the game's Multisampling option is kept where the DLL can copy the multisampled depth
@@ -498,6 +501,21 @@ It is on by default (`TransparentFog=1`) since a tester played TEST Build-2-2 wi
 Orgrimmar (2026-10-27) and reported only improvements: rain, the Darkshore wisps and the Orgrimmar fire pits stayed
 visible in the fog, and lamp glows faded with distance. `TransparentFog=0` remains the fallback if distant effects look
 wrongly fogged.
+
+**Water under water.** Under water the client draws the scene through its own fog under water, whose colour comes
+from the light tables and is nearly black at night (2026-12-09, Ashenvale at night: the owner saw nothing), and
+`Underwater=1` drew the fog of the air instead, so a lake looked like air with no surface above. WoW Forever draws the
+water as a medium. With `UnderwaterMedium=1` the fog of the air is not drawn under water, whatever `Underwater` says,
+and after the world the water renderer copies the scene and its depth and draws one full-screen pass
+(`vw_underwater.hlsl`): the client's fog under water is undone with the frame's stock fog colour and range, as on the
+surface, then each pixel keeps `exp(-absorption · d)` of the scene, d its distance in yards, and takes `(1 −
+transmittance)` of the medium's colour, from the preset's bottom scattering colour looking down to its top colour
+looking up, lit by the sky light and the sun or moon through the surface with the preset's phase, times
+`UnderwaterLight`. The absorption, colours, phase, `WaterClarity` and `WaterZoneColors` are those of the modern water
+of the camera's liquid. That liquid is the class most drawn in the frame's liquid pass, which the client still runs
+under water for the surface it sees from below; the pass classifies those draws without arming the water pass, and
+the last class seen stays (a lake until one is). Each dive logs `under water: the <class> medium is drawn` with the
+client's fog under water, and skips are logged as `under water: the water medium was skipped`.
 
 **Water.** The client draws every water and ocean surface, and nothing else, inside one call of its liquid
 renderer. Before that call the DLL copies the scene colour and its linear depth, clears the stencil and turns on
@@ -1539,7 +1557,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `FarClipMax` | 0 | Continent view distance up to 1583 yd, within `farclip`; 0 keeps Ascension's 791 cap |
 | `MaxDistance` | 5000 | Fog range: sky integration length and the Classic distance-curve scale |
 | `Temporal` | 0.85 | History weight, 0 = off |
-| `Underwater` | 0 | Keep the effect under water |
+| `Underwater` | 0 | Keep the fog of the air under water; only with `UnderwaterMedium=0` |
 | `LiquidDepth` | 1 | Water surfaces write depth so fog uses their distance (always while modern water is drawn) |
 | `Multisampling` | 1 | Keep the game's Multisampling when its depth can be copied; 0 = multisampling off (see below) |
 | `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth, 4 full-resolution march, 5 god-ray occluders |
@@ -1558,6 +1576,8 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterZoneColors` | 0.5 | Tint by the zone's own water colours 0..1 |
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
+| `UnderwaterMedium` | 1 | Under water, the water absorbs and scatters the light with its modern colours; 0 = the client's fog under water |
+| `UnderwaterLight` | 1 | Sun, moon and sky light the water scatters under water 0..4; 1 = the modern water's own |
 | `WaterDebugView` | 0 | 1 wave normals, 2 foam, 3 transmittance, 4 reflection, 5 liquid class, 6 ripple height |
 
 **Glint colour.** The sun's highlight on the water takes the hue of the sun's colour, which tints its disc and the

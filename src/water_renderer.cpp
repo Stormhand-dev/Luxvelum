@@ -11,6 +11,7 @@
 #include "ps_vw_shade_high.h"
 #include "ps_vw_shade_low.h"
 #include "ps_vw_shade_mid.h"
+#include "ps_vw_underwater.h"
 #include "vs_fullscreen.h"
 #include "water_glint.h"
 
@@ -483,6 +484,7 @@ void WaterRenderer::ReleaseAll()
     SafeRelease(m_packedDepthCopy);
     for (auto*& shader : m_shade)
         SafeRelease(shader);
+    SafeRelease(m_underwater);
     SafeRelease(m_flat);
     m_fft.ReleaseAll();
     m_ripples.ReleaseAll();
@@ -522,6 +524,7 @@ bool WaterRenderer::EnsureShaders(IDirect3DDevice9* dev)
         {"ps_vw_shade_low", g_ps_vw_shade_low, &m_shade[0]},
         {"ps_vw_shade_mid", g_ps_vw_shade_mid, &m_shade[1]},
         {"ps_vw_shade_high", g_ps_vw_shade_high, &m_shade[2]},
+        {"ps_vw_underwater", g_ps_vw_underwater, &m_underwater},
     };
     static const D3DVERTEXELEMENT9 kElements[] = {
         {0, 0, D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0},
@@ -1332,6 +1335,77 @@ void WaterRenderer::BuildReflectionFog()
         out.scattering = {layer.g, layer.isotropic, layer.endDistance, layer.skyFalloff};
     }
     m_reflectionFog.range = {fog.maxDistance, fog.maxDistance, 0.0f, kReflectionFogActive};
+}
+
+bool WaterRenderer::ShadeUnderwater(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in,
+                                    const WaterInputs& water, const Config& cfg, WaterClass waterClass)
+{
+    m_skip = "";
+    if (m_armed)
+        Abort(dev);
+    const WaterData& data = GlobalWaterData();
+    const WaterPreset* preset = data.Loaded() ? data.Preset(waterClass) : nullptr;
+    if (!preset)
+        return Skip("no water preset for the camera's liquid");
+    if (!dev || !depth.texture || !depth.bound)
+        return Skip("fog depth unavailable");
+    if (dev->TestCooperativeLevel() != D3D_OK)
+        return Skip("device not ready");
+    if (!EnsureShaders(dev) || !EnsureStateBlock(dev) || !EnsureFlatTexture(dev))
+        return false;
+    SaveTargets(dev);
+    D3DSURFACE_DESC depthDesc = {};
+    const D3DVIEWPORT9& vp = in.viewport;
+    if (!UsableTargets(depth.bound, vp, depthDesc) || !EnsureCopies(dev, m_saved.colour[0], vp.Width, vp.Height))
+    {
+        ReleaseTargets();
+        return false;
+    }
+    if (!BuildCommonConstants(in, depthDesc, m_common))
+    {
+        ReleaseTargets();
+        return Skip("view matrix not invertible");
+    }
+    m_in = in;
+    m_water = water;
+    m_cfg = ConfigForFrame(cfg, in);
+    CaptureClientState();
+    for (DWORD i = 1; i < kMaxRenderTargets; ++i)
+        dev->SetRenderTarget(i, nullptr);
+    const bool colourCopied = CopySceneColour(dev, m_saved.colour[0], vp);
+    if (!colourCopied || !depth.Refresh(dev))
+    {
+        RestoreTargets(dev);
+        return Skip(colourCopied ? "multisampled depth copy failed" : "scene colour copy failed");
+    }
+    dev->SetDepthStencilSurface(nullptr);
+    SetPassState(dev);
+    CopyLinearDepth(dev, depth.texture, m_sceneDepth);
+    DrawUnderwaterMedium(dev, m_saved.colour[0], *preset, waterClass);
+    RestoreTargets(dev);
+    return true;
+}
+
+void WaterRenderer::DrawUnderwaterMedium(IDirect3DDevice9* dev, IDirect3DSurface9* target, const WaterPreset& preset,
+                                         WaterClass waterClass)
+{
+    const D3DVIEWPORT9& vp = m_in.viewport;
+    const RECT world = ViewportRect(vp);
+    dev->SetRenderTarget(0, target);
+    dev->SetViewport(&vp);
+    dev->SetScissorRect(&world);
+    dev->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, kColourWriteRgb);
+    dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+    dev->SetPixelShader(m_underwater);
+    dev->SetPixelShaderConstantF(0, &m_common[0][0], kCommonConstants);
+    BindPointSampler(dev, kSceneColourStage, m_sceneColour, D3DTADDRESS_MIRROR);
+    BindPointSampler(dev, kSceneDepthStage, m_sceneDepth, D3DTADDRESS_MIRROR);
+    ShadingConstants constants;
+    FillClassConstants(constants, preset, waterClass, WaterSeconds());
+    constants.glintShadow.z = std::max(m_cfg.underwaterLight, 0.0f);
+    dev->SetPixelShaderConstantF(kShadingFirstConstant, &constants.light.x, sizeof(constants) / sizeof(Float4));
+    DrawFullscreenTriangle(dev);
 }
 
 void WaterRenderer::BindClassTextures(IDirect3DDevice9* dev, const WaterPreset& preset)

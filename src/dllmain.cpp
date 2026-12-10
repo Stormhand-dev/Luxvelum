@@ -272,6 +272,15 @@ extern "C" int __cdecl vf_test_water_begin(const FrameInputs* in, const WaterInp
     return BeginWaterPass(LatestFogDevice(), *in, *water, GlobalConfig().Get(), skipReason) ? 1 : 0;
 }
 
+extern "C" int __cdecl vf_test_water_underwater(const FrameInputs* in, const WaterInputs* water, int waterClass,
+                                                 const char** skipReason)
+{
+    return ShadeUnderwaterMedium(LatestFogDevice(), *in, *water, GlobalConfig().Get(),
+                                 static_cast<WaterClass>(waterClass), skipReason)
+               ? 1
+               : 0;
+}
+
 extern "C" void __cdecl vf_test_water_tag(int waterClass)
 {
     TagWaterDraw(LatestFogDevice(), static_cast<WaterClass>(waterClass));

@@ -43,6 +43,8 @@ float DrawnFogGlowCompensation(FogDevice* device);
 bool BeginWaterPass(FogDevice* device, const FrameInputs& in, const WaterInputs& water, const Config& cfg,
                     const char** skipReason);
 void TagWaterDraw(FogDevice* device, WaterClass waterClass);
+bool ShadeUnderwaterMedium(FogDevice* device, const FrameInputs& in, const WaterInputs& water, const Config& cfg,
+                           WaterClass waterClass, const char** skipReason);
 void UntagWaterDraw(FogDevice* device);
 
 struct WaterPassEnd
