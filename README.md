@@ -78,7 +78,8 @@ fog lights that flickered or went out:
   (`WaterZoneColors`). Magma, slime and custom non-water liquids keep the client's look.
 - **Water under water** (`UnderwaterMedium`): with the camera in a lake, river, the sea or an indoor pool, the water
   itself absorbs the scene with distance and scatters the sun, moon and sky light in its place, with the colours of
-  that liquid's modern water (`UnderwaterLight`); the surface seen from below keeps the client's look.
+  that liquid's modern water (`UnderwaterLight`), and the surface seen from below moves with its waves, clear within
+  Snell's window and a mirror of the water around it.
   Players, creatures, pets and mounts that wade or swim drag a V-shaped wake and stir the water as they start and
   stop (`WaterRipples`), in place of the client's flat splash and wake sprites (`WaterClientSplashes`).
 - **Multisampling**: the game's Multisampling option is kept where the DLL can copy the multisampled depth
@@ -521,6 +522,17 @@ as the water draws are; when that fails, the class most drawn in the frame's liq
 under water for the surface it sees from below, and the last class seen stays (a lake until one is). Each dive logs
 `under water: the <class> medium is drawn` with the stock fog, and skips are logged as
 `under water: the water medium was skipped`.
+
+The surface seen from below comes from the camera's depth under it: `0x7909B9`-`0x7909C2` (`D9 45 F8 D8 25 64 8F CD
+00 D9 1D 90 87 CD 00`) stores the liquid level the client found at the camera minus the camera height (`0xCD8F64`, the
+z of the camera position at `0xCD8F5C`) in `[0xCD8790]`, read into `FrameInputs::liquidDepthBelow` while the camera is
+in liquid. A ray that rises to that plane before it meets the scene passes through the water only up to the plane.
+There the medium pass samples the class's FFT wave tiles, simulated under water as on the surface, at the point where
+the ray meets the plane, and mixes what lies above, the scene copy shifted a little along the wave normal, with the
+water's own radiance reflected back down, by the Fresnel reflectance seen from the water side (n = 1.333): within
+Snell's window, about 48.6° around the vertical, most of the light above comes through, and outside it the surface is
+a mirror of the water below. With no depth read, or a ray that meets the scene first, the medium absorbs the whole
+path as before.
 
 **Water.** The client draws every water and ocean surface, and nothing else, inside one call of its liquid
 renderer. Before that call the DLL copies the scene colour and its linear depth, clears the stencil and turns on

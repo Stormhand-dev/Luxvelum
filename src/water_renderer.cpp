@@ -1380,9 +1380,17 @@ bool WaterRenderer::ShadeUnderwater(IDirect3DDevice9* dev, const SceneDepth& dep
     }
     dev->SetDepthStencilSurface(nullptr);
     SetPassState(dev);
+    const double seconds = WaterSeconds();
+    std::fill(std::begin(m_draws), std::end(m_draws), 0u);
+    m_draws[static_cast<int>(waterClass)] = 1;
+    m_wavesSimulated = PrepareWaves(dev) && SimulateWaves(dev, seconds);
+    m_lastSeconds = seconds;
+    dev->SetRenderTarget(1, nullptr);
+    SetPassState(dev);
     CopyLinearDepth(dev, depth.texture, m_sceneDepth);
     DrawUnderwaterMedium(dev, m_saved.colour[0], *preset, waterClass);
     RestoreTargets(dev);
+    m_wavesSimulated = false;
     return true;
 }
 
@@ -1401,9 +1409,11 @@ void WaterRenderer::DrawUnderwaterMedium(IDirect3DDevice9* dev, IDirect3DSurface
     dev->SetPixelShaderConstantF(0, &m_common[0][0], kCommonConstants);
     BindPointSampler(dev, kSceneColourStage, m_sceneColour, D3DTADDRESS_MIRROR);
     BindPointSampler(dev, kSceneDepthStage, m_sceneDepth, D3DTADDRESS_MIRROR);
+    BindClassTextures(dev, preset);
     ShadingConstants constants;
     FillClassConstants(constants, preset, waterClass, WaterSeconds());
     constants.glintShadow.z = std::max(m_cfg.underwaterLight, 0.0f);
+    constants.glintShadow.w = std::max(m_in.liquidDepthBelow, 0.0f);
     dev->SetPixelShaderConstantF(kShadingFirstConstant, &constants.light.x, sizeof(constants) / sizeof(Float4));
     DrawFullscreenTriangle(dev);
 }

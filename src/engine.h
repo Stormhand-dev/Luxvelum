@@ -33,6 +33,7 @@ struct FrameInputs
     float farClip;
     float clientGlowAmount;
     bool inLiquid;
+    float liquidDepthBelow;
     int mapId;
     LightParamsSelection lightParams;
     LocalLightInputs localLights;
