@@ -79,7 +79,7 @@ fog lights that flickered or went out:
 - **Water under water** (`UnderwaterMedium`): with the camera in a lake, river, the sea or an indoor pool, the water
   itself absorbs the scene with distance and scatters the sun, moon and sky light in its place, with the colours of
   that liquid's modern water (`UnderwaterLight`, the glow around the sun or moon `UnderwaterSun`), and the surface
-  seen from below moves with its waves, clear within Snell's window and a mirror of the water around it.
+  seen from below moves with its waves, a mirror of the water below that darkens at grazing angles.
   Players, creatures, pets and mounts that wade or swim drag a V-shaped wake and stir the water as they start and
   stop (`WaterRipples`), in place of the client's flat splash and wake sprites (`WaterClientSplashes`).
 - **Multisampling**: the game's Multisampling option is kept where the DLL can copy the multisampled depth
@@ -529,16 +529,15 @@ The surface seen from below comes from the camera's depth under it: `0x7909B9`-`
 D9 1D 90 87 CD 00`) stores the liquid level the client found at the camera minus the camera height (`0xCD8F64`, the z of
 the camera position at `0xCD8F5C`) in `[0xCD8790]`, read into `FrameInputs::liquidDepthBelow` while the camera is in
 liquid. A ray that rises to that plane before it meets the scene passes through the water only up to the plane. There
-the medium pass samples the class's FFT wave tiles, simulated under water as on the surface, at the point where the ray
-meets the plane, and mixes what lies above, the scene copy shifted a little along the wave normal or, where that copy
-holds sky the client fogged over under water, the client's sky bands in the refracted direction, with the water's own
-radiance reflected back down, by the Fresnel reflectance seen from the water side (n = 1.333): within Snell's window,
-about 48.6° around the vertical, most of the light above comes through, and outside it the surface is a mirror of the
-water below. Geometry less than 3 yd past the surface, such as a swimmer's head and shoulders above it, keeps its own
-image, absorbed only up to the surface, as the mirror outside the window would otherwise hide it behind a surface that
-looks like the water around it. `UnderwaterWindow` blends this result with the mirror alone, so at 0 the surface shows
-no window and looks like the water around it; the shipped INI carries the owner's 0. With no depth read, or a ray that
-meets the scene first, the medium absorbs the whole path as before.
+the medium pass samples the class's FFT wave tiles, simulated under water as on the surface, with 40% of their slope,
+and shows the surface as a mirror of the water's own radiance below, shaded down to a quarter at grazing angles (full
+from a cosine of 0.5 between the view and the wave normal). Absorbed along the path, that shade leaves a darker band
+where the surface meets the water far away, as in WoW Forever, and fades into the medium at the horizon. Snell's window
+was drawn in test builds (sky bands through the refracted direction, the scene above the surface) and taken out at the
+owner's request (2026-12-14), as was a screen-space trace of the depths in the mirror, which caught the own character
+near the camera and repeated it across the surface. Geometry less than 3 yd past the surface, such as a swimmer's head
+and shoulders above it, keeps its own image, absorbed only up to the surface. With no depth read, or a ray that meets
+the scene first, the medium absorbs the whole path as before.
 
 **Water.** The client draws every water and ocean surface, and nothing else, inside one call of its liquid
 renderer. Before that call the DLL copies the scene colour and its linear depth, clears the stencil and turns on
@@ -1600,8 +1599,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
 | `UnderwaterMedium` | 1 | Under water, the water absorbs and scatters the light with its modern colours; 0 = the client's fog under water |
-| `UnderwaterLight` | 1 | Sun, moon and sky light the water scatters under water 0..4; 1 = the modern water's own |
-| `UnderwaterWindow` | 1 | Sky and shore seen through Snell's window under water 0..1; 0 = no window |
+| `UnderwaterLight` | 1 | Sun, moon and sky light the water scatters under water 0..8; 1 = the modern water's own |
 | `UnderwaterSun` | 1 | Glow around the sun or moon under water 0..4, on top of `UnderwaterLight`; 0 = none |
 | `WaterDebugView` | 0 | 1 wave normals, 2 foam, 3 transmittance, 4 reflection, 5 liquid class, 6 ripple height |
 
