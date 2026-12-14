@@ -35,6 +35,7 @@ static const float kNoReflectionHit = 2;
 static const float kAwayFromCameraFadeEnd = 0.1;
 static const float kEdgeFadeWidth = 0.15;
 static const float kOccluderBeyondWaterFraction = 0.9;
+static const float kThinOccluderTexels = 2;
 
 struct ReflectionRay
 {
@@ -96,10 +97,23 @@ bool RayBehindReflectableScene(ReflectionRay ray, float s, float nearestReflecte
     return RayViewZ(ray, s) > sceneZ && sceneZ > nearestReflectedZ;
 }
 
+bool ThinOccluderAt(float2 uv)
+{
+    float hitZ = CopiedViewDepth(sSceneDepth, uv);
+    float behind = hitZ + max(kReflectionThicknessYards, hitZ * kReflectionRelativeThickness);
+    float2 step = kThinOccluderTexels / ViewportSize();
+    float left = CopiedViewDepth(sSceneDepth, uv - float2(step.x, 0));
+    float right = CopiedViewDepth(sSceneDepth, uv + float2(step.x, 0));
+    float up = CopiedViewDepth(sSceneDepth, uv - float2(0, step.y));
+    float down = CopiedViewDepth(sSceneDepth, uv + float2(0, step.y));
+    return min(left, right) > behind || min(up, down) > behind;
+}
+
 float4 ScreenReflectionAt(ReflectionRay ray, float s, float weight, out float2 hitUv)
 {
     hitUv = RayUv(ray, s);
-    return float4(GammaToLinear(tex2Dlod(sSceneColour, float4(hitUv, 0, 0)).rgb), weight * ScreenEdgeFade(hitUv));
+    float kept = ThinOccluderAt(hitUv) ? 0 : weight * ScreenEdgeFade(hitUv);
+    return float4(GammaToLinear(tex2Dlod(sSceneColour, float4(hitUv, 0, 0)).rgb), kept);
 }
 
 float4 TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hitUv)

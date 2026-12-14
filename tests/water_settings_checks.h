@@ -102,7 +102,8 @@ Config ShippedWaterTuning()
     tuned.waterMoonGlint = 4.8f;
     tuned.waterGlintWidth = 4.15f;
     tuned.waterRipples = 1.0f;
-    tuned.underwaterLight = 4.0f;
+    tuned.underwaterLight = 2.85f;
+    tuned.underwaterSun = 0.5f;
     return tuned;
 }
 
@@ -157,7 +158,7 @@ void CheckShippedWaterSettings(const std::wstring& shippedIni)
                                         "WaterReflectionWaviness=0.35", "WaterGlintWidth=4.15",
                                         "WaterSpecular=1.5", "WaterMoonGlint=4.8", "WaterClarity=1",
                                         "WaterZoneColors=0.5", "WaterRipples=1", "WaterClientSplashes=0",
-                                        "UnderwaterMedium=1", "UnderwaterLight=4", "UnderwaterSun=1",
+                                        "UnderwaterMedium=1", "UnderwaterLight=2.85", "UnderwaterSun=0.5",
                                         "WaterDebugView=0"};
     int found = 0;
     for (const char* shipped : shippedLines)
