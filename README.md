@@ -577,10 +577,12 @@ two steps on screen took the refinement and became the reflection; and a ray tha
 pixel where it left the screen even when that pixel was the character. Since test build 32 the refinement tests only
 geometry deeper than nine tenths of the water's depth too, and such a ray takes the last step that met that geometry, or
 the sky gradient where none did. The harness repeats its pole check with a low camera looking up past the pole at the
-far wall; it was not run here, since the session has no Direct3D device. A hit on geometry only a few pixels thin, where
-the scene 2 pixels to both sides across it lies farther than the thickness allowance, is dropped in favour of the
-fallback: a fishing line drawn between the rod and the bobber caught one ray in every few steps of the march, and the
-owner's Crystal Lake screenshots of 2026-12-14 showed rows of short grey dashes on the water below it.
+far wall; it was not run here, since the session has no Direct3D device. Geometry only a few pixels thin, where the
+scene 3 pixels to both sides across it lies farther than the thickness allowance, neither stops nor hides a ray, which
+marches on to what lies behind it: a fishing line drawn between the rod and the bobber caught one ray in every few steps
+of the march, and the owner's Crystal Lake screenshots of 2026-12-14 showed rows of short grey dashes on the water below
+it. Dropping such hits in favour of the sky fallback (test build of 2026-12-14) left the reflections of reeds as cyan
+streaks, so the march now looks past them instead.
 
 **Ripples.** Units in the water drive Forever's local displacement recurrence, `next = 0.97·edge·(0.5·(L + D + R +
 U) − C.g)`, output `(next, C.r)` (R the height, G the previous one, edge `saturate(16·min(u, 1 − u, v, 1 − v))`), on

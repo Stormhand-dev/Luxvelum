@@ -35,7 +35,7 @@ static const float kNoReflectionHit = 2;
 static const float kAwayFromCameraFadeEnd = 0.1;
 static const float kEdgeFadeWidth = 0.15;
 static const float kOccluderBeyondWaterFraction = 0.9;
-static const float kThinOccluderTexels = 2;
+static const float kThinOccluderTexels = 3;
 
 struct ReflectionRay
 {
@@ -91,15 +91,8 @@ float NearestReflectedViewZ(WaterPixel w)
     return kOccluderBeyondWaterFraction * w.waterZ;
 }
 
-bool RayBehindReflectableScene(ReflectionRay ray, float s, float nearestReflectedZ)
+bool ThinOccluderAt(float2 uv, float hitZ)
 {
-    float sceneZ = CopiedViewDepth(sSceneDepth, RayUv(ray, s));
-    return RayViewZ(ray, s) > sceneZ && sceneZ > nearestReflectedZ;
-}
-
-bool ThinOccluderAt(float2 uv)
-{
-    float hitZ = CopiedViewDepth(sSceneDepth, uv);
     float behind = hitZ + max(kReflectionThicknessYards, hitZ * kReflectionRelativeThickness);
     float2 step = kThinOccluderTexels / ViewportSize();
     float left = CopiedViewDepth(sSceneDepth, uv - float2(step.x, 0));
@@ -109,11 +102,20 @@ bool ThinOccluderAt(float2 uv)
     return min(left, right) > behind || min(up, down) > behind;
 }
 
+bool RayBehindReflectableScene(ReflectionRay ray, float s, float nearestReflectedZ)
+{
+    float2 uv = RayUv(ray, s);
+    float sceneZ = CopiedViewDepth(sSceneDepth, uv);
+    bool behind = RayViewZ(ray, s) > sceneZ && sceneZ > nearestReflectedZ;
+    [branch] if (behind)
+        behind = !ThinOccluderAt(uv, sceneZ);
+    return behind;
+}
+
 float4 ScreenReflectionAt(ReflectionRay ray, float s, float weight, out float2 hitUv)
 {
     hitUv = RayUv(ray, s);
-    float kept = ThinOccluderAt(hitUv) ? 0 : weight * ScreenEdgeFade(hitUv);
-    return float4(GammaToLinear(tex2Dlod(sSceneColour, float4(hitUv, 0, 0)).rgb), kept);
+    return float4(GammaToLinear(tex2Dlod(sSceneColour, float4(hitUv, 0, 0)).rgb), weight * ScreenEdgeFade(hitUv));
 }
 
 float4 TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hitUv)
@@ -138,10 +140,13 @@ float4 TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hi
         [branch] if (behind == kNoReflectionHit)
         {
             float s = extent * step / kReflectionSteps;
-            float sceneZ = CopiedViewDepth(sSceneDepth, RayUv(ray, s));
+            float2 uv = RayUv(ray, s);
+            float sceneZ = CopiedViewDepth(sSceneDepth, uv);
             float thickness = max(kReflectionThicknessYards, sceneZ * kReflectionRelativeThickness);
             bool reflectable = sceneZ > nearestReflectedZ;
             bool beyond = RayViewZ(ray, s) > sceneZ && reflectable;
+            [branch] if (beyond)
+                beyond = !ThinOccluderAt(uv, sceneZ);
             bool crossed = beyond && RayViewZ(ray, previous) < sceneZ + thickness;
             hidden = beyond && hidden == kNoReflectionHit ? s : hidden;
             lastReflectable = reflectable ? s : lastReflectable;
