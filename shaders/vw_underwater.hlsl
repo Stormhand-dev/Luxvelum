@@ -1,14 +1,16 @@
 #include "vf_common.hlsli"
 #include "vw_constants.hlsli"
 #include "vw_surface.hlsli"
+#include "vw_optics.hlsli"
+#include "vw_reflection.hlsli"
 
-static const float kMinPhaseDenominator = 1e-4;
 static const float kWaterIndexOfRefraction = 1.333;
 static const float kAirFresnelAtNormal = 0.0204;
 static const float kDeepColumn = 1000;
 static const float kMinSurfaceRise = 0.02;
 static const float kSurfaceDepthTolerance = 0.98;
 static const float kRefractionShift = 0.04;
+static const float kUnderSurfaceWaviness = 0.4;
 
 float UnderwaterLight()
 {
@@ -75,6 +77,12 @@ float ReflectanceFromBelow(float cosIncident)
     return kAirFresnelAtNormal + (1 - kAirFresnelAtNormal) * pow(1 - cosTransmitted, 5);
 }
 
+float3 SkyThroughSurface(float3 V, float3 N)
+{
+    float3 T = refract(V, -N, kWaterIndexOfRefraction);
+    return SkyColour(saturate(T.z));
+}
+
 float3 SceneAt(float2 uv)
 {
     float viewZ = CopiedViewDepth(sSceneDepth, uv);
@@ -86,10 +94,12 @@ float3 SurfaceFromBelow(float2 pixel, float3 worldRay, float3 V, float surfaceVi
 {
     WaterPixel w = SurfaceAbove(pixel, worldRay, surfaceViewZ);
     WaveState waves = SampleWaves(w, float2(0, 0));
-    float3 N = normalize(float3(-waves.moments.xy, 1));
+    float3 N = normalize(float3(-waves.moments.xy * kUnderSurfaceWaviness, 1));
     float reflectance = ReflectanceFromBelow(saturate(dot(V, N)));
     float3 reflected = MediumRadiance(reflect(V, -N));
-    float3 above = SceneAt(w.uv + N.xy * kRefractionShift);
+    float2 aboveUv = w.uv + N.xy * kRefractionShift;
+    float aboveZ = CopiedViewDepth(sSceneDepth, aboveUv);
+    float3 above = aboveZ < kSkyHitDepthFraction * MaxFogDistance() ? SceneAt(aboveUv) : SkyThroughSurface(V, N);
     return lerp(above, reflected, reflectance);
 }
 

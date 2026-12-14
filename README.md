@@ -528,8 +528,8 @@ The surface seen from below comes from the camera's depth under it: `0x7909B9`-`
 z of the camera position at `0xCD8F5C`) in `[0xCD8790]`, read into `FrameInputs::liquidDepthBelow` while the camera is
 in liquid. A ray that rises to that plane before it meets the scene passes through the water only up to the plane.
 There the medium pass samples the class's FFT wave tiles, simulated under water as on the surface, at the point where
-the ray meets the plane, and mixes what lies above, the scene copy shifted a little along the wave normal, with the
-water's own radiance reflected back down, by the Fresnel reflectance seen from the water side (n = 1.333): within
+the ray meets the plane, and mixes what lies above, the scene copy shifted a little along the wave normal or, where that copy holds sky
+the client fogged over under water, the client's sky bands in the refracted direction, with the water's own radiance reflected back down, by the Fresnel reflectance seen from the water side (n = 1.333): within
 Snell's window, about 48.6° around the vertical, most of the light above comes through, and outside it the surface is
 a mirror of the water below. With no depth read, or a ray that meets the scene first, the medium absorbs the whole
 path as before.
