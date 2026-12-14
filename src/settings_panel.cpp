@@ -471,7 +471,9 @@ bool DrawWorld(Config& c)
     const Section section("World");
     if (!section)
         return false;
-    bool changed = Toggle("Fog under water", c.underwater, "Keep the effect while the camera is under water");
+    bool changed = Toggle("Fog under water", c.underwater,
+                          "Keep the fog of the air while the camera is under water; only while Water under water is "
+                          "off");
     changed |= Toggle("Fog effects at their own distance", c.transparentFog,
                       "On by default. Particles, spell effects and other see-through models are fogged by their own "
                       "distance, as the stock client does, with a linear fog fitted to the volumetric fog within "
@@ -550,6 +552,16 @@ bool DrawWater(Config& c)
                       "larger in the sky; it leaves the streak's length alone. 1 = as before");
     changed |= Slider("Clarity", c.waterClarity, 0.25f, 4.0f, "%.2f",
                       "How far you see into the water; larger is clearer", ImGuiSliderFlags_Logarithmic);
+    changed |= Toggle("Water under water", c.underwaterMedium,
+                      "While the camera is under water, the water itself is drawn as a medium that absorbs and "
+                      "scatters the light, with the colours of the modern water, in place of the client's fog under "
+                      "water and of Fog under water");
+    changed |= Slider("Light under water", c.underwaterLight, 0.0f, 8.0f, "%.2f",
+                      "How much sun, moon and sky light the water scatters around you under water, 1 = the modern "
+                      "water's own");
+    changed |= Slider("Sun under water", c.underwaterSun, 0.0f, 4.0f, "%.2f",
+                      "How bright the glow around the sun or moon is under water, on top of Light under water; it "
+                      "fades as you dive deeper. 0 = no glow");
     changed |= Slider("Zone colours", c.waterZoneColors, 0.0f, 1.0f, "%.2f",
                       "How much the zone's own water colours from the client's lights tint the water, 0 = the modern "
                       "colours only");

@@ -57,6 +57,8 @@ public:
     void Untag(IDirect3DDevice9* dev);
     bool End(IDirect3DDevice9* dev, const SceneDepth& depth);
     void Abort(IDirect3DDevice9* dev);
+    bool ShadeUnderwater(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in,
+                         const WaterInputs& water, const Config& cfg, WaterClass waterClass);
 
     bool Armed() const { return m_armed; }
     bool WavesSimulated() const { return m_wavesSimulated; }
@@ -177,6 +179,8 @@ private:
     void LogWaveState();
     void ShadeClasses(IDirect3DDevice9* dev, IDirect3DSurface9* target, IDirect3DSurface9* depthSurface,
                       double seconds);
+    void DrawUnderwaterMedium(IDirect3DDevice9* dev, IDirect3DSurface9* target, const WaterPreset& preset,
+                              WaterClass waterClass);
     void BindClassTextures(IDirect3DDevice9* dev, const WaterPreset& preset);
     void FillClassConstants(ShadingConstants& c, const WaterPreset& preset, WaterClass waterClass,
                             double seconds) const;
@@ -190,6 +194,7 @@ private:
     IDirect3DPixelShader9* m_depthCopy = nullptr;
     IDirect3DPixelShader9* m_packedDepthCopy = nullptr;
     IDirect3DPixelShader9* m_shade[kWaterQualityLevels] = {};
+    IDirect3DPixelShader9* m_underwater = nullptr;
     IDirect3DDevice9* m_unsupportedShaderDevice = nullptr;
     IDirect3DStateBlock9* m_state = nullptr;
     IDirect3DTexture9* m_sceneColour = nullptr;

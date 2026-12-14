@@ -163,6 +163,8 @@ public:
     void UntagWater() { m_water.Untag(m_real); }
     WaterPassEnd EndWater();
     void AbortWater();
+    bool ShadeUnderwater(const FrameInputs& in, const WaterInputs& water, const Config& cfg, WaterClass waterClass,
+                         const char** skip);
     void ReleaseWater()
     {
         AbortWater();
@@ -1370,6 +1372,16 @@ WaterPassEnd FogDevice::EndWater()
     return end;
 }
 
+bool FogDevice::ShadeUnderwater(const FrameInputs& in, const WaterInputs& water, const Config& cfg,
+                                WaterClass waterClass, const char** skip)
+{
+    AbortWater();
+    const bool shaded = FogActive() && m_water.ShadeUnderwater(m_real, Depth(), in, water, cfg, waterClass);
+    if (skip)
+        *skip = shaded ? "" : (FogActive() ? m_water.LastSkipReason() : "fog inactive");
+    return shaded;
+}
+
 void FogDevice::AbortWater()
 {
     OverrideDepthWrite(m_waterForcesDepthWrite, false);
@@ -1610,6 +1622,16 @@ void UntagWaterDraw(FogDevice* device)
 {
     if (device)
         device->UntagWater();
+}
+
+bool ShadeUnderwaterMedium(FogDevice* device, const FrameInputs& in, const WaterInputs& water, const Config& cfg,
+                           WaterClass waterClass, const char** skipReason)
+{
+    if (device)
+        return device->ShadeUnderwater(in, water, cfg, waterClass, skipReason);
+    if (skipReason)
+        *skipReason = "no fog device";
+    return false;
 }
 
 WaterPassEnd EndWaterPass(FogDevice* device)

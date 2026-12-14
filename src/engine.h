@@ -33,6 +33,7 @@ struct FrameInputs
     float farClip;
     float clientGlowAmount;
     bool inLiquid;
+    float liquidDepthBelow;
     int mapId;
     LightParamsSelection lightParams;
     LocalLightInputs localLights;
@@ -171,4 +172,5 @@ bool ReadM2BatchModelPlacement(const void* batch, M2ModelPlacement& placement);
 void DescribeGlarePassEntry(char* text, size_t size);
 bool TransparentLiquidsQueued(const void* liquidRenderer);
 WaterClass ClassifyWaterSettings(const void* liquidSettings);
+WaterClass ClassifyCameraLiquid();
 }

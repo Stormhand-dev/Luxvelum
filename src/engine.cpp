@@ -54,6 +54,7 @@ constexpr uintptr_t kProjectionGlobal = 0x00ADF628;
 constexpr uintptr_t kCameraPosition = 0x00CD8F5C;
 constexpr uintptr_t kCameraTarget = 0x00CD8F68;
 constexpr uintptr_t kCameraInLiquid = 0x00CD8794;
+constexpr uintptr_t kCameraDepthBelowLiquidSurface = 0x00CD8790;
 constexpr uintptr_t kWorldFrame = 0x00B7436C;
 constexpr uintptr_t kWorldFrameFarClip = 0xB14;
 
@@ -503,6 +504,7 @@ bool BuildFrameInputsUnsafe(FrameInputs& out, bool withPointLights, const PointL
     out.directColor = Read<uint32_t>(kDirectColor);
     out.ambientColor = Read<uint32_t>(kAmbientColor);
     out.inLiquid = CameraInLiquid();
+    out.liquidDepthBelow = out.inLiquid ? Read<float>(kCameraDepthBelowLiquidSurface) : 0.0f;
     out.mapId = Read<int32_t>(g_currentMap);
     out.lightParams = ReadLightParamsSelection();
     const LocalLightCamera lightCamera = FrameLightCamera(out);
@@ -1263,6 +1265,27 @@ void DescribeGlarePassEntry(char* text, size_t size)
     else
         std::snprintf(text, size, "%02X %02X %02X %02X %02X %02X %02X (unknown)", entry[0], entry[1], entry[2],
                       entry[3], entry[4], entry[5], entry[6]);
+}
+
+const void* CameraLiquidSettings()
+{
+    SettingsBank bank = {};
+    if (!ReadSettingsBank(bank))
+        return nullptr;
+    __try
+    {
+        const uint32_t id = Read<uint32_t>(kCameraInLiquid);
+        return id && id < bank.count ? reinterpret_cast<const void*>(Read<uintptr_t>(bank.entries + id * 4u)) : nullptr;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return nullptr;
+    }
+}
+
+WaterClass ClassifyCameraLiquid()
+{
+    return ClassifyWaterSettings(CameraLiquidSettings());
 }
 
 WaterClass ClassifyWaterSettings(const void* liquidSettings)

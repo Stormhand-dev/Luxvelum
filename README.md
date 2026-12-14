@@ -75,7 +75,11 @@ fog lights that flickered or went out:
 - **Modern water** on lakes, rivers, the sea and indoor pools: FFT waves from Forever's wave tiles, refraction,
   depth absorption and in-scattering, foam on wave crests, along shores and in shallow water, a sun or moon glint,
   and reflections of the scene with the sky as a fallback. The zone's own water colours can tint it
-  (`WaterZoneColors`). Magma, slime, custom non-water liquids and water seen from below keep the client's look.
+  (`WaterZoneColors`). Magma, slime and custom non-water liquids keep the client's look.
+- **Water under water** (`UnderwaterMedium`): with the camera in a lake, river, the sea or an indoor pool, the water
+  itself absorbs the scene with distance and scatters the sun, moon and sky light in its place, with the colours of
+  that liquid's modern water (`UnderwaterLight`, the glow around the sun or moon `UnderwaterSun`), and the surface
+  seen from below moves with its waves, a mirror of the water below that darkens at grazing angles.
   Players, creatures, pets and mounts that wade or swim drag a V-shaped wake and stir the water as they start and
   stop (`WaterRipples`), in place of the client's flat splash and wake sprites (`WaterClientSplashes`).
 - **Multisampling**: the game's Multisampling option is kept where the DLL can copy the multisampled depth
@@ -129,7 +133,9 @@ Every full-screen pass draws one triangle whose edges lie outside the viewport (
 **Local lights.** The captured diffuse includes the M2 light's animated intensity (see World lights), so a light
 brighter than 1 carries it in the colour. In linear light a colour whose brightest channel is above 1 decodes only its
 chromaticity, `(c/peak)^2.2 · peak`, as the modern client scales light colours linearly (a choice; the kit lacks its CPU
-packing). Every point light scatters with one Henyey–Greenstein phase normalised to 1 toward the light, g =
+packing). A light's peak scatters at no more than 8, in its own hue: the statue of Elune in Darnassus's Temple of the
+Moon carries (17, 355, 359) in linear light, against about 2 for the brightest lamps logged elsewhere, and its glow
+turned the fog in and before the temple into a flat cyan wash (2026-12-09). Every point light scatters with one Henyey–Greenstein phase normalised to 1 toward the light, g =
 `LocalLightPhase`, as the modern fog-light kernel 6227851 reads one g for all local lights. A layer start below 50 yd is
 the client's clearance around the camera, not distance fog, so the lamps scatter in that layer from the camera on,
 without its extinction: at Falcon Watch in Hellfire Peninsula the ground fog starts at 15 yd and the glow of a lamp the
@@ -497,6 +503,42 @@ Orgrimmar (2026-10-27) and reported only improvements: rain, the Darkshore wisps
 visible in the fog, and lamp glows faded with distance. `TransparentFog=0` remains the fallback if distant effects look
 wrongly fogged.
 
+**Water under water.** Under water the client keeps the day/night fog and lighting of the place: `[0xCD8794]` holds the
+LiquidType id of the camera's liquid (`0x790A58 A3 94 87 CD 00`, compared against the LiquidType id range at
+`0x7909F3`-`0x790A0E`), and the light blend `0x7F3230` uses that liquid's own `LightID` (`+0x28`, `0x7F3280 39 7B 28`)
+only while `[0xD39008]` is set (`0x7F3286`). The owner's log of 2026-12-09 shows the stock fog under water equal to the
+fog above (Loch Modan `FF060E1C` from 104 to 661 yd, Sunstrider Isle `FF161626` from 64 to 1057 yd). The screen effect
+blurs a third of the screen while the camera is in liquid (`0x4F8807 C6 45 FF 54`). So at night the scene under water
+was nearly black (Ashenvale), and `Underwater=1` drew the fog of the air, so a lake looked like air with no surface
+above. WoW Forever draws the water as a medium. With `UnderwaterMedium=1` the fog of the air is not drawn under water,
+whatever `Underwater` says, and after the world the water renderer copies the scene and its depth and draws one
+full-screen pass (`vw_underwater.hlsl`): the stock fog is undone with the frame's stock fog colour and range, as on the
+surface, then each pixel keeps `exp(-absorption · d)` of the scene, d its distance in yards, and takes `(1 −
+transmittance)` of the medium's colour, from the preset's bottom scattering colour looking down to its top colour
+looking up, lit by the sky light and the sun or moon through the surface, times `UnderwaterLight`. The sun or moon
+shines along its refracted direction (its horizontal part divided by n = 1.333), dimmed by `exp(-absorption · depth /
+cos)` over the water above the camera, with the preset's phase capped at 6 times the isotropic light and scaled by
+`UnderwaterSun`, so its glow no longer floods the view while the sky light stays. The absorption, colours, phase,
+`WaterClarity` and `WaterZoneColors` are those of the modern water of the camera's liquid: its LiquidType id indexes the
+liquid settings bank (`[0xD43B1C]`), whose entry is classified as the water draws are; when that fails, the class most
+drawn in the frame's liquid pass, which the client still runs under water for the surface it sees from below, and the
+last class seen stays (a lake until one is). Each dive logs `under water: the <class> medium is drawn` with the stock
+fog, and skips are logged as `under water: the water medium was skipped`.
+
+The surface seen from below comes from the camera's depth under it: `0x7909B9`-`0x7909C2` (`D9 45 F8 D8 25 64 8F CD 00
+D9 1D 90 87 CD 00`) stores the liquid level the client found at the camera minus the camera height (`0xCD8F64`, the z of
+the camera position at `0xCD8F5C`) in `[0xCD8790]`, read into `FrameInputs::liquidDepthBelow` while the camera is in
+liquid. A ray that rises to that plane before it meets the scene passes through the water only up to the plane. There
+the medium pass samples the class's FFT wave tiles, simulated under water as on the surface, with 40% of their slope,
+and shows the surface as a mirror of the water's own radiance below, shaded down to a quarter at grazing angles (full
+from a cosine of 0.5 between the view and the wave normal). Absorbed along the path, that shade leaves a darker band
+where the surface meets the water far away, as in WoW Forever, and fades into the medium at the horizon. Snell's window
+was drawn in test builds (sky bands through the refracted direction, the scene above the surface) and taken out at the
+owner's request (2026-12-14), as was a screen-space trace of the depths in the mirror, which caught the own character
+near the camera and repeated it across the surface. Geometry less than 3 yd past the surface, such as a swimmer's head
+and shoulders above it, keeps its own image, absorbed only up to the surface. With no depth read, or a ray that meets
+the scene first, the medium absorbs the whole path as before.
+
 **Water.** The client draws every water and ocean surface, and nothing else, inside one call of its liquid
 renderer. Before that call the DLL copies the scene colour and its linear depth, clears the stencil and turns on
 stencil writes of 0 and depth writes for the whole call. Each water draw is classified from its liquid type (lake,
@@ -516,27 +558,31 @@ normal. With the full slope (1, the behaviour before 2026-11-25) neighbouring pi
 unrelated places, so the scene's colour and the sky fallback alternated pixel by pixel: the owner's Booty Bay
 screenshots of 2026-11-25 showed the harbour lamps' orange broken into specks with cyan sky between them, stronger at
 higher `WaterReflections`. A ray that finds no surface within the thickness allowance no longer falls back to the
-synthetic sky gradient (the client's sky colours, cyan in Booty Bay) when it went behind the scene: it takes the
-scene's colour where it first did. The owner's screenshots of 2026-11-25 showed cyan bands under the harbour's piers,
-where the reflected rays pass behind the planks whose undersides the screen does not hold. Only geometry deeper than
-nine tenths of the water's own depth counts, as a hit or as an occluder: a reflected ray moves away from the camera,
-so it cannot meet the player's character standing in front of the water, whose staff and shoulders otherwise showed
-in the water behind him. A ray that stays in front of the scene takes the pixel at its vanishing point or where it
-leaves the screen. Every screen colour fades into the gradient over the outer 15% of the screen on each side, as the
-vertical fade before it did: two test builds of 2026-11-25 without that fade, one taking the edge pixel's colour and
-one taking it by how close the ray came to the edge's depth, made the reflections near the top switch abruptly
-between the scene and the sky while the camera tilted, and stretched the piers along the top edge down the water.
-The march stops at the left and right edges too: before, a ray past them read the clamped edge column, so the ship
-at the screen's edge ghosted in the water while the camera turned. The gradient also fades in as a ray turns
-parallel to the screen, and takes over for rays toward the camera.
-The owner's Mulgore screenshots of 2026-12-02, taken with the camera low behind the character on the lake's bank, showed
-the staff mirrored in the water beside him: the march skipped the character as a hit, but the binary refinement between
-the last step in front of a hit and the hit itself still tested every depth, so a staff between those two steps on
-screen took the refinement and became the reflection; and a ray that stayed in front of the scene took the pixel where
-it left the screen even when that pixel was the character. Since test build 32 the refinement tests only geometry deeper
-than nine tenths of the water's depth too, and such a ray takes the last step that met that geometry, or the sky
-gradient where none did. The harness repeats its pole check with a low camera looking up past the pole at the far wall;
-it was not run here, since the session has no Direct3D device.
+synthetic sky gradient (the client's sky colours, cyan in Booty Bay) when it went behind the scene: it takes the scene's
+colour where it first did. The owner's screenshots of 2026-11-25 showed cyan bands under the harbour's piers, where the
+reflected rays pass behind the planks whose undersides the screen does not hold. Only geometry deeper than nine tenths
+of the water's own depth counts, as a hit or as an occluder: a reflected ray moves away from the camera, so it cannot
+meet the player's character standing in front of the water, whose staff and shoulders otherwise showed in the water
+behind him. A ray that stays in front of the scene takes the pixel at its vanishing point or where it leaves the screen.
+Every screen colour fades into the gradient over the outer 15% of the screen on each side, as the vertical fade before
+it did: two test builds of 2026-11-25 without that fade, one taking the edge pixel's colour and one taking it by how
+close the ray came to the edge's depth, made the reflections near the top switch abruptly between the scene and the sky
+while the camera tilted, and stretched the piers along the top edge down the water. The march stops at the left and
+right edges too: before, a ray past them read the clamped edge column, so the ship at the screen's edge ghosted in the
+water while the camera turned. The gradient also fades in as a ray turns parallel to the screen, and takes over for rays
+toward the camera. The owner's Mulgore screenshots of 2026-12-02, taken with the camera low behind the character on the
+lake's bank, showed the staff mirrored in the water beside him: the march skipped the character as a hit, but the binary
+refinement between the last step in front of a hit and the hit itself still tested every depth, so a staff between those
+two steps on screen took the refinement and became the reflection; and a ray that stayed in front of the scene took the
+pixel where it left the screen even when that pixel was the character. Since test build 32 the refinement tests only
+geometry deeper than nine tenths of the water's depth too, and such a ray takes the last step that met that geometry, or
+the sky gradient where none did. The harness repeats its pole check with a low camera looking up past the pole at the
+far wall; it was not run here, since the session has no Direct3D device. Geometry only a few pixels thin, where the
+scene 3 pixels to both sides across it lies farther than the thickness allowance, neither stops nor hides a ray, which
+marches on to what lies behind it: a fishing line drawn between the rod and the bobber caught one ray in every few steps
+of the march, and the owner's Crystal Lake screenshots of 2026-12-14 showed rows of short grey dashes on the water below
+it. Dropping such hits in favour of the sky fallback (test build of 2026-12-14) left the reflections of reeds as cyan
+streaks, so the march now looks past them instead.
 
 **Ripples.** Units in the water drive Forever's local displacement recurrence, `next = 0.97·edge·(0.5·(L + D + R +
 U) − C.g)`, output `(next, C.r)` (R the height, G the previous one, edge `saturate(16·min(u, 1 − u, v, 1 − v))`), on
@@ -605,6 +651,13 @@ colour and density for flag bit 0 while the light is below the horizon, `1 + str
 over the `MaxDistance` fog range, and scatter intensities up to 50 in linear light. The sun scattering is scaled
 by the client's direct-light luminance over Classic's, capped at 1, which keeps the fog consistent with the older
 client's darker lighting; this is a compatibility calibration, not a reproduction of the modern renderer.
+
+Flag bits 0 and 1 are blended as shares across the lights, like the other layer values: a layer's heights sit over
+the player by the weighted share of its lights that set bit 1, and over sea level for the rest. Up to v1.4.2 the
+blended layer took the flags of its heaviest light, so where two lights of equal weight disagreed, one step moved the
+ground fog by the terrain height. The owner met it at Algaz Station in Loch Modan on 2026-12-08 (lights 26 and 1,
+terrain 329 yd): the ground fog layers' base flipped between 328.7 and 0.0 yd, the fog thick on one side and gone on
+the other.
 
 Classic data applies on maps where any Classic light has fog, wherever Classic lights hold at least half of the
 blend weight. A light without fog in the active slot counts with zero density, so the fog thins smoothly into it
@@ -1530,7 +1583,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `FarClipMax` | 0 | Continent view distance up to 1583 yd, within `farclip`; 0 keeps Ascension's 791 cap |
 | `MaxDistance` | 5000 | Fog range: sky integration length and the Classic distance-curve scale |
 | `Temporal` | 0.85 | History weight, 0 = off |
-| `Underwater` | 0 | Keep the effect under water |
+| `Underwater` | 0 | Keep the fog of the air under water; only with `UnderwaterMedium=0` |
 | `LiquidDepth` | 1 | Water surfaces write depth so fog uses their distance (always while modern water is drawn) |
 | `Multisampling` | 1 | Keep the game's Multisampling when its depth can be copied; 0 = multisampling off (see below) |
 | `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth, 4 full-resolution march, 5 god-ray occluders |
@@ -1549,6 +1602,9 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterZoneColors` | 0.5 | Tint by the zone's own water colours 0..1 |
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
+| `UnderwaterMedium` | 1 | Under water, the water absorbs and scatters the light with its modern colours; 0 = the client's fog under water |
+| `UnderwaterLight` | 1 | Sun, moon and sky light the water scatters under water 0..8; 1 = the modern water's own |
+| `UnderwaterSun` | 1 | Glow around the sun or moon under water 0..4, on top of `UnderwaterLight`; 0 = none |
 | `WaterDebugView` | 0 | 1 wave normals, 2 foam, 3 transmittance, 4 reflection, 5 liquid class, 6 ripple height |
 
 **Glint colour.** The sun's highlight on the water takes the hue of the sun's colour, which tints its disc and the

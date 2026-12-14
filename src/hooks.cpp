@@ -20,6 +20,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -66,6 +67,8 @@ DWORD g_lastReload = 0;
 const char* g_fogNotDrawnReason = "";
 StatusLog g_fogLog;
 StatusLog g_godRayLog;
+StatusLog g_underwaterLog;
+bool g_underwaterMediumDrawn = false;
 
 uintptr_t g_m2BatchFogTarget = engine::kM2BatchFogTarget;
 uintptr_t g_m2FogUploadTarget = engine::kM2FogUploadTarget;
@@ -188,6 +191,9 @@ bool g_waterPassRanThisFrame = false;
 bool g_waterShadedThisFrame = false;
 bool g_waterRipplesAvailable = true;
 unsigned g_waterClassesThisPass = 0;
+bool g_classifyingUnderWater = false;
+unsigned g_underwaterDraws[kWaterClassCount] = {};
+WaterClass g_underwaterClass = WaterClass::Lake;
 WaterFrameStatus g_waterStatus = {false, "waiting for the world to render"};
 StatusLog g_waterLog;
 unsigned g_drawnWaterClassesTextMask = 0;
@@ -587,6 +593,7 @@ struct WaterClient
     void (*contacts)(const FrameInputs& in, WaterContactFrame& out);
     bool (*contactsSupported)();
     WaterClass (*classify)(const void* liquidSettings);
+    WaterClass (*cameraLiquid)();
 };
 
 bool GameWaterFrameInputs(FrameInputs& in)
@@ -616,7 +623,8 @@ const WaterClient kGameWaterClient = {&GameFogDevice,
                                       &GameWaterInputs,
                                       &GameWaterContacts,
                                       &engine::WaterContactsSupported,
-                                      &engine::ClassifyWaterSettings};
+                                      &engine::ClassifyWaterSettings,
+                                      &engine::ClassifyCameraLiquid};
 
 FrameInputs g_testWaterFrame = {};
 WaterInputs g_testWaterInputs = {};
@@ -652,8 +660,14 @@ WaterClass TestWaterClass(const void* liquidSettings)
     return liquidSettings ? static_cast<WaterClass>(*static_cast<const int*>(liquidSettings)) : WaterClass::None;
 }
 
+WaterClass TestCameraLiquid()
+{
+    return WaterClass::None;
+}
+
 const WaterClient kTestWaterClient = {&LatestFogDevice,   &TestWaterFrameInputs,       &TestWaterInputs,
-                                      &TestWaterContacts, &TestWaterContactsSupported, &TestWaterClass};
+                                      &TestWaterContacts, &TestWaterContactsSupported, &TestWaterClass,
+                                      &TestCameraLiquid};
 const WaterClient* g_waterClient = &kGameWaterClient;
 
 void RecordFogFrame(bool rendered, bool cameraUnderLiquid, const char* skip)
@@ -702,8 +716,47 @@ WorldFogInputs ReadWorldFogInputs(const Config& cfg)
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(world.in);
     UseDeliveredGlow(world.in);
-    world.cameraUnderLiquid = world.valid && world.in.inLiquid && !cfg.underwater;
+    world.cameraUnderLiquid = world.valid && world.in.inLiquid && (!cfg.underwater || cfg.underwaterMedium);
     return world;
+}
+
+void FollowTheCameraLiquid()
+{
+    const WaterClass camera = g_waterClient->cameraLiquid();
+    if (camera != WaterClass::None)
+        g_underwaterClass = camera;
+}
+
+void DrawUnderwaterMedium(FogDevice* device, const FrameInputs& in, const Config& cfg)
+{
+    FollowTheCameraLiquid();
+    WaterInputs water = {};
+    const char* skip = "the client's water colours are unavailable";
+    const bool drawn = g_waterClient->waterInputs(water) &&
+                       ShadeUnderwaterMedium(device, in, water, cfg, g_underwaterClass, &skip);
+    if (drawn)
+    {
+        if (!g_underwaterMediumDrawn)
+            VF_LOG_INFO("under water: the %s medium is drawn over the stock fog %08X from %.1f to %.1f yd",
+                        WaterClassLabel(g_underwaterClass), in.fogColor, in.fogStart, in.fogEnd);
+        g_underwaterMediumDrawn = true;
+        g_underwaterLog.Drawn();
+        return;
+    }
+    g_underwaterMediumDrawn = false;
+    const StatusLogLine line = g_underwaterLog.Skip(skip);
+    if (line.write)
+        LogWrite(line.level, "under water: the water medium was skipped: %s", skip);
+}
+
+void DrawUnderwaterMediumWhenDiving(FogDevice* device, const WorldFogInputs& world, const Config& cfg)
+{
+    if (!world.valid || !world.in.inLiquid || !cfg.underwaterMedium || g_failed || LuxvelumSwitchedOff())
+    {
+        g_underwaterMediumDrawn = false;
+        return;
+    }
+    DrawUnderwaterMedium(device, world.in, cfg);
 }
 
 FogAttempt RenderWorldFogFrom(FogDevice* device, const WorldFogInputs& world, const Config& cfg, FogPass pass)
@@ -711,6 +764,8 @@ FogAttempt RenderWorldFogFrom(FogDevice* device, const WorldFogInputs& world, co
     const char* skip = kInvalidFrameInputs;
     const bool rendered =
         world.valid && !world.cameraUnderLiquid && RenderFog(device, world.in, cfg, pass, &skip);
+    if (pass == FogPass::WholeFrame)
+        DrawUnderwaterMediumWhenDiving(device, world, cfg);
     return {true, rendered, world.cameraUnderLiquid, skip};
 }
 
@@ -1227,6 +1282,7 @@ WaterArming ArmWaterPass(FogDevice* device, const Config& cfg, const char** reas
     }
     if (in.inLiquid)
     {
+        g_classifyingUnderWater = true;
         *reason = "camera under water";
         return WaterArming::Idle;
     }
@@ -1251,6 +1307,8 @@ void OnWaterPassBegin(const void* liquidRenderer)
     g_waterPassRanThisFrame = true;
     g_waterPassDevice = nullptr;
     g_waterClassesThisPass = 0;
+    g_classifyingUnderWater = false;
+    std::fill(std::begin(g_underwaterDraws), std::end(g_underwaterDraws), 0u);
     const Config& cfg = GlobalConfig().Get();
     if (g_waterFailed || !cfg.water || LuxvelumSwitchedOff())
         return;
@@ -1307,6 +1365,16 @@ void TagWaterDrawUnsafe(const void* liquidSettings)
     TagWaterDraw(g_waterPassDevice, waterClass);
     if (waterClass != WaterClass::None)
         g_waterClassesThisPass |= WaterClassBit(waterClass);
+}
+
+void CountUnderwaterDrawUnsafe(const void* liquidSettings)
+{
+    const int index = static_cast<int>(g_waterClient->classify(liquidSettings));
+    if (index <= 0 || index >= kWaterClassCount)
+        return;
+    ++g_underwaterDraws[index];
+    const unsigned* most = std::max_element(std::begin(g_underwaterDraws), std::end(g_underwaterDraws));
+    g_underwaterClass = static_cast<WaterClass>(most - std::begin(g_underwaterDraws));
 }
 
 void AbortArmedWaterPass()
@@ -1378,10 +1446,26 @@ void FailWater()
     }
 }
 
+void CountUnderwaterDraw(const void* liquidSettings)
+{
+    __try
+    {
+        CountUnderwaterDrawUnsafe(liquidSettings);
+    }
+    __except (WaterGuardFilter(GetExceptionCode(), "water classification under water"))
+    {
+        FailWater();
+    }
+}
+
 bool TagArmedWaterDraw(const void* liquidSettings)
 {
     if (!g_waterPassDevice)
+    {
+        if (g_classifyingUnderWater)
+            CountUnderwaterDraw(liquidSettings);
         return false;
+    }
     __try
     {
         TagWaterDrawUnsafe(liquidSettings);

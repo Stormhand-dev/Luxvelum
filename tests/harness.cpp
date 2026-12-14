@@ -83,6 +83,8 @@ extern "C" __declspec(dllimport) int __cdecl vf_test_water_begin(const FrameInpu
 extern "C" __declspec(dllimport) void __cdecl vf_test_water_tag(int);
 extern "C" __declspec(dllimport) void __cdecl vf_test_water_untag();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_end(const char**);
+extern "C" __declspec(dllimport) int __cdecl vf_test_water_underwater(const FrameInputs*, const WaterInputs*, int,
+                                                                      const char**);
 extern "C" __declspec(dllimport) void __cdecl vf_test_set_water_seconds(double);
 extern "C" __declspec(dllimport) void __cdecl vf_test_disable_wave_simulation(int);
 extern "C" __declspec(dllimport) void __cdecl vf_test_force_packed_water_depth(int);
@@ -1749,6 +1751,37 @@ void CheckZoneHaloScalesTheScatter()
     Check(a.layers[0].diffuse[0] > 0.0f && Near(b.layers[0].diffuse[0], 0.5f * a.layers[0].diffuse[0]) &&
               c.layers[0].diffuse[0] > 0.0f && Near(d.layers[0].diffuse[0], 0.25f * c.layers[0].diffuse[0]),
           "the zone's sun halo scales the sun's scattering by day and its moon halo the moon's by night");
+}
+
+void CheckLayerHeightsBlendAcrossLights()
+{
+    constexpr uint32_t kSelectedLayer = 0x8;
+    constexpr uint32_t kSelectedLayerWithRelativeHeights = kSelectedLayer | 0x2;
+    constexpr float kGroundFogTop = 50.0f;
+    constexpr float kTerrainHeight = 329.0f;
+    AuthoredLayer layers[2] = {};
+    for (AuthoredLayer& layer : layers)
+    {
+        layer.density = 1.0f;
+        layer.upperHeight = kGroundFogTop;
+    }
+    layers[0].flags = kSelectedLayerWithRelativeHeights;
+    layers[0].relativeHeights = 1.0f;
+    layers[0].shadowed = 1.0f;
+    layers[1].flags = kSelectedLayer;
+    const float before[2] = {0.51f, 0.49f};
+    const float after[2] = {0.49f, 0.51f};
+    const AuthoredLayer a = BlendedAuthoredLayer(layers, before, 2);
+    const AuthoredLayer b = BlendedAuthoredLayer(layers, after, 2);
+    const float topBefore = a.upperHeight + a.relativeHeights * kTerrainHeight;
+    const float topAfter = b.upperHeight + b.relativeHeights * kTerrainHeight;
+    std::printf("     ground fog top over terrain %.0f yd as two lights trade dominance: %.1f -> %.1f yd, shadowed "
+                "%.2f -> %.2f\n",
+                kTerrainHeight, topBefore, topAfter, a.shadowed, b.shadowed);
+    Check(std::abs(topBefore - topAfter) < 0.05f * kTerrainHeight && std::abs(a.shadowed - b.shadowed) < 0.05f,
+          "a fog layer blended from a light with heights over the terrain and a light with heights over sea level "
+          "moves its heights smoothly as the lights' weights cross, instead of jumping by the terrain height when "
+          "the other light becomes the larger one");
 }
 
 void CheckZoneDensityScalesTheFog()
@@ -3623,6 +3656,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
         client_light_stay_checks::CheckClientLightStay();
     fog_data_choice_checks::CheckClientIntBandReads();
     fog_data_choice_checks::CheckFogDataChoice();
+    CheckLayerHeightsBlendAcrossLights();
     dxvk_vendor_checks::CheckDxvkVendor();
     vertex_shader_survey_checks::CheckVertexShaderSurvey();
     draw_order_survey_checks::CheckTheOwnCharacterIsFoundInTheDrawOrder();
@@ -3719,6 +3753,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     client_light_stay_checks::CheckClientLightStay();
     fog_data_choice_checks::CheckClientIntBandReads();
     fog_data_choice_checks::CheckFogDataChoice();
+    CheckLayerHeightsBlendAcrossLights();
     dxvk_vendor_checks::CheckDxvkVendor();
     vertex_shader_survey_checks::CheckVertexShaderSurvey();
     draw_order_survey_checks::CheckTheOwnCharacterIsFoundInTheDrawOrder();
