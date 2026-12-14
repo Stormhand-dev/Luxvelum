@@ -562,6 +562,9 @@ bool DrawWater(Config& c)
     changed |= Slider("Sun under water", c.underwaterSun, 0.0f, 4.0f, "%.2f",
                       "How bright the glow around the sun or moon is under water, on top of Light under water; it "
                       "fades as you dive deeper. 0 = no glow");
+    changed |= Slider("Window under water", c.underwaterWindow, 0.0f, 1.0f, "%.2f",
+                      "How much of the sky and the shore shows through the bright circle overhead when you look up "
+                      "from under water (Snell's window). 0 = the surface looks like the water around it");
     changed |= Slider("Zone colours", c.waterZoneColors, 0.0f, 1.0f, "%.2f",
                       "How much the zone's own water colours from the client's lights tint the water, 0 = the modern "
                       "colours only");

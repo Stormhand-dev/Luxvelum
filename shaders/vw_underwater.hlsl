@@ -14,7 +14,6 @@ static const float kUnderSurfaceWaviness = 0.4;
 static const float kMaxSunPhase = 6;
 static const float kKeptAboveSurface = 3;
 static const float kMinSunRise = 0.05;
-static const float kTracedReflectance = 0.1;
 
 float UnderwaterLight()
 {
@@ -24,6 +23,11 @@ float UnderwaterLight()
 float DepthBelowSurface()
 {
     return cGlintShadow.w;
+}
+
+float UnderwaterWindow()
+{
+    return cRippleShape.w;
 }
 
 float UnderwaterSun()
@@ -113,34 +117,17 @@ float3 SceneAt(float2 uv)
     return GammaToLinear(WithoutStockFog(copied, viewZ));
 }
 
-float3 MirroredDepths(WaterPixel w, float2 pixel, float3 Vr)
-{
-    float2 hitUv;
-    float4 traced = TraceScreenReflection(w, pixel, Vr, hitUv);
-    float3 medium = MediumRadiance(Vr);
-    [branch] if (traced.a <= 0)
-        return medium;
-    float hitZ = CopiedViewDepth(sSceneDepth, hitUv);
-    float path = max(hitZ - w.waterZ, 0) * w.cameraDistance / w.waterZ;
-    return lerp(medium, ThroughWater(SceneAt(hitUv), Vr, path), traced.a);
-}
-
 float3 SurfaceFromBelow(float2 pixel, float3 worldRay, float3 V, float surfaceViewZ)
 {
     WaterPixel w = SurfaceAbove(pixel, worldRay, surfaceViewZ);
     WaveState waves = SampleWaves(w, float2(0, 0));
     float3 N = normalize(float3(-waves.moments.xy * kUnderSurfaceWaviness, 1));
     float reflectance = ReflectanceFromBelow(saturate(dot(V, N)));
-    float3 Vr = reflect(V, -N);
-    float3 reflected;
-    [branch] if (reflectance > kTracedReflectance)
-        reflected = MirroredDepths(w, pixel, Vr);
-    else
-        reflected = MediumRadiance(Vr);
+    float3 reflected = MediumRadiance(reflect(V, -N));
     float2 aboveUv = w.uv + N.xy * kRefractionShift;
     float aboveZ = CopiedViewDepth(sSceneDepth, aboveUv);
     float3 above = aboveZ < kSkyHitDepthFraction * MaxFogDistance() ? SceneAt(aboveUv) : SkyThroughSurface(V, N);
-    return lerp(above, reflected, reflectance);
+    return lerp(reflected, lerp(above, reflected, reflectance), UnderwaterWindow());
 }
 
 float4 main(float2 pixelIndex : VPOS) : COLOR0

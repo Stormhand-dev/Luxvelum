@@ -536,8 +536,9 @@ radiance reflected back down, by the Fresnel reflectance seen from the water sid
 about 48.6° around the vertical, most of the light above comes through, and outside it the surface is a mirror of the
 water below. Geometry less than 3 yd past the surface, such as a swimmer's head and shoulders above it, keeps its own
 image, absorbed only up to the surface, as the mirror outside the window would otherwise hide it behind a surface that
-looks like the water around it. With no depth read, or a ray that meets the scene first, the medium absorbs the whole
-path as before.
+looks like the water around it. `UnderwaterWindow` blends this result with the mirror alone, so at 0 the surface shows
+no window and looks like the water around it; the shipped INI carries the owner's 0. With no depth read, or a ray that
+meets the scene first, the medium absorbs the whole path as before.
 
 **Water.** The client draws every water and ocean surface, and nothing else, inside one call of its liquid
 renderer. Before that call the DLL copies the scene colour and its linear depth, clears the stencil and turns on
@@ -1600,6 +1601,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
 | `UnderwaterMedium` | 1 | Under water, the water absorbs and scatters the light with its modern colours; 0 = the client's fog under water |
 | `UnderwaterLight` | 1 | Sun, moon and sky light the water scatters under water 0..4; 1 = the modern water's own |
+| `UnderwaterWindow` | 1 | Sky and shore seen through Snell's window under water 0..1; 0 = no window |
 | `UnderwaterSun` | 1 | Glow around the sun or moon under water 0..4, on top of `UnderwaterLight`; 0 = none |
 | `WaterDebugView` | 0 | 1 wave normals, 2 foam, 3 transmittance, 4 reflection, 5 liquid class, 6 ripple height |
 

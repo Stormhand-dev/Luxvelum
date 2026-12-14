@@ -114,6 +114,7 @@ struct Config
     bool underwaterMedium = true;
     float underwaterLight = 1.0f;
     float underwaterSun = 1.0f;
+    float underwaterWindow = 1.0f;
     int waterDebugView = 0;
 };
 

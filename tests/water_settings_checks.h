@@ -88,7 +88,7 @@ bool SameWaterSettings(const Config& a, const Config& b)
            a.waterZoneColors == b.waterZoneColors && a.waterRipples == b.waterRipples &&
            a.waterClientSplashes == b.waterClientSplashes && a.waterDebugView == b.waterDebugView &&
            a.underwaterMedium == b.underwaterMedium && a.underwaterLight == b.underwaterLight &&
-           a.underwaterSun == b.underwaterSun;
+           a.underwaterSun == b.underwaterSun && a.underwaterWindow == b.underwaterWindow;
 }
 
 Config ShippedWaterTuning()
@@ -103,6 +103,7 @@ Config ShippedWaterTuning()
     tuned.waterGlintWidth = 4.15f;
     tuned.waterRipples = 1.0f;
     tuned.underwaterLight = 1.0f;
+    tuned.underwaterWindow = 0.0f;
     return tuned;
 }
 
@@ -158,6 +159,7 @@ void CheckShippedWaterSettings(const std::wstring& shippedIni)
                                         "WaterSpecular=1.5", "WaterMoonGlint=4.8", "WaterClarity=1",
                                         "WaterZoneColors=0.5", "WaterRipples=1", "WaterClientSplashes=0",
                                         "UnderwaterMedium=1", "UnderwaterLight=1", "UnderwaterSun=1",
+                                        "UnderwaterWindow=0",
                                         "WaterDebugView=0"};
     int found = 0;
     for (const char* shipped : shippedLines)
