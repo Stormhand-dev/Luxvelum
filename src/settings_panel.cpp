@@ -559,6 +559,9 @@ bool DrawWater(Config& c)
     changed |= Slider("Light under water", c.underwaterLight, 0.0f, 4.0f, "%.2f",
                       "How much sun, moon and sky light the water scatters around you under water, 1 = the modern "
                       "water's own");
+    changed |= Slider("Sun under water", c.underwaterSun, 0.0f, 4.0f, "%.2f",
+                      "How bright the glow around the sun or moon is under water, on top of Light under water; it "
+                      "fades as you dive deeper. 0 = no glow");
     changed |= Slider("Zone colours", c.waterZoneColors, 0.0f, 1.0f, "%.2f",
                       "How much the zone's own water colours from the client's lights tint the water, 0 = the modern "
                       "colours only");

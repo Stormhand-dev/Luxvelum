@@ -11,6 +11,9 @@ static const float kMinSurfaceRise = 0.02;
 static const float kSurfaceDepthTolerance = 0.98;
 static const float kRefractionShift = 0.04;
 static const float kUnderSurfaceWaviness = 0.4;
+static const float kMaxSunPhase = 6;
+static const float kKeptAboveSurface = 3;
+static const float kMinSunRise = 0.05;
 
 float UnderwaterLight()
 {
@@ -22,21 +25,40 @@ float DepthBelowSurface()
     return cGlintShadow.w;
 }
 
+float UnderwaterSun()
+{
+    return cRippleFade.w;
+}
+
+float3 SunInWater()
+{
+    float3 L = ToLight();
+    float2 across = L.xy / kWaterIndexOfRefraction;
+    return float3(across, sqrt(saturate(1 - dot(across, across))));
+}
+
+float3 SunThroughDepth(float3 sunInWater)
+{
+    return exp(-AbsorptionPerYard() * DepthBelowSurface() / max(sunInWater.z, kMinSunRise));
+}
+
 float3 MediumColour(float3 V)
 {
     return lerp(TroughScatteringColour(), CrestScatteringColour(), saturate(V.z * 0.5 + 0.5));
 }
 
-float SunPhase(float3 V)
+float SunPhase(float3 V, float3 sunInWater)
 {
     float g = ScatteringAnisotropy();
-    float cosTheta = dot(V, ToLight());
-    return (1 - g * g) / pow(max(1 + g * g - 2 * g * cosTheta, kMinPhaseDenominator), 1.5);
+    float cosTheta = dot(V, sunInWater);
+    return min((1 - g * g) / pow(max(1 + g * g - 2 * g * cosTheta, kMinPhaseDenominator), 1.5), kMaxSunPhase);
 }
 
 float3 MediumLight(float3 V)
 {
-    float3 direct = SunPhase(V) * SunVisibility() * SunTransmission() * SunColour();
+    float3 sunInWater = SunInWater();
+    float3 sun = SunVisibility() * SunTransmission() * SunColour() * SunThroughDepth(sunInWater);
+    float3 direct = SunPhase(V, sunInWater) * sun * UnderwaterSun();
     return (IsotropicLight() + direct) * UnderwaterLight();
 }
 
@@ -114,8 +136,11 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     float surfaceViewZ = DepthBelowSurface() / max(worldRay.z, kMinSurfaceRise);
     bool throughSurface = DepthBelowSurface() > 0 && V.z > kMinSurfaceRise &&
                           viewZ >= surfaceViewZ * kSurfaceDepthTolerance;
+    bool nearSurface = throughSurface && (viewZ - surfaceViewZ) * rayLength < kKeptAboveSurface;
     float3 colour;
-    if (throughSurface)
+    if (nearSurface)
+        colour = ThroughWater(SceneAt(uv), V, surfaceViewZ * rayLength);
+    else if (throughSurface)
         colour = ThroughWater(SurfaceFromBelow(pixel, worldRay, V, surfaceViewZ), V, surfaceViewZ * rayLength);
     else
         colour = ThroughWater(SceneAt(uv), V, viewZ * rayLength);

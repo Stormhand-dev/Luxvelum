@@ -1414,6 +1414,7 @@ void WaterRenderer::DrawUnderwaterMedium(IDirect3DDevice9* dev, IDirect3DSurface
     FillClassConstants(constants, preset, waterClass, WaterSeconds());
     constants.glintShadow.z = std::max(m_cfg.underwaterLight, 0.0f);
     constants.glintShadow.w = std::max(m_in.liquidDepthBelow, 0.0f);
+    constants.rippleFade.w = std::max(m_cfg.underwaterSun, 0.0f);
     dev->SetPixelShaderConstantF(kShadingFirstConstant, &constants.light.x, sizeof(constants) / sizeof(Float4));
     DrawFullscreenTriangle(dev);
 }

@@ -78,8 +78,8 @@ fog lights that flickered or went out:
   (`WaterZoneColors`). Magma, slime and custom non-water liquids keep the client's look.
 - **Water under water** (`UnderwaterMedium`): with the camera in a lake, river, the sea or an indoor pool, the water
   itself absorbs the scene with distance and scatters the sun, moon and sky light in its place, with the colours of
-  that liquid's modern water (`UnderwaterLight`), and the surface seen from below moves with its waves, clear within
-  Snell's window and a mirror of the water around it.
+  that liquid's modern water (`UnderwaterLight`, the glow around the sun or moon `UnderwaterSun`), and the surface
+  seen from below moves with its waves, clear within Snell's window and a mirror of the water around it.
   Players, creatures, pets and mounts that wade or swim drag a V-shaped wake and stir the water as they start and
   stop (`WaterRipples`), in place of the client's flat splash and wake sprites (`WaterClientSplashes`).
 - **Multisampling**: the game's Multisampling option is kept where the DLL can copy the multisampled depth
@@ -503,8 +503,8 @@ Orgrimmar (2026-10-27) and reported only improvements: rain, the Darkshore wisps
 visible in the fog, and lamp glows faded with distance. `TransparentFog=0` remains the fallback if distant effects look
 wrongly fogged.
 
-**Water under water.** Under water the client keeps the day/night fog and lighting of the place: `[0xCD8794]` holds
-the LiquidType id of the camera's liquid (`0x790A58 A3 94 87 CD 00`, compared against the LiquidType id range at
+**Water under water.** Under water the client keeps the day/night fog and lighting of the place: `[0xCD8794]` holds the
+LiquidType id of the camera's liquid (`0x790A58 A3 94 87 CD 00`, compared against the LiquidType id range at
 `0x7909F3`-`0x790A0E`), and the light blend `0x7F3230` uses that liquid's own `LightID` (`+0x28`, `0x7F3280 39 7B 28`)
 only while `[0xD39008]` is set (`0x7F3286`). The owner's log of 2026-12-09 shows the stock fog under water equal to the
 fog above (Loch Modan `FF060E1C` from 104 to 661 yd, Sunstrider Isle `FF161626` from 64 to 1057 yd). The screen effect
@@ -515,23 +515,28 @@ whatever `Underwater` says, and after the world the water renderer copies the sc
 full-screen pass (`vw_underwater.hlsl`): the stock fog is undone with the frame's stock fog colour and range, as on the
 surface, then each pixel keeps `exp(-absorption · d)` of the scene, d its distance in yards, and takes `(1 −
 transmittance)` of the medium's colour, from the preset's bottom scattering colour looking down to its top colour
-looking up, lit by the sky light and the sun or moon through the surface with the preset's phase, times
-`UnderwaterLight`. The absorption, colours, phase, `WaterClarity` and `WaterZoneColors` are those of the modern water
-of the camera's liquid: its LiquidType id indexes the liquid settings bank (`[0xD43B1C]`), whose entry is classified
-as the water draws are; when that fails, the class most drawn in the frame's liquid pass, which the client still runs
-under water for the surface it sees from below, and the last class seen stays (a lake until one is). Each dive logs
-`under water: the <class> medium is drawn` with the stock fog, and skips are logged as
-`under water: the water medium was skipped`.
+looking up, lit by the sky light and the sun or moon through the surface, times `UnderwaterLight`. The sun or moon
+shines along its refracted direction (its horizontal part divided by n = 1.333), dimmed by `exp(-absorption · depth /
+cos)` over the water above the camera, with the preset's phase capped at 6 times the isotropic light and scaled by
+`UnderwaterSun`, so its glow no longer floods the view while the sky light stays. The absorption, colours, phase,
+`WaterClarity` and `WaterZoneColors` are those of the modern water of the camera's liquid: its LiquidType id indexes the
+liquid settings bank (`[0xD43B1C]`), whose entry is classified as the water draws are; when that fails, the class most
+drawn in the frame's liquid pass, which the client still runs under water for the surface it sees from below, and the
+last class seen stays (a lake until one is). Each dive logs `under water: the <class> medium is drawn` with the stock
+fog, and skips are logged as `under water: the water medium was skipped`.
 
-The surface seen from below comes from the camera's depth under it: `0x7909B9`-`0x7909C2` (`D9 45 F8 D8 25 64 8F CD
-00 D9 1D 90 87 CD 00`) stores the liquid level the client found at the camera minus the camera height (`0xCD8F64`, the
-z of the camera position at `0xCD8F5C`) in `[0xCD8790]`, read into `FrameInputs::liquidDepthBelow` while the camera is
-in liquid. A ray that rises to that plane before it meets the scene passes through the water only up to the plane.
-There the medium pass samples the class's FFT wave tiles, simulated under water as on the surface, at the point where
-the ray meets the plane, and mixes what lies above, the scene copy shifted a little along the wave normal or, where that copy holds sky
-the client fogged over under water, the client's sky bands in the refracted direction, with the water's own radiance reflected back down, by the Fresnel reflectance seen from the water side (n = 1.333): within
-Snell's window, about 48.6° around the vertical, most of the light above comes through, and outside it the surface is
-a mirror of the water below. With no depth read, or a ray that meets the scene first, the medium absorbs the whole
+The surface seen from below comes from the camera's depth under it: `0x7909B9`-`0x7909C2` (`D9 45 F8 D8 25 64 8F CD 00
+D9 1D 90 87 CD 00`) stores the liquid level the client found at the camera minus the camera height (`0xCD8F64`, the z of
+the camera position at `0xCD8F5C`) in `[0xCD8790]`, read into `FrameInputs::liquidDepthBelow` while the camera is in
+liquid. A ray that rises to that plane before it meets the scene passes through the water only up to the plane. There
+the medium pass samples the class's FFT wave tiles, simulated under water as on the surface, at the point where the ray
+meets the plane, and mixes what lies above, the scene copy shifted a little along the wave normal or, where that copy
+holds sky the client fogged over under water, the client's sky bands in the refracted direction, with the water's own
+radiance reflected back down, by the Fresnel reflectance seen from the water side (n = 1.333): within Snell's window,
+about 48.6° around the vertical, most of the light above comes through, and outside it the surface is a mirror of the
+water below. Geometry less than 3 yd past the surface, such as a swimmer's head and shoulders above it, keeps its own
+image, absorbed only up to the surface, as the mirror outside the window would otherwise hide it behind a surface that
+looks like the water around it. With no depth read, or a ray that meets the scene first, the medium absorbs the whole
 path as before.
 
 **Water.** The client draws every water and ocean surface, and nothing else, inside one call of its liquid
@@ -1595,6 +1600,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
 | `UnderwaterMedium` | 1 | Under water, the water absorbs and scatters the light with its modern colours; 0 = the client's fog under water |
 | `UnderwaterLight` | 1 | Sun, moon and sky light the water scatters under water 0..4; 1 = the modern water's own |
+| `UnderwaterSun` | 1 | Glow around the sun or moon under water 0..4, on top of `UnderwaterLight`; 0 = none |
 | `WaterDebugView` | 0 | 1 wave normals, 2 foam, 3 transmittance, 4 reflection, 5 liquid class, 6 ripple height |
 
 **Glint colour.** The sun's highlight on the water takes the hue of the sun's colour, which tints its disc and the
