@@ -18,4 +18,5 @@ struct WorldImageAdjustment
 
 WorldImageAdjustment WorldImageFromSettings(float brightness, float contrast, float gamma);
 bool IsNeutral(const WorldImageAdjustment& adjustment);
+float ContrastedWorldChannel(float value, float contrast);
 float AdjustedWorldChannel(float value, const WorldImageAdjustment& adjustment);

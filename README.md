@@ -432,13 +432,17 @@ codes 25 and 60 in all eight shipped curves) would round the dithered fog into s
 the client's glow, grading at strength 1 without a dither of its own left 0.155 codes rms and about 7 coherent edges per
 curve, with it 0.046 and none.
 
-The world image settings run in the same pass, after the curve and before the dither: contrast first,
-`(c − 0.5)·k + 0.5` with `k = 2^(2·(WorldContrast − 0.5))` (half to twice), then brightness,
-`+ (WorldBrightness − 0.5)·0.5` clamped to 0..1, then gamma, `pow(c, 1/WorldGamma)`. They are the only part of the pass
-that still applies in the ghost view, under water, without a grading key or with `ColorGrading=0`; with neutral values
-and `ColorGrading=0` the pass is not drawn at all. Forever's own sliders also change the interface; Luxvelum changes the
-world viewport only, so menus, bags and the chat keep their colours. The client's own `Gamma` option only takes effect
-in exclusive fullscreen through the swap chain's gamma ramp, which windowed modes ignore.
+The world image settings run in the same pass, after the curve and before the dither: contrast first, a power curve on
+each side of mid grey, `0.5·(c/0.5)^k` below it and `1 − 0.5·((1 − c)/0.5)^k` above it, with `k = 2^(2·(WorldContrast −
+0.5))` (half to twice): its slope at mid grey is `k`, as a straight line's would be, but black and white stay fixed,
+where the straight line `(c − 0.5)·k + 0.5` of v1.5.0 and before clipped every shade below `0.5·(1 − 1/k)` to black
+(below 0.065 at the shipped 0.6, most of a night in the Scarlet Enclave, owner's Death's Breach screenshots of
+2026-12-21); then brightness, `+ (WorldBrightness − 0.5)·0.5` clamped to 0..1, then gamma, `pow(c, 1/WorldGamma)`. They
+are the only part of the pass that still applies in the ghost view, under water, without a grading key or with
+`ColorGrading=0`; with neutral values and `ColorGrading=0` the pass is not drawn at all. Forever's own sliders also
+change the interface; Luxvelum changes the world viewport only, so menus, bags and the chat keep their colours. The
+client's own `Gamma` option only takes effect in exclusive fullscreen through the swap chain's gamma ramp, which
+windowed modes ignore.
 
 On the login, character selection, character creation and loading screens the client draws no world, so the world image
 settings change the whole back buffer at `Present`, before the Luxvelum window, interface included. Those screens are
@@ -1574,7 +1578,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `GlowCompensation` | 1 | Pre-compensate for the client's glow: the fog with `ColorSpace=1`, else only the god rays |
 | `ColorGrading` | 0 | Strength 0..1 of Forever's per-light colour curve over the 3D view; 0 = off |
 | `WorldBrightness` | 0.5 | Brightness of the 3D view, 0..1; 0.5 = unchanged |
-| `WorldContrast` | 0.5 | Contrast of the 3D view around mid grey, 0..1 (half to twice); 0.5 = unchanged |
+| `WorldContrast` | 0.5 | Contrast of the 3D view around mid grey, 0..1 (half to twice), black and white kept; 0.5 = none |
 | `WorldGamma` | 1 | Gamma of the 3D view, 0.3..2.8; above 1 lifts the dark shades, 1 = unchanged |
 | `ScreenImageFollowsWorld` | 1 | 1: login, character and loading screens take the World settings; 0: the Screen ones |
 | `ScreenBrightness` | 0.5 | Brightness of those screens with `ScreenImageFollowsWorld=0`; 0.5 = unchanged |
