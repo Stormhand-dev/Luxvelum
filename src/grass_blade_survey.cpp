@@ -536,11 +536,13 @@ bool SurveyDraw(IDirect3DDevice9* dev, IDirect3DBaseTexture9* texture, D3DPRIMIT
     const GrassBladeHeights heights = GrassBladeWeights(vertices, indices);
     AddBladesToWeightMap(vertices, indices, weighed.map);
     VF_LOG_INFO("grass blades: texture %p %ux%u, draw %zu of at most %zu: %zu triangles in %u blades, %u of them "
-                "solid and kept still, tallest %.2f yd; its weight map holds %u texels from %u vertices; read and "
+                "solid and kept still, tallest %.2f yd; its weight map holds %u texels from %u vertices%s; read and "
                 "weighed in %.2f ms",
                 static_cast<void*>(texture), width, height, weighed.surveyedDraws.size(), kSurveyedGrassDraws,
                 indices.size() / 3, heights.blades, heights.solids, heights.tallest, WeighedTexels(weighed.map),
-                weighed.map.vertices, MillisecondsSince(started));
+                weighed.map.vertices,
+                HoldsStillClutter(weighed.map) ? ", and as it holds solids the whole texture stays still" : "",
+                MillisecondsSince(started));
     return true;
 }
 }
@@ -620,12 +622,20 @@ void AddBladesToWeightMap(const std::vector<GrassBladeVertex>& vertices, const s
         ++map.vertices;
     }
     map.blades += heights.blades;
+    map.solids += heights.solids;
     map.tallest = std::max(map.tallest, heights.tallest);
+}
+
+bool HoldsStillClutter(const GrassWeightMap& map)
+{
+    return map.solids > 0 && map.solids >= kStillClutterSolidShare * map.blades;
 }
 
 std::vector<float> GrassWeightTexels(const GrassWeightMap& map)
 {
     std::vector<float> texels(map.weightSums.size(), 0.0f);
+    if (HoldsStillClutter(map))
+        return texels;
     for (int row = 0; row < kGrassWeightMapSize; ++row)
         for (int column = 0; column < kGrassWeightMapSize; ++column)
         {

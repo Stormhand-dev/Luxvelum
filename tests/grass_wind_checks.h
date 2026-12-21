@@ -194,6 +194,16 @@ void CheckSolidClutterStaysStill()
           "a solid among the grass clutter, closed like a skull on Scourge ground or open only at its base like a "
           "stone shard at Northshire Abbey, stays still, while a "
           "card drawn from both sides, whose faces close every edge but hold no volume, still sways as grass");
+
+    GrassWeightMap debris = EmptyGrassWeightMap();
+    AddBladesToWeightMap(vertices, indices, debris);
+    const float cardTipInDebris = GrassWeightTexelAt(GrassWeightTexels(debris), vertices[cardFirst + 2].u,
+                                                     vertices[cardFirst + 2].v);
+    std::printf("     a texture whose blades include solids: %u of %u solid, card tip weight %.2f\n", debris.solids,
+                debris.blades, cardTipInDebris);
+    Check(HoldsStillClutter(debris) && cardTipInDebris == 0.0f,
+          "a texture whose clutter holds solids, as the bones and skulls of the Dead Scar share one, keeps all of its "
+          "clutter still, its open bones as well, while a grass texture without solids sways");
 }
 
 void CheckGrassBladeWeights()
