@@ -299,6 +299,13 @@ std::vector<uint32_t> BladeOfEachVertex(const std::vector<GrassBladeVertex>& ver
     return parents;
 }
 
+struct EdgeUses
+{
+    uint32_t blade = 0;
+    unsigned triangles = 0;
+    float highestZ = -FLT_MAX;
+};
+
 struct BladeShape
 {
     unsigned edges = 0;
@@ -350,7 +357,7 @@ std::unordered_map<uint32_t, BladeShape> ShapeOfEachBlade(const std::vector<Gras
             }
         }
     const std::vector<uint32_t> corner = CornerOfEachVertex(vertices, used);
-    std::unordered_map<uint64_t, std::pair<uint32_t, unsigned>> edgeUses;
+    std::unordered_map<uint64_t, EdgeUses> edgeUses;
     for (size_t t = 0; t + 2 < triangleIndices.size(); t += 3)
     {
         const uint32_t a = triangleIndices[t];
@@ -363,16 +370,18 @@ std::unordered_map<uint32_t, BladeShape> ShapeOfEachBlade(const std::vector<Gras
         for (const auto& edge : {std::make_pair(a, b), std::make_pair(b, c), std::make_pair(c, a)})
             if (corner[edge.first] != corner[edge.second])
             {
-                auto& uses = edgeUses[EdgeKey(corner[edge.first], corner[edge.second])];
-                uses.first = blade[a];
-                ++uses.second;
+                EdgeUses& uses = edgeUses[EdgeKey(corner[edge.first], corner[edge.second])];
+                uses.blade = blade[a];
+                ++uses.triangles;
+                uses.highestZ = std::max({uses.highestZ, vertices[edge.first].z, vertices[edge.second].z});
             }
     }
     for (const auto& edge : edgeUses)
     {
-        BladeShape& shape = shapes[edge.second.first];
+        BladeShape& shape = shapes[edge.second.blade];
+        const float baseTop = shape.low[2] + kSolidOpenBaseShare * (shape.high[2] - shape.low[2]);
         ++shape.edges;
-        if (edge.second.second == 1)
+        if (edge.second.triangles == 1 && edge.second.highestZ > baseTop)
             ++shape.openEdges;
     }
     return shapes;

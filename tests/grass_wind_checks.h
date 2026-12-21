@@ -157,11 +157,27 @@ void AddClosedBox(std::vector<GrassBladeVertex>& vertices, std::vector<uint32_t>
     }
 }
 
+void AddOpenBasePyramid(std::vector<GrassBladeVertex>& vertices, std::vector<uint32_t>& indices, float x, float size)
+{
+    const float base[3][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.5f, 0.9f}};
+    for (int side = 0; side < 3; ++side)
+    {
+        const uint32_t first = static_cast<uint32_t>(vertices.size());
+        const float* from = base[side];
+        const float* to = base[(side + 1) % 3];
+        vertices.push_back({x + from[0] * size, from[1] * size, 0.0f, 0.3f, 0.3f});
+        vertices.push_back({x + to[0] * size, to[1] * size, 0.0f, 0.32f, 0.3f});
+        vertices.push_back({x + 0.5f * size, 0.3f * size, size, 0.31f, 0.32f});
+        indices.insert(indices.end(), {first, first + 1, first + 2});
+    }
+}
+
 void CheckSolidClutterStaysStill()
 {
     std::vector<GrassBladeVertex> vertices;
     std::vector<uint32_t> indices;
     AddClosedBox(vertices, indices, 0.0f, kBladeHeight);
+    AddOpenBasePyramid(vertices, indices, 6.0f, kBladeHeight);
     const size_t cardFirst = vertices.size();
     AddQuad(vertices, indices, 3.0f, 0.0f, kBladeHeight, 0.60f, 0.95f, 0.60f);
     const uint32_t card = static_cast<uint32_t>(cardFirst);
@@ -170,11 +186,13 @@ void CheckSolidClutterStaysStill()
     float boxTop = 0.0f;
     for (size_t i = 0; i < cardFirst; ++i)
         boxTop = std::max(boxTop, heights.weights[i]);
-    std::printf("     solid clutter: closed box highest weight %.2f, two-sided card tip %.2f; %u blades, %u solid\n",
+    std::printf("     solid clutter: closed box and open-based stone highest weight %.2f, two-sided card tip %.2f; %u "
+                "blades, %u solid\n",
                 boxTop, heights.weights[cardFirst + 2], heights.blades, heights.solids);
-    Check(boxTop == 0.0f && std::abs(heights.weights[cardFirst + 2] - 1.0f) < kNear && heights.blades == 2 &&
-              heights.solids == 1,
-          "a closed solid among the grass clutter, such as a skull or a bone on Scourge ground, stays still, while a "
+    Check(boxTop == 0.0f && std::abs(heights.weights[cardFirst + 2] - 1.0f) < kNear && heights.blades == 3 &&
+              heights.solids == 2,
+          "a solid among the grass clutter, closed like a skull on Scourge ground or open only at its base like a "
+          "stone shard at Northshire Abbey, stays still, while a "
           "card drawn from both sides, whose faces close every edge but hold no volume, still sways as grass");
 }
 

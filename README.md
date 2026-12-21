@@ -1785,11 +1785,12 @@ stage-0 texture before every indexed grass draw and unbinds it when another shad
 
 The client draws all ground clutter with the grass shaders, the skulls and bones on Scourge ground included, and these
 swayed like jelly (a player's report of 2026-12-19 from the Dead Scar; the owner saw something sway at the foot of
-Northshire Abbey on 2026-12-21). A blade that is a closed solid stays still: fewer than a quarter of its edges, its
-corners joined within 1 mm as above, belong to a single triangle, and its signed volume, summed over the tetrahedra its
-triangles span with the corner of its bounding box, exceeds 5% of that box. A grass card drawn from both sides closes
-every edge with its back faces but holds no volume, so it still sways. The "grass blades:" line counts the solid parts
-kept still.
+Northshire Abbey on 2026-12-21). A blade that is a solid stays still: fewer than a quarter of its edges, its corners
+joined within 1 mm as above, belong to a single triangle, not counting open edges within the bottom 10% of its height,
+so a stone left open underneath counts (the owner's stone shards at Northshire Abbey, 2026-12-21, which a closed-only
+test of test.4 had missed), and its signed volume, summed over the tetrahedra its triangles span with the corner of its
+bounding box, exceeds 5% of that box. A grass card drawn from both sides closes every edge with its back faces but holds
+no volume, so it still sways. The "grass blades:" line counts the solid parts kept still.
 
 v1.4.1 froze the client for about ten seconds after each loading screen (a player's log of 2026-12-07: 48 surveys, one
 every 0.3 to 0.4 s, from 22:00:10 to 22:00:19). The grass vertex and index buffers are dynamic (usage 0x208), and a
