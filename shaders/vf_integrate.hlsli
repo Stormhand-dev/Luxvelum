@@ -17,6 +17,8 @@
 static const int kFogLayers = 4;
 static const int kRegistersPerLayer = 6;
 static const float kGoldenRatioFraction = 0.618034;
+static const float kHaloTapRadiusPerHeight = 0.04;
+static const int kHaloTaps = 9;
 static const bool kMarchesLocalLights = LOCAL_LIGHTS;
 static const bool kUnrollsLayers = !kMarchesLocalLights && UNROLLS_LAYERS;
 
@@ -98,9 +100,46 @@ float LightAboveHorizon()
     return cLight.w;
 }
 
-float HaloShadowAt(float sampleDistance)
+float2 CelestialPixel()
 {
-    return sampleDistance < cHaloShadow.y ? cHaloShadow.x : 0;
+    return cHaloShadow.zw;
+}
+
+float2 HaloTapOffset(int tap)
+{
+    float2 offsets[kHaloTaps] = {float2(0, 0),      float2(0.5, 0),      float2(-0.5, 0),
+                                 float2(0, 0.5),    float2(0, -0.5),     float2(0.707, 0.707),
+                                 float2(-0.707, 0.707), float2(0.707, -0.707), float2(-0.707, -0.707)};
+    return offsets[tap];
+}
+
+float2 ScreenHaloShadow()
+{
+    float2 centre = CelestialPixel();
+    [branch] if (OutsideViewport(centre))
+        return 0;
+    float radius = kHaloTapRadiusPerHeight * ViewportSize().y;
+    float hidden = 0;
+    float farthest = 0;
+    [unroll] for (int tap = 0; tap < kHaloTaps; tap++)
+    {
+        float2 pixel = clamp(centre + HaloTapOffset(tap) * radius, ViewportOrigin(),
+                             ViewportOrigin() + ViewportSize() - 1);
+        float depth = SampleDepth(sDepth, pixel);
+        [flatten] if (!IsSky(depth))
+        {
+            hidden += 1;
+            farthest = max(farthest, LinearDepth(depth) * length(ViewRayAtUnitDepth(pixel)));
+        }
+    }
+    return float2(hidden / kHaloTaps, farthest);
+}
+
+float HaloShadowAt(float sampleDistance, float2 screenShadow)
+{
+    float traced = sampleDistance < cHaloShadow.y ? cHaloShadow.x : 0;
+    float onScreen = sampleDistance < screenShadow.y ? screenShadow.x : 0;
+    return max(traced, onScreen);
 }
 
 bool JitterEnabled()
@@ -168,6 +207,7 @@ struct MarchRay
     float3 directionWorld;
     float cameraHeight;
     float heightPerYard;
+    float2 screenHaloShadow;
 };
 
 float DensityVariationAlongRay(MarchRay ray, float distanceAlongRay)
@@ -233,7 +273,7 @@ void AccumulateLayer(FogLayer layer, int layerIndex, float noiseDensity, float c
     float3 emissive = lerp(layer.emissive, layer.shadowEmissive, shadow);
     [flatten] if (kSamplesAuthoredNoise && layerIndex < kNoisyLayers)
         emissive = lerp(emissive, LayerNoiseFade(layerIndex), 1 - noiseDensity);
-    float phase = LayerPhase(layer, cosToLight, HaloShadowAt(sampleDistance));
+    float phase = LayerPhase(layer, cosToLight, HaloShadowAt(sampleDistance, ray.screenHaloShadow));
     radiance += (layer.diffuse * (directLight * phase) + emissive) * layerOpticalDepth;
     opticalDepth += layerOpticalDepth;
 }
@@ -300,7 +340,7 @@ float4 IntegrateFogAtDepth(float2 pixel, float depth, float jitter)
     float cosToLight = dot(DirectionToLightView(), viewDirection);
     float upward = skyMask > 0 ? abs(directionWorld.z) : max(directionWorld.z, 0);
     float riseLevelledAtHorizon = lerp(directionWorld.z, upward, horizonBlend);
-    MarchRay ray = {viewDirection, directionWorld, cameraWorld.z, riseLevelledAtHorizon};
+    MarchRay ray = {viewDirection, directionWorld, cameraWorld.z, riseLevelledAtHorizon, ScreenHaloShadow()};
     ChordCoverage lightCoverage = {0, false, 0, LocalLightCount()};
     float4 lightDensityScales = LayerLightDensityScales(skyMask, upward);
 

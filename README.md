@@ -392,6 +392,14 @@ slots instead of 1122). One ray from the camera decides for the whole screen. Th
 `0x200112`, and which models they include has not been checked in the game, so trees may not hide the light; only
 loaded terrain counts, and the halo of the fog reflected in water stays.
 
+The owner confirmed the gap in Northshire (2026-12-21): the moon's halo shone over the canopy of a tree a few yards
+away, at any fog quality, so the trace's hit flags leave tree canopies out. The march therefore also looks at the screen
+around the light when it is in front of the camera: nine depth taps (the light's pixel, four at half the radius and four
+diagonal at the radius, the radius 4% of the viewport height, its pixel in `c79.zw`, a million pixels off screen
+otherwise) give the share of world depth there and the farthest of it along its ray. A fog sample nearer than that
+distance takes the larger of the traced and the on-screen share as its halo shadow, so foliage in front of the moon or
+sun flattens the halo in front of it as a ridge does, and a light off screen keeps the trace alone.
+
 **Display dither.** The fog is marched and filtered in 16-bit float and blended in 32-bit float, but the composite
 writes 8-bit codes into the client's back buffer. Where a gradient falls slowly, as in the dark outer halo of the sun
 and the moon, one code spans many pixels (about 11 px at code 40 and 18 px at code 33 in a tester's moon screenshot), so

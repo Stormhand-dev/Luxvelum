@@ -63,6 +63,7 @@
 
 namespace
 {
+constexpr float kOffScreenCelestialPixel = 1.0e6f;
 constexpr UINT kPixelConstants = 103;
 constexpr UINT kSampleSideRegister = 99;
 constexpr int kQualityLevels = 3;
@@ -1706,8 +1707,10 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     SetTarget(dev, m_marchTarget);
     const Float4 celestialLight = {toLightInView[0], toLightInView[1], toLightInView[2], fog.lightAboveHorizon};
     const Float4 march = {cfg.temporal > 0.0f ? 1.0f : 0.0f, fog.maxDistance, fog.horizonStart, fog.farClip};
+    const float offScreen = -kOffScreenCelestialPixel;
     const Float4 haloShadow[2] = {
-        {fog.haloShadow, fog.haloOccluderDistance, 0.0f, 0.0f},
+        {fog.haloShadow, fog.haloOccluderDistance, celestialOnScreen.inFront ? celestialOnScreen.pixel[0] : offScreen,
+         celestialOnScreen.inFront ? celestialOnScreen.pixel[1] : offScreen},
         {HaloEdgePhase(fog.layers[0].g), HaloEdgePhase(fog.layers[1].g), HaloEdgePhase(fog.layers[2].g),
          HaloEdgePhase(fog.layers[3].g)},
     };
