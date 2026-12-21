@@ -140,6 +140,72 @@ float StillWeight(float above)
     return std::clamp((above - still) / (1.0f - still), 0.0f, 1.0f);
 }
 
+void AddClosedBox(std::vector<GrassBladeVertex>& vertices, std::vector<uint32_t>& indices, float x, float size)
+{
+    const float corners[8][3] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
+                                 {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
+    const int faces[6][4] = {{0, 3, 2, 1}, {4, 5, 6, 7}, {0, 1, 5, 4}, {2, 3, 7, 6}, {1, 2, 6, 5}, {3, 0, 4, 7}};
+    for (const auto& face : faces)
+    {
+        const uint32_t first = static_cast<uint32_t>(vertices.size());
+        for (int corner = 0; corner < 4; ++corner)
+        {
+            const float* p = corners[face[corner]];
+            vertices.push_back({x + p[0] * size, p[1] * size, p[2] * size, 0.1f + 0.02f * corner, 0.1f});
+        }
+        indices.insert(indices.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
+    }
+}
+
+void AddOpenBasePyramid(std::vector<GrassBladeVertex>& vertices, std::vector<uint32_t>& indices, float x, float size)
+{
+    const float base[3][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.5f, 0.9f}};
+    for (int side = 0; side < 3; ++side)
+    {
+        const uint32_t first = static_cast<uint32_t>(vertices.size());
+        const float* from = base[side];
+        const float* to = base[(side + 1) % 3];
+        vertices.push_back({x + from[0] * size, from[1] * size, 0.0f, 0.3f, 0.3f});
+        vertices.push_back({x + to[0] * size, to[1] * size, 0.0f, 0.32f, 0.3f});
+        vertices.push_back({x + 0.5f * size, 0.3f * size, size, 0.31f, 0.32f});
+        indices.insert(indices.end(), {first, first + 1, first + 2});
+    }
+}
+
+void CheckSolidClutterStaysStill()
+{
+    std::vector<GrassBladeVertex> vertices;
+    std::vector<uint32_t> indices;
+    AddClosedBox(vertices, indices, 0.0f, kBladeHeight);
+    AddOpenBasePyramid(vertices, indices, 6.0f, kBladeHeight);
+    const size_t cardFirst = vertices.size();
+    AddQuad(vertices, indices, 3.0f, 0.0f, kBladeHeight, 0.60f, 0.95f, 0.60f);
+    const uint32_t card = static_cast<uint32_t>(cardFirst);
+    indices.insert(indices.end(), {card, card + 2, card + 1, card + 2, card + 3, card + 1});
+    const GrassBladeHeights heights = GrassBladeWeights(vertices, indices);
+    float boxTop = 0.0f;
+    for (size_t i = 0; i < cardFirst; ++i)
+        boxTop = std::max(boxTop, heights.weights[i]);
+    std::printf("     solid clutter: closed box and open-based stone highest weight %.2f, two-sided card tip %.2f; %u "
+                "blades, %u solid\n",
+                boxTop, heights.weights[cardFirst + 2], heights.blades, heights.solids);
+    Check(boxTop == 0.0f && std::abs(heights.weights[cardFirst + 2] - 1.0f) < kNear && heights.blades == 3 &&
+              heights.solids == 2,
+          "a solid among the grass clutter, closed like a skull on Scourge ground or open only at its base like a "
+          "stone shard at Northshire Abbey, stays still, while a "
+          "card drawn from both sides, whose faces close every edge but hold no volume, still sways as grass");
+
+    GrassWeightMap debris = EmptyGrassWeightMap();
+    AddBladesToWeightMap(vertices, indices, debris);
+    const float cardTipInDebris = GrassWeightTexelAt(GrassWeightTexels(debris), vertices[cardFirst + 2].u,
+                                                     vertices[cardFirst + 2].v);
+    std::printf("     a texture whose blades include solids: %u of %u solid, card tip weight %.2f\n", debris.solids,
+                debris.blades, cardTipInDebris);
+    Check(HoldsStillClutter(debris) && cardTipInDebris == 0.0f,
+          "a texture whose clutter holds solids, as the bones and skulls of the Dead Scar share one, keeps all of its "
+          "clutter still, its open bones as well, while a grass texture without solids sways");
+}
+
 void CheckGrassBladeWeights()
 {
     std::vector<GrassBladeVertex> vertices;
@@ -195,6 +261,7 @@ void CheckGrassBladeWeights()
 void CheckGrassWind()
 {
     CheckGrassBladeWeights();
+    CheckSolidClutterStaysStill();
     Check(MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource(false))) ==
                   GrassMotionTokens(false) &&
               BodyOf(MicrosoftAssembled("vs_3_0\n    add r0, r0, c3\n")) == GrassAnchorTokens() &&

@@ -440,6 +440,20 @@ void CheckLookSettings(const std::wstring& outDir, const std::wstring& shippedIn
           "ForeverGlow line changes nothing");
 }
 
+void CheckWorldContrastKeepsShadows()
+{
+    const float contrast = WorldImageFromSettings(kNeutralWorldBrightness, 0.6f, kNeutralWorldGamma).contrast;
+    const float nightShade = ContrastedWorldChannel(0.05f, contrast);
+    const float pivotSlope =
+        (ContrastedWorldChannel(0.501f, contrast) - ContrastedWorldChannel(0.499f, contrast)) / 0.002f;
+    std::printf("     WorldContrast=0.6: shade 0.05 -> %.4f, slope at mid grey %.3f (factor %.3f)\n", nightShade,
+                pivotSlope, contrast);
+    Check(ContrastedWorldChannel(0.0f, contrast) == 0.0f && ContrastedWorldChannel(1.0f, contrast) == 1.0f &&
+              nightShade > 0.02f && nightShade < 0.05f && std::fabs(pivotSlope - contrast) < 0.01f,
+          "a higher WorldContrast keeps black and white where they are and dark night shades above black, with the "
+          "same slope at mid grey");
+}
+
 void CheckGlowByteRead()
 {
     CheckNoGlowReadWithoutTheGlowComposite();

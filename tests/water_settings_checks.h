@@ -101,8 +101,10 @@ Config ShippedWaterTuning()
     tuned.waterSpecular = 1.5f;
     tuned.waterMoonGlint = 4.8f;
     tuned.waterGlintWidth = 4.15f;
-    tuned.waterRipples = 1.0f;
-    tuned.underwaterLight = 2.85f;
+    tuned.waterClarity = 0.65f;
+    tuned.waterZoneColors = 0.8f;
+    tuned.waterRipples = 0.5f;
+    tuned.underwaterLight = 4.0f;
     tuned.underwaterSun = 0.5f;
     return tuned;
 }
@@ -148,17 +150,17 @@ void CheckShippedWaterSettings(const std::wstring& shippedIni)
     Check(SameWaterSettings(store.Get(), ShippedWaterTuning()),
           "the shipped INI's water keys load with its tuned waves, wind, foam, reflections, glint, ripples and light "
           "under water and the built-in defaults of the other water keys");
-    Check(Config().waterRipples == 0.5f && store.Get().waterRipples == 1.0f && Config().underwaterMedium &&
+    Check(Config().waterRipples == 0.5f && store.Get().waterRipples == 0.5f && Config().underwaterMedium &&
               Config().underwaterLight == 1.0f,
-          "WaterRipples defaults to 0.5 in the code and the shipped INI carries the owner's 1, and the water under "
+          "WaterRipples defaults to 0.5 in the code and the shipped INI carries the owner's 0.5, and the water under "
           "water is on at its own light by default");
     const std::vector<std::string> lines = IniLines(ReadText(shippedIni));
     const char* const shippedLines[] = {"Water=1",           "WaterQuality=2",   "WaterWaves=0.5",
                                         "WaterWind=1",       "WaterFoam=0.3",    "WaterReflections=0.5",
                                         "WaterReflectionWaviness=0.35", "WaterGlintWidth=4.15",
-                                        "WaterSpecular=1.5", "WaterMoonGlint=4.8", "WaterClarity=1",
-                                        "WaterZoneColors=0.5", "WaterRipples=1", "WaterClientSplashes=0",
-                                        "UnderwaterMedium=1", "UnderwaterLight=2.85", "UnderwaterSun=0.5",
+                                        "WaterSpecular=1.5", "WaterMoonGlint=4.8", "WaterClarity=0.65",
+                                        "WaterZoneColors=0.8", "WaterRipples=0.5", "WaterClientSplashes=0",
+                                        "UnderwaterMedium=1", "UnderwaterLight=4", "UnderwaterSun=0.5",
                                         "WaterDebugView=0"};
     int found = 0;
     for (const char* shipped : shippedLines)

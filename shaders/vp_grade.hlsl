@@ -58,9 +58,17 @@ float3 Graded(float3 colour)
     return float3(GradedChannel(colour.r), GradedChannel(colour.g), GradedChannel(colour.b));
 }
 
+float3 ContrastedAroundThePivot(float3 colour)
+{
+    float3 shade = saturate(colour);
+    float3 darker = kContrastPivot * pow(shade / kContrastPivot, WorldContrast());
+    float3 lighter = 1 - (1 - kContrastPivot) * pow((1 - shade) / (1 - kContrastPivot), WorldContrast());
+    return shade < kContrastPivot ? darker : lighter;
+}
+
 float3 AdjustedForTheWorldImage(float3 colour)
 {
-    float3 contrasted = (colour - kContrastPivot) * WorldContrast() + kContrastPivot;
+    float3 contrasted = ContrastedAroundThePivot(colour);
     float3 brightened = saturate(contrasted + WorldBrightness());
     return pow(brightened, WorldInverseGamma());
 }

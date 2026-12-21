@@ -4,6 +4,7 @@
 #include "log.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <climits>
 #include <cmath>
 #include <cstdio>
@@ -298,6 +299,102 @@ std::vector<uint32_t> BladeOfEachVertex(const std::vector<GrassBladeVertex>& ver
     return parents;
 }
 
+struct EdgeUses
+{
+    uint32_t blade = 0;
+    unsigned triangles = 0;
+    float highestZ = -FLT_MAX;
+};
+
+struct BladeShape
+{
+    unsigned edges = 0;
+    unsigned openEdges = 0;
+    double volume = 0.0;
+    float low[3] = {FLT_MAX, FLT_MAX, FLT_MAX};
+    float high[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+};
+
+std::vector<uint32_t> CornerOfEachVertex(const std::vector<GrassBladeVertex>& vertices, const std::vector<bool>& used)
+{
+    std::vector<uint32_t> corner(vertices.size(), 0u);
+    std::map<Corner, uint32_t> corners;
+    for (uint32_t i = 0; i < vertices.size(); ++i)
+        if (used[i])
+            corner[i] = corners.emplace(CornerOf(vertices[i]), static_cast<uint32_t>(corners.size())).first->second;
+    return corner;
+}
+
+uint64_t EdgeKey(uint32_t a, uint32_t b)
+{
+    return (static_cast<uint64_t>(std::min(a, b)) << 32) | std::max(a, b);
+}
+
+double SignedTetrahedronVolume(const GrassBladeVertex& a, const GrassBladeVertex& b, const GrassBladeVertex& c,
+                               const float* origin)
+{
+    const double ax = a.x - origin[0], ay = a.y - origin[1], az = a.z - origin[2];
+    const double bx = b.x - origin[0], by = b.y - origin[1], bz = b.z - origin[2];
+    const double cx = c.x - origin[0], cy = c.y - origin[1], cz = c.z - origin[2];
+    return (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6.0;
+}
+
+std::unordered_map<uint32_t, BladeShape> ShapeOfEachBlade(const std::vector<GrassBladeVertex>& vertices,
+                                                          const std::vector<uint32_t>& triangleIndices,
+                                                          const std::vector<uint32_t>& blade,
+                                                          const std::vector<bool>& used)
+{
+    std::unordered_map<uint32_t, BladeShape> shapes;
+    for (uint32_t i = 0; i < vertices.size(); ++i)
+        if (used[i])
+        {
+            BladeShape& shape = shapes[blade[i]];
+            const float position[3] = {vertices[i].x, vertices[i].y, vertices[i].z};
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                shape.low[axis] = std::min(shape.low[axis], position[axis]);
+                shape.high[axis] = std::max(shape.high[axis], position[axis]);
+            }
+        }
+    const std::vector<uint32_t> corner = CornerOfEachVertex(vertices, used);
+    std::unordered_map<uint64_t, EdgeUses> edgeUses;
+    for (size_t t = 0; t + 2 < triangleIndices.size(); t += 3)
+    {
+        const uint32_t a = triangleIndices[t];
+        const uint32_t b = triangleIndices[t + 1];
+        const uint32_t c = triangleIndices[t + 2];
+        if (a >= vertices.size() || b >= vertices.size() || c >= vertices.size())
+            continue;
+        BladeShape& shape = shapes[blade[a]];
+        shape.volume += SignedTetrahedronVolume(vertices[a], vertices[b], vertices[c], shape.low);
+        for (const auto& edge : {std::make_pair(a, b), std::make_pair(b, c), std::make_pair(c, a)})
+            if (corner[edge.first] != corner[edge.second])
+            {
+                EdgeUses& uses = edgeUses[EdgeKey(corner[edge.first], corner[edge.second])];
+                uses.blade = blade[a];
+                ++uses.triangles;
+                uses.highestZ = std::max({uses.highestZ, vertices[edge.first].z, vertices[edge.second].z});
+            }
+    }
+    for (const auto& edge : edgeUses)
+    {
+        BladeShape& shape = shapes[edge.second.blade];
+        const float baseTop = shape.low[2] + kSolidOpenBaseShare * (shape.high[2] - shape.low[2]);
+        ++shape.edges;
+        if (edge.second.triangles == 1 && edge.second.highestZ > baseTop)
+            ++shape.openEdges;
+    }
+    return shapes;
+}
+
+bool IsSolid(const BladeShape& shape)
+{
+    const double box = static_cast<double>(shape.high[0] - shape.low[0]) * (shape.high[1] - shape.low[1]) *
+                       (shape.high[2] - shape.low[2]);
+    return shape.edges > 0 && shape.openEdges < kSolidBoundaryEdgeShare * shape.edges && box > 0.0 &&
+           std::fabs(shape.volume) > kSolidFilledShare * box;
+}
+
 double MillisecondsSince(const LARGE_INTEGER& start)
 {
     LARGE_INTEGER now = {};
@@ -438,11 +535,14 @@ bool SurveyDraw(IDirect3DDevice9* dev, IDirect3DBaseTexture9* texture, D3DPRIMIT
     }
     const GrassBladeHeights heights = GrassBladeWeights(vertices, indices);
     AddBladesToWeightMap(vertices, indices, weighed.map);
-    VF_LOG_INFO("grass blades: texture %p %ux%u, draw %zu of at most %zu: %zu triangles in %u blades, tallest %.2f "
-                "yd; its weight map holds %u texels from %u vertices; read and weighed in %.2f ms",
+    VF_LOG_INFO("grass blades: texture %p %ux%u, draw %zu of at most %zu: %zu triangles in %u blades, %u of them "
+                "solid and kept still, tallest %.2f yd; its weight map holds %u texels from %u vertices%s; read and "
+                "weighed in %.2f ms",
                 static_cast<void*>(texture), width, height, weighed.surveyedDraws.size(), kSurveyedGrassDraws,
-                indices.size() / 3, heights.blades, heights.tallest, WeighedTexels(weighed.map),
-                weighed.map.vertices, MillisecondsSince(started));
+                indices.size() / 3, heights.blades, heights.solids, heights.tallest, WeighedTexels(weighed.map),
+                weighed.map.vertices,
+                HoldsStillClutter(weighed.map) ? ", and as it holds solids the whole texture stays still" : "",
+                MillisecondsSince(started));
     return true;
 }
 }
@@ -484,9 +584,12 @@ GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertice
             placed.first->second.first = std::min(placed.first->second.first, vertices[i].z);
             placed.first->second.second = std::max(placed.first->second.second, vertices[i].z);
         }
+    const std::unordered_map<uint32_t, BladeShape> shapes = ShapeOfEachBlade(vertices, triangleIndices, blade, used);
     GrassBladeHeights heights;
     heights.weights.assign(vertices.size(), 0.0f);
     heights.blades = static_cast<unsigned>(spans.size());
+    for (const auto& shape : shapes)
+        heights.solids += IsSolid(shape.second) ? 1u : 0u;
     const float still = GrassStillBase();
     for (const auto& span : spans)
         heights.tallest = std::max(heights.tallest, span.second.second - span.second.first);
@@ -496,7 +599,8 @@ GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertice
             continue;
         const std::pair<float, float>& span = spans[blade[i]];
         const float tall = span.second - span.first;
-        const float above = tall >= kGrassBladeMinHeight ? (vertices[i].z - span.first) / tall : 0.0f;
+        const bool sways = tall >= kGrassBladeMinHeight && !IsSolid(shapes.at(blade[i]));
+        const float above = sways ? (vertices[i].z - span.first) / tall : 0.0f;
         heights.weights[i] = std::clamp((above - still) / (1.0f - still), 0.0f, 1.0f);
     }
     return heights;
@@ -518,12 +622,20 @@ void AddBladesToWeightMap(const std::vector<GrassBladeVertex>& vertices, const s
         ++map.vertices;
     }
     map.blades += heights.blades;
+    map.solids += heights.solids;
     map.tallest = std::max(map.tallest, heights.tallest);
+}
+
+bool HoldsStillClutter(const GrassWeightMap& map)
+{
+    return map.solids > 0 && map.solids >= kStillClutterSolidShare * map.blades;
 }
 
 std::vector<float> GrassWeightTexels(const GrassWeightMap& map)
 {
     std::vector<float> texels(map.weightSums.size(), 0.0f);
+    if (HoldsStillClutter(map))
+        return texels;
     for (int row = 0; row < kGrassWeightMapSize; ++row)
         for (int column = 0; column < kGrassWeightMapSize; ++column)
         {
