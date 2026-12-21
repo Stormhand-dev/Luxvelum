@@ -7,6 +7,8 @@
 
 constexpr float kGrassBladeMinHeight = 0.05f;
 constexpr float kGrassJoinedCorner = 0.001f;
+constexpr float kSolidBoundaryEdgeShare = 0.25f;
+constexpr float kSolidFilledShare = 0.05f;
 constexpr int kGrassWeightMapSize = 256;
 constexpr DWORD kGrassWeightSampler = D3DVERTEXTEXTURESAMPLER0;
 
@@ -38,6 +40,7 @@ struct GrassBladeHeights
 {
     std::vector<float> weights;
     unsigned blades = 0;
+    unsigned solids = 0;
     float tallest = 0.0f;
 };
 

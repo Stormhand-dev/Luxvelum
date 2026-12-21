@@ -140,6 +140,44 @@ float StillWeight(float above)
     return std::clamp((above - still) / (1.0f - still), 0.0f, 1.0f);
 }
 
+void AddClosedBox(std::vector<GrassBladeVertex>& vertices, std::vector<uint32_t>& indices, float x, float size)
+{
+    const float corners[8][3] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
+                                 {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
+    const int faces[6][4] = {{0, 3, 2, 1}, {4, 5, 6, 7}, {0, 1, 5, 4}, {2, 3, 7, 6}, {1, 2, 6, 5}, {3, 0, 4, 7}};
+    for (const auto& face : faces)
+    {
+        const uint32_t first = static_cast<uint32_t>(vertices.size());
+        for (int corner = 0; corner < 4; ++corner)
+        {
+            const float* p = corners[face[corner]];
+            vertices.push_back({x + p[0] * size, p[1] * size, p[2] * size, 0.1f + 0.02f * corner, 0.1f});
+        }
+        indices.insert(indices.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
+    }
+}
+
+void CheckSolidClutterStaysStill()
+{
+    std::vector<GrassBladeVertex> vertices;
+    std::vector<uint32_t> indices;
+    AddClosedBox(vertices, indices, 0.0f, kBladeHeight);
+    const size_t cardFirst = vertices.size();
+    AddQuad(vertices, indices, 3.0f, 0.0f, kBladeHeight, 0.60f, 0.95f, 0.60f);
+    const uint32_t card = static_cast<uint32_t>(cardFirst);
+    indices.insert(indices.end(), {card, card + 2, card + 1, card + 2, card + 3, card + 1});
+    const GrassBladeHeights heights = GrassBladeWeights(vertices, indices);
+    float boxTop = 0.0f;
+    for (size_t i = 0; i < cardFirst; ++i)
+        boxTop = std::max(boxTop, heights.weights[i]);
+    std::printf("     solid clutter: closed box highest weight %.2f, two-sided card tip %.2f; %u blades, %u solid\n",
+                boxTop, heights.weights[cardFirst + 2], heights.blades, heights.solids);
+    Check(boxTop == 0.0f && std::abs(heights.weights[cardFirst + 2] - 1.0f) < kNear && heights.blades == 2 &&
+              heights.solids == 1,
+          "a closed solid among the grass clutter, such as a skull or a bone on Scourge ground, stays still, while a "
+          "card drawn from both sides, whose faces close every edge but hold no volume, still sways as grass");
+}
+
 void CheckGrassBladeWeights()
 {
     std::vector<GrassBladeVertex> vertices;
@@ -195,6 +233,7 @@ void CheckGrassBladeWeights()
 void CheckGrassWind()
 {
     CheckGrassBladeWeights();
+    CheckSolidClutterStaysStill();
     Check(MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource(false))) ==
                   GrassMotionTokens(false) &&
               BodyOf(MicrosoftAssembled("vs_3_0\n    add r0, r0, c3\n")) == GrassAnchorTokens() &&
