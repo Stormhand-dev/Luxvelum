@@ -942,6 +942,15 @@ void CountM2BatchFog(const M2BatchFogArgs& args)
     s.highestExponent = batches ? std::max(s.highestExponent, args.exponent) : args.exponent;
 }
 
+ObjectBounds BoundsOf(const engine::M2ModelPlacement& placement)
+{
+    ObjectBounds bounds;
+    std::memcpy(bounds.origin, placement.world, sizeof(bounds.origin));
+    std::memcpy(bounds.centre, placement.centre, sizeof(bounds.centre));
+    bounds.radius = placement.radius;
+    return bounds;
+}
+
 const ObjectFog* ObjectFogOf(const void* batch)
 {
     engine::M2ModelPlacement placement;
@@ -957,7 +966,7 @@ const ObjectFog* ObjectFogOf(const void* batch)
     cached.model = placement.model;
     cached.fitted = PlacementMatchesCamera(placement.world, placement.cameraDistanceSquared,
                                            frame.fit.scene.in.camPos) &&
-                    FitObjectFog(frame.fit, placement.world, cached.fog);
+                    FitObjectFog(frame.fit, BoundsOf(placement), cached.fog);
     if (!cached.fitted)
         ++g_transparentFogStats.objectsOffCamera;
     return cached.fitted ? &cached.fog : nullptr;

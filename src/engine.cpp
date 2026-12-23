@@ -220,6 +220,11 @@ const CodeBytes kM2ModelPlacementLayout[] = {
     {"M2 model view translation length", 0x0082E37F, 18,
      {0xD9, 0x86, 0x2C, 0x01, 0x00, 0x00, 0xD9, 0x86, 0x28, 0x01, 0x00, 0x00, 0xD9, 0x86, 0x24, 0x01, 0x00, 0x00}},
     {"M2 model camera distance store", 0x0082E3A2, 6, {0xD9, 0x9E, 0x88, 0x00, 0x00, 0x00}},
+    {"M2 model shared data", 0x0082C328, 3, {0x8B, 0x5B, 0x2C}},
+    {"M2 file header bounding box", 0x0082C33A, 11, {0x8B, 0x83, 0x50, 0x01, 0x00, 0x00, 0x05, 0xA0, 0x00, 0x00, 0x00}},
+    {"M2 bounding box centre", 0x0082C34C, 17,
+     {0xD9, 0x00, 0xD8, 0x40, 0x0C, 0xD9, 0x40, 0x10, 0xD8, 0x40, 0x04, 0xD9, 0x40, 0x14, 0xD8, 0x40, 0x08}},
+    {"M2 bounding radius", 0x0082C39C, 8, {0xD9, 0xFA, 0xD8, 0x89, 0xB8, 0x00, 0x00, 0x00}},
 };
 
 const CodeBytes kUnfoggedM2BatchLayout[] = {
@@ -254,6 +259,11 @@ constexpr uintptr_t kM2BatchModel = 0x60;
 constexpr uintptr_t kM2ModelWorldMatrix = 0xB4;
 constexpr uintptr_t kMatrixTranslationRow = 0x30;
 constexpr uintptr_t kM2ModelCameraDistanceSquared = 0x88;
+constexpr uintptr_t kM2ModelSharedData = 0x2C;
+constexpr uintptr_t kM2SharedFileHeader = 0x150;
+constexpr uintptr_t kM2HeaderBoundingBox = 0xA0;
+constexpr uintptr_t kM2HeaderBoundingRadius = 0xB8;
+constexpr uintptr_t kMatrixRowStride = 0x10;
 constexpr uintptr_t kM2MaterialBlendMode = 0x2;
 
 constexpr size_t kGlarePassEntrySize = 7;
@@ -1203,6 +1213,33 @@ bool M2ModelPlacementLayoutMatches()
     return AllCodeBytesMatch(kM2ModelPlacementLayout, "M2 model placement");
 }
 
+static void ReadM2ModelBounds(uintptr_t model, M2ModelPlacement& placement)
+{
+    std::memcpy(placement.centre, placement.world, sizeof(placement.centre));
+    placement.radius = 0.0f;
+    const uintptr_t shared = Read<uintptr_t>(model + kM2ModelSharedData);
+    const uintptr_t header = shared ? Read<uintptr_t>(shared + kM2SharedFileHeader) : 0;
+    if (!header)
+        return;
+    const uintptr_t matrix = model + kM2ModelWorldMatrix;
+    float centre[3] = {placement.world[0], placement.world[1], placement.world[2]};
+    float scaleSquared = 0.0f;
+    for (int row = 0; row < 3; ++row)
+    {
+        const uintptr_t lower = header + kM2HeaderBoundingBox + row * sizeof(float);
+        const float middle = 0.5f * (Read<float>(lower) + Read<float>(lower + 3 * sizeof(float)));
+        for (int axis = 0; axis < 3; ++axis)
+            centre[axis] += middle * Read<float>(matrix + row * kMatrixRowStride + axis * sizeof(float));
+        const float firstRow = Read<float>(matrix + row * sizeof(float));
+        scaleSquared += firstRow * firstRow;
+    }
+    const float radius = std::sqrt(scaleSquared) * Read<float>(header + kM2HeaderBoundingRadius);
+    if (!std::isfinite(centre[0] + centre[1] + centre[2]) || !std::isfinite(radius) || radius <= 0.0f)
+        return;
+    std::memcpy(placement.centre, centre, sizeof(placement.centre));
+    placement.radius = radius;
+}
+
 bool ReadM2BatchModelPlacement(const void* batch, M2ModelPlacement& placement)
 {
     if (!batch)
@@ -1216,6 +1253,7 @@ bool ReadM2BatchModelPlacement(const void* batch, M2ModelPlacement& placement)
             placement.world[axis] =
                 Read<float>(model + kM2ModelWorldMatrix + kMatrixTranslationRow + axis * sizeof(float));
         placement.cameraDistanceSquared = Read<float>(model + kM2ModelCameraDistanceSquared);
+        ReadM2ModelBounds(model, placement);
         placement.model = model;
         return true;
     }

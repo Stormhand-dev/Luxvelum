@@ -165,6 +165,8 @@ struct M2ModelPlacement
     uintptr_t model = 0;
     float world[3] = {};
     float cameraDistanceSquared = 0.0f;
+    float centre[3] = {};
+    float radius = 0.0f;
 };
 
 bool M2ModelPlacementLayoutMatches();
