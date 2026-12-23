@@ -52,8 +52,10 @@ reverse-engineering evidence.
 
 ## Owner and testing
 
-- The owner is Stormhand, who took the project over from St0ny on 2026-11-17 and is its only in-game
-  tester. Reply to him in Brazilian Portuguese; code, commits, README, issues and release notes stay in English.
+- The owner is Stormhand, who took the project over from St0ny on 2026-11-17 and is its only in-game tester. Never
+  write or reveal his personal name anywhere: not in files, commits, issues, releases or messages to third parties;
+  use Stormhand only. Reply to him in Brazilian Portuguese; code, commits, README, issues and release notes stay in
+  English.
 - Develop on `reforged-dev` and release from `reforged-main`. Every push to `reforged-dev` publishes a TEST Build
   pre-release, so put `[skip ci]` in the message of a commit that changes no shipped file.
 - `VERSION` holds the `MAJOR.MINOR.PATCH` of the next release, published as tag `v<version>`; raise it, with the owner,
