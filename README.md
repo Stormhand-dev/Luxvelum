@@ -393,12 +393,17 @@ slots instead of 1122). One ray from the camera decides for the whole screen. Th
 loaded terrain counts, and the halo of the fog reflected in water stays.
 
 The owner confirmed the gap in Northshire (2026-12-21): the moon's halo shone over the canopy of a tree a few yards
-away, at any fog quality, so the trace's hit flags leave tree canopies out. The march therefore also looks at the screen
-around the light when it is in front of the camera: nine depth taps (the light's pixel, four at half the radius and four
-diagonal at the radius, the radius 4% of the viewport height, its pixel in `c79.zw`, a million pixels off screen
-otherwise) give the share of world depth there and the farthest of it along its ray. A fog sample nearer than that
+away, at any fog quality, so the trace's hit flags leave tree canopies out. The fog therefore also looks at the screen
+around the light when its pixel lies in the viewport: `vf_halo_shadow` takes 32 depth taps in a disc of 4% of the
+viewport height and gives the share of world depth there and the farthest of it. A fog sample nearer than that
 distance takes the larger of the traced and the on-screen share as its halo shadow, so foliage in front of the moon or
-sun flattens the halo in front of it as a ridge does, and a light off screen keeps the trace alone.
+sun flattens the halo in front of it as a ridge does; the on-screen share fades out over the half distance behind it.
+v1.5.1 took nine taps in the march itself and used them at once: a player's video in Ashenvale at night (2026-12-22)
+shows the sky step brighter and darker from one frame to the next as leaves crossed single taps while he ran, and the
+halo jump when the light left the screen. The pass now keeps its result in a 1x1 half-float target and follows each
+frame's observation with a time constant of 0.4 s, or lets the share go over 3 s while the light is off screen; the
+other light, another map or a second without fog takes the new observation at once. The march and the composite read
+the target at `s5`.
 
 **Display dither.** The fog is marched and filtered in 16-bit float and blended in 32-bit float, but the composite
 writes 8-bit codes into the client's back buffer. Where a gradient falls slowly, as in the dark outer halo of the sun
@@ -500,6 +505,13 @@ had taken the screen's mean colour (`383D46`) while the fog around them was lit 
 (2026-11-22); the screen's line had matched the volumetric opacity at 15 to 100 yd within 0.1. A model behind the
 camera, an attached model, or one past the 256 models a frame keeps the screen's line, and at `LogLevel=2` the
 transparent fog line counts the batches fogged at their model.
+The ray goes to the middle of the model's bounding box, not to its origin, and a model seen from nearer than twice its
+bounding radius leans toward the screen's line, which it keeps from one radius inward. Until v1.5.1 the ray went to
+the origin: the glass of Dalaran's greenhouse flashed bright purple as the camera turned (a player's video and the
+owner's test, 2026-12-23; it stopped with `TransparentFog=0`, not without local lights) where the depth probe read a fog
+opacity of 0.03 to 0.08. With the logged fog, an origin 75 yd to the side and 1 yd ahead of the camera gives the fog of
+75 yd at a planar depth of 1 yd, so the line reaches full fog colour long before glass 38 yd ahead; by the centre the
+glass takes 0.08. That the greenhouse's origin lies so is inferred, not read in the game.
 A point light within 3 yd of the model's origin is left out of its fit: that is the model's own light, like the fire
 a Project Reforged brazier carries. The owner's video of such a brazier in Stormwind (2026-11-25, v1.1.0) showed its
 smoke switching between pink and grey from frame to frame: the ray to the brazier ended in its light's core, so its
@@ -1069,6 +1081,11 @@ Engine notes behind the code:
   00`), as `+0x88` (`0x82E3A2 D9 9E 88 00 00 00`), or a parent's `+0x88` for an attached model. The DLL reads the
   translation row of `+0xB4` (`+0xE4`) as the model's world position and uses it only where its squared distance to
   the camera matches `+0x88` within 2% (at least 1 yd²), so an attached model keeps the screen's line.
+- M2 model bounds. The model's shared data is at `+0x2C` and its file header at `+0x150` of that. `0x82C2C0` builds the
+  model's bounding sphere from them (`0x82C328 8B 5B 2C`, `0x82C33A 8B 83 50 01 00 00 05 A0 00 00 00`): half the sum of
+  the box corners at header `+0xA0` and `+0xAC` (`0x82C34C D9 00 D8 40 0C D9 40 10 D8 40 04 D9 40 14 D8 40 08`) through
+  the matrix at `+0xB4`, and the radius at `+0xB8` times the length of the matrix's first row (`0x82C39C D9 FA D8 89 B8
+  00 00 00`).
 - Opaque M2 order. The opaque M2 pass `0x823CB0` (thiscall on the M2 scene, the pass index `p` on the stack) draws, when
   bit `p` of scene `+0x144` is set (`0x823CC9 85 86 44 01 00 00`), the index list of count `[scene + 0x58 + 16p]` and
   array `[scene + 0x5C + 16p]` over the draw elements at scene `+0x3C` through `0x823130` (`0x823D1F`), and for pass 0 a

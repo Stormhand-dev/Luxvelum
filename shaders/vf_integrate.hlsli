@@ -17,8 +17,7 @@
 static const int kFogLayers = 4;
 static const int kRegistersPerLayer = 6;
 static const float kGoldenRatioFraction = 0.618034;
-static const float kHaloTapRadiusPerHeight = 0.04;
-static const int kHaloTaps = 9;
+static const float kHaloShadowReachPastOccluder = 0.5;
 static const bool kMarchesLocalLights = LOCAL_LIGHTS;
 static const bool kUnrollsLayers = !kMarchesLocalLights && UNROLLS_LAYERS;
 
@@ -29,6 +28,7 @@ float4 cHaloEdgePhases : register(c80);
 float4 cLayers[kFogLayers * kRegistersPerLayer] : register(c12);
 
 sampler2D sDepth : register(s0);
+sampler2D sScreenHaloShadow : register(s5);
 
 struct FogLayer
 {
@@ -100,45 +100,16 @@ float LightAboveHorizon()
     return cLight.w;
 }
 
-float2 CelestialPixel()
-{
-    return cHaloShadow.zw;
-}
-
-float2 HaloTapOffset(int tap)
-{
-    float2 offsets[kHaloTaps] = {float2(0, 0),      float2(0.5, 0),      float2(-0.5, 0),
-                                 float2(0, 0.5),    float2(0, -0.5),     float2(0.707, 0.707),
-                                 float2(-0.707, 0.707), float2(0.707, -0.707), float2(-0.707, -0.707)};
-    return offsets[tap];
-}
-
 float2 ScreenHaloShadow()
 {
-    float2 centre = CelestialPixel();
-    [branch] if (OutsideViewport(centre))
-        return 0;
-    float radius = kHaloTapRadiusPerHeight * ViewportSize().y;
-    float hidden = 0;
-    float farthest = 0;
-    [unroll] for (int tap = 0; tap < kHaloTaps; tap++)
-    {
-        float2 pixel = clamp(centre + HaloTapOffset(tap) * radius, ViewportOrigin(),
-                             ViewportOrigin() + ViewportSize() - 1);
-        float depth = SampleDepth(sDepth, pixel);
-        [flatten] if (!IsSky(depth))
-        {
-            hidden += 1;
-            farthest = max(farthest, LinearDepth(depth) * length(ViewRayAtUnitDepth(pixel)));
-        }
-    }
-    return float2(hidden / kHaloTaps, farthest);
+    return tex2Dlod(sScreenHaloShadow, float4(0.5, 0.5, 0, 0)).xy;
 }
 
 float HaloShadowAt(float sampleDistance, float2 screenShadow)
 {
     float traced = sampleDistance < cHaloShadow.y ? cHaloShadow.x : 0;
-    float onScreen = sampleDistance < screenShadow.y ? screenShadow.x : 0;
+    float pastOccluder = (sampleDistance - screenShadow.y) / max(kHaloShadowReachPastOccluder * screenShadow.y, 1);
+    float onScreen = screenShadow.x * (1 - saturate(pastOccluder));
     return max(traced, onScreen);
 }
 

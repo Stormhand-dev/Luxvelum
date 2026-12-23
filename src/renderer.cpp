@@ -52,6 +52,7 @@
 #include "ps_split_composite_mid.h"
 #include "ps_temporal.h"
 #include "ps_history_depth.h"
+#include "ps_halo_shadow.h"
 #include "vs_fullscreen.h"
 
 #include <algorithm>
@@ -72,6 +73,7 @@ constexpr DWORD kUnmarkedSamples = 0;
 constexpr DWORD kNearSamples = 1;
 constexpr DWORD kFarSamples = ~kUnmarkedSamples & kAllStencilBits;
 constexpr DWORD kStages = 11;
+constexpr DWORD kScreenHaloShadowStage = 5;
 constexpr UINT kLayerNoiseRegister = 36;
 constexpr DWORD kAuthoredNoiseStage = 10;
 constexpr double kMaxNoiseStepSeconds = 0.25;
@@ -523,8 +525,16 @@ Renderer::~Renderer()
     ReleaseAll();
 }
 
+void Renderer::ReleaseHaloShadow()
+{
+    SafeRelease(m_haloShadow[0]);
+    SafeRelease(m_haloShadow[1]);
+    m_haloShadowHistory.Forget();
+}
+
 void Renderer::ReleaseDefaultPool()
 {
+    ReleaseHaloShadow();
     SafeRelease(m_marchTarget);
     SafeRelease(m_history[0]);
     SafeRelease(m_history[1]);
@@ -576,6 +586,7 @@ void Renderer::ReleaseAll()
         SafeRelease(ps);
     SafeRelease(m_temporal);
     SafeRelease(m_historyDepthShader);
+    SafeRelease(m_haloShadowShader);
     for (auto*& ps : m_composite)
         SafeRelease(ps);
     for (auto*& ps : m_noisyComposite)
@@ -727,6 +738,7 @@ bool Renderer::EnsureShaders(IDirect3DDevice9* dev)
         {"ps_lit_noisy_march_high", g_ps_lit_noisy_march_high, &m_litNoisyMarch[2]},
         {"ps_temporal", g_ps_temporal, &m_temporal},
         {"ps_history_depth", g_ps_history_depth, &m_historyDepthShader},
+        {"ps_halo_shadow", g_ps_halo_shadow, &m_haloShadowShader},
         {"ps_composite_low", g_ps_composite_low, &m_composite[0]},
         {"ps_composite_mid", g_ps_composite_mid, &m_composite[1]},
         {"ps_composite_high", g_ps_composite_high, &m_composite[2]},
@@ -1223,6 +1235,41 @@ IDirect3DTexture9* Renderer::FilterWithHistory(IDirect3DDevice9* dev, IDirect3DT
     return m_history[write];
 }
 
+IDirect3DTexture9* Renderer::DrawScreenHaloShadow(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture,
+                                                 const FrameInputs& in, const LightOnScreen& light, long long now)
+{
+    if (!(m_haloShadow[0] && m_haloShadow[1]) &&
+        !(CreateTarget(dev, 1, 1, D3DFMT_A16B16G16R16F, &m_haloShadow[0]) &&
+          CreateTarget(dev, 1, 1, D3DFMT_A16B16G16R16F, &m_haloShadow[1])))
+    {
+        ReleaseHaloShadow();
+        return nullptr;
+    }
+    const double seconds = TickSeconds(now);
+    const D3DVIEWPORT9& vp = in.viewport;
+    const bool onScreen = light.inFront && light.pixel[0] >= static_cast<float>(vp.X) &&
+                          light.pixel[1] >= static_cast<float>(vp.Y) &&
+                          light.pixel[0] <= static_cast<float>(vp.X + vp.Width) &&
+                          light.pixel[1] <= static_cast<float>(vp.Y + vp.Height);
+    const bool continues = m_haloShadowHistory.Continues(seconds, in.lightIsMoon, in.mapId);
+    const Float4 celestial = {onScreen ? light.pixel[0] : -kOffScreenCelestialPixel,
+                              onScreen ? light.pixel[1] : -kOffScreenCelestialPixel,
+                              m_haloShadowHistory.ObservationWeight(seconds, in.lightIsMoon, in.mapId, onScreen),
+                              0.0f};
+    const int write = m_haloShadowIndex ^ 1;
+    BindTexture(dev, kScreenHaloShadowStage, nullptr, false);
+    SetTarget(dev, m_haloShadow[write]);
+    dev->SetPixelShader(m_haloShadowShader);
+    dev->SetPixelShaderConstantF(9, &celestial.x, 1);
+    BindTexture(dev, 0, depthTexture, false);
+    BindTexture(dev, 1, continues ? m_haloShadow[m_haloShadowIndex] : nullptr, false);
+    DrawFullscreenTriangle(dev);
+    BindTexture(dev, 1, nullptr, false);
+    m_haloShadowIndex = write;
+    m_haloShadowHistory.Drawn(seconds, in.lightIsMoon, in.mapId);
+    return m_haloShadow[write];
+}
+
 static float StockFogOpacityAt(const StockFogFit& fit, float depth)
 {
     return 1.0f - std::clamp((fit.end - depth) / std::max(fit.end - fit.start, 1e-3f), 0.0f, 1.0f);
@@ -1704,13 +1751,14 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     PrepareFullscreenPasses(dev);
     dev->SetPixelShaderConstantF(0, &common[0][0], 9);
 
+    IDirect3DTexture9* const screenHaloShadow =
+        DrawScreenHaloShadow(dev, depthTexture, in, celestialOnScreen, now);
     SetTarget(dev, m_marchTarget);
+    BindTexture(dev, kScreenHaloShadowStage, screenHaloShadow, false);
     const Float4 celestialLight = {toLightInView[0], toLightInView[1], toLightInView[2], fog.lightAboveHorizon};
     const Float4 march = {cfg.temporal > 0.0f ? 1.0f : 0.0f, fog.maxDistance, fog.horizonStart, fog.farClip};
-    const float offScreen = -kOffScreenCelestialPixel;
     const Float4 haloShadow[2] = {
-        {fog.haloShadow, fog.haloOccluderDistance, celestialOnScreen.inFront ? celestialOnScreen.pixel[0] : offScreen,
-         celestialOnScreen.inFront ? celestialOnScreen.pixel[1] : offScreen},
+        {fog.haloShadow, fog.haloOccluderDistance, 0.0f, 0.0f},
         {HaloEdgePhase(fog.layers[0].g), HaloEdgePhase(fog.layers[1].g), HaloEdgePhase(fog.layers[2].g),
          HaloEdgePhase(fog.layers[3].g)},
     };
