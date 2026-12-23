@@ -19,6 +19,8 @@ constexpr float kExtendedFitTransmittance = 0.5f;
 constexpr double kMinFogSlope = -1.0e-6;
 constexpr float kClampedTransmittance = 0.02f;
 constexpr float kMinFogOpacity = 1.0e-4f;
+constexpr float kMinFogRange = 1.0e-3f;
+constexpr float kOwnFogDepthPerRadius = 2.0f;
 constexpr float kTaylorOpticalDepth = 1.0e-3f;
 constexpr float kHighlightKnee = 0.8f;
 constexpr float kMinHighlightSpan = 1.0e-4f;
@@ -652,7 +654,41 @@ bool PlacementMatchesCamera(const float* world, float cameraDistanceSquared, con
                std::max(kObjectPlacementMinTolerance, kObjectPlacementTolerance * squared);
 }
 
-bool FitObjectFog(const StockFogFit& fit, const float* world, ObjectFog& out)
+static uint32_t MixedColour(uint32_t from, uint32_t to, float share)
+{
+    uint32_t mixed = kLightingFogColourAlpha;
+    for (int shift : {16, 8, 0})
+    {
+        const float a = static_cast<float>((from >> shift) & 0xFFu);
+        const float b = static_cast<float>((to >> shift) & 0xFFu);
+        mixed |= static_cast<uint32_t>(std::lround(a + (b - a) * share)) << shift;
+    }
+    return mixed;
+}
+
+static float ShareOfItsOwnFog(float viewDepth, float radius)
+{
+    return radius > 0.0f ? SmoothStep(radius, kOwnFogDepthPerRadius * radius, viewDepth) : 1.0f;
+}
+
+static void LeanTowardTheScreenLine(const StockFogFit& screen, float ownShare, ObjectFog& fog)
+{
+    if (ownShare >= 1.0f)
+        return;
+    const float screenSlope = 1.0f / std::max(screen.end - screen.start, kMinFogRange);
+    const float ownSlope = fog.fogs ? 1.0f / std::max(fog.end - fog.start, kMinFogRange) : 0.0f;
+    const float ownIntercept = fog.fogs ? fog.end * ownSlope : 1.0f;
+    const float slope = screenSlope + (ownSlope - screenSlope) * ownShare;
+    const float intercept = screen.end * screenSlope + (ownIntercept - screen.end * screenSlope) * ownShare;
+    if (!(slope > 0.0f))
+        return;
+    fog.colour = fog.fogs ? MixedColour(screen.colour, fog.colour, ownShare) : screen.colour;
+    fog.start = (intercept - 1.0f) / slope;
+    fog.end = intercept / slope;
+    fog.fogs = true;
+}
+
+bool FitObjectFog(const StockFogFit& fit, const ObjectBounds& bounds, ObjectFog& out)
 {
     out = {};
     const ObjectFogScene& scene = fit.scene;
@@ -660,7 +696,7 @@ bool FitObjectFog(const StockFogFit& fit, const float* world, ObjectFog& out)
         return false;
     float relative[3];
     for (int axis = 0; axis < 3; ++axis)
-        relative[axis] = world[axis] - scene.in.camPos[axis];
+        relative[axis] = bounds.centre[axis] - scene.in.camPos[axis];
     float view[3];
     TransformDirection(relative, scene.in.cameraRelativeView, view);
     const float distance = std::sqrt(Dot3(relative, relative));
@@ -673,15 +709,19 @@ bool FitObjectFog(const StockFogFit& fit, const float* world, ObjectFog& out)
     ray.weight = 1.0f;
     LocalPointLight kept[kMaxLocalPointLights];
     const FitPointLights points =
-        WithoutHostedLights(UploadedPointLights(scene.fog, scene.in, scene.light), world, kept);
+        WithoutHostedLights(UploadedPointLights(scene.fog, scene.in, scene.light), bounds.origin, kept);
     DepthSample samples[kFitDepthSteps + 1];
     IntegrateRay(scene.fog, points, ray, scene.in, view[2] / kFitDepthSteps, kFitDepthSteps, samples);
     const DepthSample& atObject = samples[kFitDepthSteps];
     out.viewDepth = view[2];
     out.transmittance = atObject.transmittance;
+    const float ownShare = ShareOfItsOwnFog(view[2], bounds.radius);
     const float opacity = 1.0f - atObject.transmittance;
     if (opacity <= kMinFogOpacity)
+    {
+        LeanTowardTheScreenLine(fit, ownShare, out);
         return true;
+    }
     const double scattered[3] = {atObject.inScatter[0], atObject.inScatter[1], atObject.inScatter[2]};
     for (int c = 0; c < 3; ++c)
         out.scatterPerOpacity[c] = atObject.inScatter[c] / opacity;
@@ -693,6 +733,7 @@ bool FitObjectFog(const StockFogFit& fit, const float* world, ObjectFog& out)
     out.end = view[2] / std::max(blend.opacity, kMinFogOpacity);
     out.colour = blend.colour;
     out.displayOpacity = blend.opacity;
+    LeanTowardTheScreenLine(fit, ownShare, out);
     return true;
 }
 
