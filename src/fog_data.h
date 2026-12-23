@@ -48,7 +48,7 @@ constexpr int kMaxSphereLights = 3;
 constexpr int kMaxZoneLightNesting = 3;
 constexpr int kMaxBlendedLights = kMaxSphereLights + kMaxZoneLightNesting + 1;
 constexpr int kNoScreenEffectLightSlot = -1;
-constexpr float kZoneLightEdgeFade = 100.0f;
+constexpr float kZoneLightEdgeReach = 50.0f;
 
 struct LightParamsSelection
 {
@@ -142,8 +142,8 @@ private:
         float exponent;
         uint32_t noiseFadeRgb;
         float noiseDirections[kAuthoredNoiseOctaves][3];
-        float noiseColumn27[kAuthoredNoiseOctaves];
-        float noiseColumn28[kAuthoredNoiseOctaves];
+        float noiseSpeeds[kAuthoredNoiseOctaves];
+        float noiseTilesInHundredYards[kAuthoredNoiseOctaves];
         float unmappedToggle;
     };
     struct GradingCurve

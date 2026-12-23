@@ -662,8 +662,8 @@ python tools/convert_classic_fog.py <kit folder or zip> --placements data/fogdat
 
 The converter keeps the fog rows the Classic client selects (flag bit 3) at their layer index (0–2). At run
 time the DLL blends the Classic lights around the camera: spheres at full weight inside the falloff start and
-linear to the falloff end, the rest to the zone light whose outline holds the camera (fading in over 100 yd,
-innermost outline on top), and otherwise to the map's global light. Each light uses the condition slot the
+linear to the falloff end, the rest to the zone light whose outline holds the camera (fading in from 50 yd outside
+the outline to 50 yd inside, innermost outline on top), and otherwise to the map's global light. Each light uses the condition slot the
 client uses for its stock lighting: the slot a screen effect forces (the ghost effect forces slot 4, death),
 otherwise clear weather (slot 0) blended toward storm (slot 2) by the client's storm weight. The two time keys
 around the current time are interpolated and layers are paired by their Classic layer index. Storm light params
@@ -770,7 +770,7 @@ every 50 yd at an estimated ground height (+5 yd), at 18:00 in clear weather, th
 lights), Sholazar Basin 7.5% (100%) and Borean Tundra 4.7% (99.3%), while Icecrown (96.4%, from 96.6%), the Storm Peaks
 (99.8%), Dragonblight (99.7%, from 100%), the Howling Fjord (96.2%, from 96.4%) and Wintergrasp (98.7%, from 100%) stay
 sunless and Outland is unchanged. These shares are an offline estimate over zones labelled by the overlay boxes, not a
-measurement in the game.
+measurement in the game, taken before the outlines' fade moved to 50 yd on each side.
 
 `OutlandDensity` and `NorthrendDensity` start at 0.15 when the key is missing, as the fog read as too strong there in
 play (the shipped INI sets 0.5 and 0.7), and `OutlandClassicFog=0` or `NorthrendClassicFog=0` brings back the derived
@@ -804,7 +804,13 @@ It is off when the key is missing (`ClassicNoise=0`), as a tester judged the sto
 shipped INI turns it on (`ClassicNoise=1`) since it took another tester's settings (2026-11-16). Alpha is the share
 of a layer's blend weight that carries noise, and each octave scrolls as a phase in tiles, so a
 blend that changes the tile size scales the pattern about the camera. The modern `t_perlinNoise3D` is not in the kit;
-the volume here is a 64³ tileable Perlin noise built at load. The water's reflection fog and the far-clip check take a
+the volume here is a 64³ tileable gradient noise built at load, five lattice cells to a tile as Forever's 32³ volume
+has (`(pnoise + 1)·127.5`, period 5.0142), where it had three detail layers on four cells until v1.5.2. Its mips keep
+the mean and lose the patches, and each march step samples the mip whose texel covers half the step: the patches of the
+corrected columns are tens of yards wide, less than a long step, and one point sample per step then flickered between
+dense and clear. In an offline march of 16 steps through 600 yd of the Plaguelands' noise the opacity jittered by 0.055
+from frame to frame, more than the patches themselves showed (0.023), and by 0.011 with the mips; at half a footprint
+the first 150 yd keep four fifths of their patches. The water's reflection fog and the far-clip check take a
 noisy layer at its mean. A march at the mean is more opaque than the noisy march on average: each long far step takes
 the noise of one point, the curve is nearly binary, and transmittance averaged over dense and clear patches lets more
 light through than a uniform half density. The lit composites once marched silhouettes that every low-resolution tap
@@ -822,9 +828,15 @@ so that the noise cannot turn the jitter into shimmer on every other row (inferr
 
 `fogdata.bin` format 5 holds the lights, the light params they reference (with `LightParams.Glow`), the fog keys (with a
 grading curve index), the layers, the zone lights and their outlines, the grading curves and the band probes; format 4
-is the same without the probes, and the loader rejects any other format. The layer noise columns are inferred
-(`FogData::UnpackNoise`): c4 the fade colour, c16–18 and c19–21 the octaves' scroll directions, c27[i] octave i's tile
-in hundreds of yards, c28[i] its drift in yd/s; c24 is carried raw and unused. `LightData.ColorGradingFileDataID` names
+is the same without the probes, and the loader rejects any other format. The layer noise columns
+(`FogData::UnpackNoise`) are c4 the fade colour, c16–18 and c19–21 the octaves' scroll directions, c27[i] octave i's
+speed, by which its direction is multiplied to give yd/s, and c28[i] its tile in hundreds of yards; c24 is carried raw
+and unused. c27 and c28 were read the other way round, as CoAVolFog had them, until v1.5.2. The modern client's layer
+packer has `velocity = direction·F027` and `scale = 1/(100·F028)`, and the values agree: the swap made storm patches up
+to thousands of yards wide, while read rightly the Eastern Plaguelands' ground fog has tiles of 50 and 100 yd drifting
+at 4.2 and 1.4 yd/s. The packer also folds the noise amount as `(w − 0.5)/0.5` of the layer's weight for the three
+heaviest layers, where the blend here keeps the share of the weight that carries noise.
+`LightData.ColorGradingFileDataID` names
 a 32³ LUT; every LUT placed lights reach applies one curve alike to R, G and B, so the file keeps 32 codes per LUT and
 the converter fails otherwise (`DarkerColorGradingFileDataID` is left out). The curve is interpolated between the
 nearest keys that set one, wrapping past midnight (inferred). Glow and grading blend like the fog, on every map with a
@@ -1717,8 +1729,9 @@ from Classic.
 - Modern water: water seen from below keeps the client's look; rivers have no flow direction (the client has no
   flow maps), so Forever's river foam is omitted; the surface stays flat and only its shading moves; reflections are
   screen-space, so what is off screen falls back to the sky colours; interiors are detected by liquid type only.
-- The noise column mapping, the noise volume and `ClassicPhase`'s normalisation are inferred; `ClassicPhase` stays 0:
-  the tester's settings set 1, but the shipped INI keeps 0, as 1 burnt the harbour's sunset halo to white.
+- The noise volume follows Forever's lattice, not its texels, and `ClassicPhase`'s normalisation is inferred;
+  `ClassicPhase` stays 0: the tester's settings set 1, but the shipped INI keeps 0, as 1 burnt the harbour's sunset
+  halo to white.
 - Switching Luxvelum off and on (`ToggleKey`) is harness-checked only. Switched off, the game is drawn by the client
   but on Luxvelum's device setup, with the far clip of `FarClipMax` and `LightStay`, so it can differ from a start
   without Luxvelum where those matter (a game that asked for multisampling Luxvelum could not keep, for example).
@@ -1726,8 +1739,9 @@ from Classic.
 - The ripple step, texel, window, footprint, fades, splash and contact limits are choices, not recovered values.
 - The sprite hold is global: units past the 32 nearest, the 24 yd window or the modern water get no wake at all.
 - The client's footstep spray (`0x723A50`) is not hooked, and game objects such as boats make no ripples.
-- The zone lights' edge fade distance is chosen here: their `TransitionType` is 0 in every row and the modern
-  client's transition rule is not known.
+- The zone lights' edges follow the modern client's rule, `(depth + 50)/100` clamped to 0..1 with the depth signed
+  inward from the outline and the height range; up to v1.5.2 they faded in over the 100 yd inside. The client nests them
+  by id, the DLL by area, which orders every shipped pair of neighbours alike.
 
 ## License
 

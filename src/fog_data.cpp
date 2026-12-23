@@ -423,8 +423,6 @@ float FogData::EnclosedArea(const ZoneLight& zone) const
 
 float FogData::ZoneWeight(const ZoneLight& zone, const float* position) const
 {
-    if (position[2] < zone.zMin || position[2] > zone.zMax)
-        return 0.0f;
     const ZonePoint* points = &m_zonePoints[zone.firstPoint];
     bool inside = false;
     float nearestEdgeSq = std::numeric_limits<float>::max();
@@ -437,7 +435,11 @@ float FogData::ZoneWeight(const ZoneLight& zone, const float* position) const
         nearestEdgeSq =
             std::min(nearestEdgeSq, SquaredDistanceToSegment(position[0], position[1], a.x, a.y, b.x, b.y));
     }
-    return inside ? std::min(std::sqrt(nearestEdgeSq) / kZoneLightEdgeFade, 1.0f) : 0.0f;
+    const float edgeDistance = std::sqrt(nearestEdgeSq);
+    const float depthInOutline = inside ? edgeDistance : -edgeDistance;
+    const float depthInHeights = std::min(position[2] - zone.zMin, zone.zMax - position[2]);
+    const float depth = std::min(depthInOutline, depthInHeights);
+    return std::clamp((depth + kZoneLightEdgeReach) / (2.0f * kZoneLightEdgeReach), 0.0f, 1.0f);
 }
 
 bool FogData::IsMapWide(const Light& light)
@@ -620,15 +622,14 @@ AuthoredNoise FogData::UnpackNoise(const Layer& layer)
     bool anyOctave = false;
     for (int octave = 0; octave < kAuthoredNoiseOctaves; ++octave)
     {
-        const float scale = layer.noiseColumn27[octave];
-        const float speed = layer.noiseColumn28[octave];
-        if (scale <= 0.0f)
+        const float tile = layer.noiseTilesInHundredYards[octave] * kNoiseScaleUnitYards;
+        if (tile <= 0.0f)
             continue;
         anyOctave = true;
         noise.octaveShare[octave] = 1.0f;
-        noise.tileYards[octave] = scale * kNoiseScaleUnitYards;
+        noise.tileYards[octave] = tile;
         for (int axis = 0; axis < 3; ++axis)
-            noise.velocity[octave][axis] = layer.noiseDirections[octave][axis] * speed;
+            noise.velocity[octave][axis] = layer.noiseDirections[octave][axis] * layer.noiseSpeeds[octave];
     }
     noise.presence = (layer.flags & kClientNoiseLayerFlag) && anyOctave ? 1.0f : 0.0f;
     UnpackRgb(layer.noiseFadeRgb, noise.fade);

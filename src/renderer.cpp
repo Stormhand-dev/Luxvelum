@@ -1207,6 +1207,7 @@ void Renderer::UploadLayerNoise(IDirect3DDevice9* dev, const FogParams& fog, con
     dev->SetPixelShaderConstantF(kLayerNoiseRegister, &registers[0].octaveOffsetAndInverseTile[0][0],
                                  4 * kSceneLayers);
     BindWrappedVolume(dev, kAuthoredNoiseStage, m_authoredNoise);
+    dev->SetSamplerState(kAuthoredNoiseStage, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
 }
 
 IDirect3DTexture9* Renderer::FilterWithHistory(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture,

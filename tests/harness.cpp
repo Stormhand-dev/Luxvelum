@@ -997,24 +997,35 @@ void CheckZoneLights(const FogData& data)
 {
     const float elwynnInterior[3] = {-9847.0f, 49.0f, 50.0f};
     const float elwynnFiftyYardsInsideWestEdge[3] = {-9847.0f, 664.0f, 50.0f};
+    const float elwynnWestEdge[3] = {-9847.0f, 725.0f, 50.0f};
+    const float elwynnFiftyYardsOutsideWestEdge[3] = {-9847.0f, 788.0f, 50.0f};
     const float orgrimmarDragInsideOrgrimmar[3] = {1847.0f, -4499.0f, 20.0f};
     AuthoredFog inside = {};
+    AuthoredFog within = {};
     AuthoredFog edge = {};
+    AuthoredFog outside = {};
     AuthoredFog drag = {};
     bool resolved = data.Resolve(kEasternKingdoms, elwynnInterior, kNoon, kClearWeather, inside) &&
-                    data.Resolve(kEasternKingdoms, elwynnFiftyYardsInsideWestEdge, kNoon, kClearWeather, edge) &&
+                    data.Resolve(kEasternKingdoms, elwynnFiftyYardsInsideWestEdge, kNoon, kClearWeather, within) &&
+                    data.Resolve(kEasternKingdoms, elwynnWestEdge, kNoon, kClearWeather, edge) &&
+                    data.Resolve(kEasternKingdoms, elwynnFiftyYardsOutsideWestEdge, kNoon, kClearWeather, outside) &&
                     data.Resolve(kKalimdor, orgrimmarDragInsideOrgrimmar, kNoon, kClearWeather, drag);
     const float edgeZoneWeight = WeightOf(edge, kElwynnZoneLight);
-    std::printf("     Elwynn zone light: interior %.2f (far wall %.2f), 50 yd inside the edge %.2f; Drag %.2f, "
-                "Orgrimmar %.2f\n",
-                WeightOf(inside, kElwynnZoneLight), inside.layers[1].density, edgeZoneWeight,
+    const float withinZoneWeight = WeightOf(within, kElwynnZoneLight);
+    const float outsideZoneWeight = WeightOf(outside, kElwynnZoneLight);
+    std::printf("     Elwynn zone light: interior %.2f (far wall %.2f), 50 yd inside the edge %.2f, on it %.2f, 50 yd "
+                "outside %.2f; Drag %.2f, Orgrimmar %.2f\n",
+                WeightOf(inside, kElwynnZoneLight), inside.layers[1].density, withinZoneWeight, edgeZoneWeight,
+                outsideZoneWeight,
                 WeightOf(drag, kOrgrimmarDragZoneLight), WeightOf(drag, kOrgrimmarZoneLight));
     Check(resolved && Near(WeightOf(inside, kElwynnZoneLight), 1.0f) &&
               WeightOf(inside, kEasternKingdomsGlobalLight) == 0.0f && Near(inside.layers[1].density, 0.2f),
           "inside its outline the Elwynn zone light replaces the Eastern Kingdoms light");
     Check(edgeZoneWeight > 0.4f && edgeZoneWeight < 0.6f &&
               Near(edgeZoneWeight + WeightOf(edge, kEasternKingdomsGlobalLight), 1.0f),
-          "a zone light fades in over 100 yd inside its outline");
+          "a zone light holds half its weight on its outline");
+    Check(withinZoneWeight > 0.9f && outsideZoneWeight < 0.1f,
+          "a zone light fades in from 50 yd outside its outline to 50 yd inside, as Forever's does");
     Check(Near(WeightOf(drag, kOrgrimmarDragZoneLight), 1.0f) && WeightOf(drag, kOrgrimmarZoneLight) == 0.0f,
           "the innermost of nested zone outlines wins");
 }
