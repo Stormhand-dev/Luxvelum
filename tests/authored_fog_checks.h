@@ -51,9 +51,9 @@ void CheckHyjalNoise(const FogData& data)
                 fog.layers[1].noise.presence, fog.layers[2].noise.presence);
     Check(resolved && fog.lightCount == 1 && fog.lightIds[0] == kHyjalLight && haze.presence == 1.0f &&
               Near(haze.octaveShare[0], 1.0f) && Near(haze.octaveShare[1], 1.0f) &&
-              Near(haze.tileYards[0], 5000.0f) && Near(haze.tileYards[1], 5000.0f) &&
-              NearVector(haze.velocity[0], 15.0f, 15.0f, 15.0f) &&
-              NearVector(haze.velocity[1], -30.0f, -30.0f, -30.0f) && fog.layers[1].noise.presence == 0.0f &&
+              Near(haze.tileYards[0], 1500.0f) && Near(haze.tileYards[1], 3000.0f) &&
+              NearVector(haze.velocity[0], 50.0f, 50.0f, 50.0f) &&
+              NearVector(haze.velocity[1], -50.0f, -50.0f, -50.0f) && fog.layers[1].noise.presence == 0.0f &&
               fog.layers[2].noise.presence == 0.0f,
           "Hyjal carries its authored two-octave noise on the haze layer only");
 }
@@ -77,8 +77,8 @@ void CheckStormNoiseFollowsTheStormWeight(const FogData& data)
     Check(resolved && noise[0].presence == 0.0f && Near(noise[4].presence, 1.0f) && Near(half.presence, 0.5f) &&
               std::fabs(noise[3].presence - noise[1].presence) < 0.03f,
           "storm noise fades in with the storm weight instead of switching at half weight");
-    Check(Near(half.tileYards[0], 300.0f) && Near(half.tileYards[1], 300.0f) &&
-              NearVector(half.velocity[0], 0.5f, 0.5f, 0.0f) && NearVector(half.velocity[1], -1.0f, -1.0f, 0.0f),
+    Check(Near(half.tileYards[0], 50.0f) && Near(half.tileYards[1], 100.0f) &&
+              NearVector(half.velocity[0], 3.0f, 3.0f, 0.0f) && NearVector(half.velocity[1], -3.0f, -3.0f, 0.0f),
           "blended noise keeps the scale and drift of the layers that carry it");
 }
 
