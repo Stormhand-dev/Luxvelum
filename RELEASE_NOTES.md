@@ -5,3 +5,4 @@
 - **Softer zone borders.** The fog and light of a zone now begin to change before you cross its border and settle after
   it, instead of only once you are inside.
 - **White foam.** Foam in sunlight is white again instead of taking the tan colour of the sun, as in Westfall.
+- **Separate foam for rivers.** Sea foam and river foam now have their own sliders.

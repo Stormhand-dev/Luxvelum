@@ -102,6 +102,7 @@ struct Config
     float waterWaves = 1.0f;
     float waterWind = 2.0f;
     float waterFoam = 1.0f;
+    float waterRiverFoam = 1.0f;
     float waterReflections = 1.0f;
     float waterReflectionWaviness = 0.35f;
     float waterSpecular = 1.0f;

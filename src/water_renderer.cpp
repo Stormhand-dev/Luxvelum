@@ -13,6 +13,7 @@
 #include "ps_vw_shade_mid.h"
 #include "ps_vw_underwater.h"
 #include "vs_fullscreen.h"
+#include "water_foam_strength.h"
 #include "water_glint.h"
 
 #include <algorithm>
@@ -1320,7 +1321,7 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& p
     c.scatteringTop = towardZone(preset.scatteringTop, closeWater, preset.scatteringTop[3]);
     c.scatteringBottom = towardZone(preset.scatteringBottom, farWater, preset.scatteringBottom[3]);
 
-    const float foam = std::max(m_cfg.waterFoam, 0.0f);
+    const float foam = WaterFoamStrength(m_cfg, waterClass);
     c.depthFadeFoam = {std::max(preset.depthFadeFoam[0], 0.0f) * foam, preset.depthFadeFoam[1],
                        preset.depthFadeFoam[2], 0.0f};
     c.shoreFoam = {std::max(preset.shoreFoam[0], 0.0f) * foam, preset.shoreFoam[1], preset.shoreFoam[2],

@@ -959,6 +959,7 @@ Config OpticsOnlyConfig(const Config& base)
     Config cfg = WaterConfig(base);
     cfg.waterWaves = 0.0f;
     cfg.waterFoam = 0.0f;
+    cfg.waterRiverFoam = 0.0f;
     cfg.waterReflections = 0.0f;
     cfg.waterSpecular = 0.0f;
     cfg.waterZoneColors = 0.0f;
@@ -1724,6 +1725,7 @@ void CheckFlatWaterHasNoCrestFoam(BasinClient& client, const Config& base)
     Config flat = WaterConfig(base);
     flat.waterWaves = 0.0f;
     flat.waterFoam = 1.0f;
+    flat.waterRiverFoam = 1.0f;
     flat.waterDebugView = kFoamCoverageDebugView;
     vf_test_set_config(&flat);
     WaterFrame frame;
@@ -2417,6 +2419,7 @@ void CheckFoamTintsAreLinear(BasinClient& client, const Config& base)
     foamOnly.waterReflections = 0.0f;
     foamOnly.waterSpecular = 0.0f;
     foamOnly.waterFoam = 1.0f;
+    foamOnly.waterRiverFoam = 1.0f;
     vf_test_set_config(&foamOnly);
     vf_test_disable_wave_simulation(1);
     WaterFrame frame;
@@ -2463,6 +2466,7 @@ FoamAgainstGround WhiteFoamAgainstClientLitGround(Harness& h, const Config& base
     foamOnly.waterReflections = 0.0f;
     foamOnly.waterSpecular = 0.0f;
     foamOnly.waterFoam = 1.0f;
+    foamOnly.waterRiverFoam = 1.0f;
     vf_test_set_config(&foamOnly);
     vf_test_disable_wave_simulation(1);
     const bool assigned = AssignWaterData(FoamCoveredLake(1.0f));

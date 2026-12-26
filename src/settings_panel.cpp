@@ -536,7 +536,10 @@ bool DrawWater(Config& c)
     changed |= Slider("Waves", c.waterWaves, 0.0f, 2.0f, "%.2f", "Wave height, 0 = flat water");
     changed |= Slider("Wind", c.waterWind, 0.5f, 10.0f, "%.2f",
                       "Wind that drives the waves; stronger wind makes longer, rougher waves");
-    changed |= Slider("Foam", c.waterFoam, 0.0f, 2.0f, "%.2f", "Foam on wave crests and along shores, 0 = none");
+    changed |= Slider("Sea foam", c.waterFoam, 0.0f, 2.0f, "%.2f",
+                      "Foam on the sea's wave crests and along its shores, 0 = none");
+    changed |= Slider("River foam", c.waterRiverFoam, 0.0f, 4.0f, "%.2f",
+                      "Foam along the banks and in the rapids of rivers, and in lakes, 0 = none");
     changed |= Slider("Reflections", c.waterReflections, 0.0f, 2.0f, "%.2f",
                       "Reflections of the sky and the scene, 0 = none");
     changed |= Slider("Reflection waviness", c.waterReflectionWaviness, 0.0f, 1.0f, "%.2f",
