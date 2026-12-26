@@ -319,11 +319,16 @@ void WaterData::Clear()
 
 const WaterPreset* WaterData::Preset(WaterClass waterClass) const
 {
-    const uint32_t id = ForeverLiquidOf(waterClass);
-    for (const WaterPreset& preset : m_presets)
-        if (id && preset.foreverLiquidId == id)
-            return &preset;
-    return nullptr;
+    const int index = PresetIndexOf(ForeverLiquidOf(waterClass));
+    return index >= 0 ? &m_presets[static_cast<size_t>(index)] : nullptr;
+}
+
+int WaterData::PresetIndexOf(uint32_t foreverLiquidId) const
+{
+    for (size_t i = 0; i < m_presets.size(); ++i)
+        if (foreverLiquidId && m_presets[i].foreverLiquidId == foreverLiquidId)
+            return static_cast<int>(i);
+    return kWaterNoIndex;
 }
 
 bool WaterData::Validate() const

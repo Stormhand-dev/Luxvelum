@@ -577,6 +577,12 @@ yields slopes, slope variance and a persistent foam state per tile. The shading 
 unknown sun lookup table is replaced by a GGX lobe and its reflection probe by a screen-space march against the
 pre-water copies. Frames without queued water skip the pass entirely.
 
+**Light in the water.** In-scattering is `(direct·n + Float[5]·surrounding)·colour·(1 − T)`. `direct` is the sun's phase
+term, weighed by `Float[3]·(N·V)² + Float[4]` times the waves' slope, plus the oxygen of breaking waves; `surrounding`
+is the sun over 4π, fading with distance, plus 14/15 of the sky's mean colour; `n` keeps the weights from exceeding one.
+Before 2026-12-26 the sky's light was divided by 4π as well, and the Fresnel loss of the sun dimmed the reflection
+instead of the water and foam under it.
+
 **Foam light.** Foam is lit as the client lights a white surface: its ambient light plus its direct light by the
 foam's diffuse term, added in display space and clamped at white. Forever's pass blends from the ambient to the direct
 light instead, so foam in full sun took the colour of the direct light alone. In Westfall at noon (the owner's log of
@@ -886,14 +892,38 @@ SHA-256 manifest) into `data/waterdata.bin`:
 python tools/convert_forever_water.py <kit folder or zip> data/waterdata.bin
 ```
 
-It holds four presets (Forever liquids 1240 generic lake, 1288 generic river, 1250 generic ocean, 1290 WMO interior),
-their seven FFT tiles and six foam masks (1024², full mip chain, alpha as 8-bit coverage with a fitted linear
-colour). Forever's CPU packing of the table fields into its GPU structure is not in the kit, so the mapping is
-inferred from value ranges and shader use: absorption from `-ln(Color[0])` scaled by `Float[0]`, crest and trough
-scattering colours from `Color[1]`/`Color[2]` with `Float[2]`/`Float[1]`, scattering weights `Float[3..6]`, depth,
-shore and wave foam `Float[7..19]`, sun and reflection roughness `Float[27]`/`Float[29]` and reflection strength
-`Float[30]`; tile size, amplitude, wind alignment and multiplier from `FFTTile` fields 0–3 and the foam and oxygen
-rates from fields 4–9. The water is tuned by eye against this mapping, not matched to Forever captures.
+The kit (build 1.60.1.69876) gives the six foam masks (1024², full mip chain, alpha as 8-bit coverage with a fitted
+linear colour). Its liquid presets and FFT tiles are then replaced by those of build 1.60.1.70862, whose values Blizzard
+had changed since, and the water type of each map chunk is written to `data/watertypes.bin`:
+
+```powershell
+python -I tools/convert_forever_water_types.py <folder with the water type bake> data/waterdata.bin data/watertypes.bin
+```
+
+The bake holds Forever's own GPU rows of its 27 water types, so the mapping of the table's fields is no longer inferred.
+Until 2026-12-26 absorption was `-ln(Color[0])` and is now, as in Forever, `1 − Color[0]` in linear light, 1.5 to 1.9
+times as much for the same ocean colour; roughness and reflection strength came from `Float[27]`, `Float[29]` and
+`Float[30]`, equal in every preset, and are `Float[24]` and `Float[25]`, each type's own. The owner's settings had made
+up for both by eye (`WaterClarity=0.65`, `WaterReflections=0.5`) and went back to 1 with the change.
+
+### Water types by region
+
+`waterdata.bin` holds the generic lake, river, ocean and WMO interior (Forever liquids 1240, 1288, 1250, 1290) and the
+13 further types that the inland water of Kalimdor and the Eastern Kingdoms uses, with the ten FFT tiles of them all.
+`watertypes.bin` names the type of 10890 map chunks of 33⅓ yd. Chunks that Forever draws without this material (tar
+pits, fel water), the sea, buildings and the other maps have no entry and keep the generic type of their class.
+
+The DLL writes a map's types into a 1024² `L8` texture, one texel per chunk, and collects the types within the far clip
+in front of the camera. After the liquid pass, one pass per type and class (`vw_region_tag`) rebuilds the world position
+of each water pixel from the water depth, compares the texture there and writes the type into the upper five stencil
+bits; the class stays in the lower three. The shading then runs once per class for the pixels without a type and once
+per type for the others. River chunks (1288) take the client's river class, every other type the lake class. The type of
+the camera's chunk colours the medium under water.
+
+Types 1297 and 1313 (swamps) and 1340 (dirty lake) use foam textures that are not at hand; they take the generic lake's
+foam with their own colours. `WaterDebugView=5` paints every type in a colour of its own, and the log's `water gpu` line
+names the types in view (`regional types 1297+1325`). The table lines up with the river flow maps: 2013 of 2404 moving
+chunks have an entry, against 724 at most when its rows or columns are flipped or swapped.
 
 ### River flow
 
@@ -1762,7 +1792,7 @@ from Classic.
   for the continent cap is unknown. Without the key in the INI it stays off.
 - Modern water: the rivers of Outland and Northrend have no flow maps and stay still; the surface stays flat and only
   its shading moves; reflections are screen-space, so what is off screen falls back to the sky colours; interiors are
-  detected by liquid type only.
+  detected by liquid type only; water changes its type at the edges of map chunks, as in Forever.
 - The noise volume follows Forever's lattice, not its texels, and `ClassicPhase`'s normalisation is inferred;
   `ClassicPhase` stays 0: the tester's settings set 1, but the shipped INI keeps 0, as 1 burnt the harbour's sunset
   halo to white.

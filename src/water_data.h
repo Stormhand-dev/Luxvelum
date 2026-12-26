@@ -47,6 +47,7 @@ public:
     bool Loaded() const { return m_loaded; }
     uint32_t Revision() const { return m_revision; }
     const WaterPreset* Preset(WaterClass waterClass) const;
+    int PresetIndexOf(uint32_t foreverLiquidId) const;
     const std::vector<WaterPreset>& Presets() const { return m_presets; }
     const std::vector<WaterFftTile>& Tiles() const { return m_tiles; }
     const std::vector<WaterMaskLevels>& Masks() const { return m_masks; }

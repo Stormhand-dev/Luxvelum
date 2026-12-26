@@ -99,11 +99,11 @@ Config ShippedWaterTuning()
     tuned.waterWind = 1.0f;
     tuned.waterFoam = 0.6f;
     tuned.waterRiverFoam = 1.5f;
-    tuned.waterReflections = 0.5f;
+    tuned.waterReflections = 1.0f;
     tuned.waterSpecular = 1.5f;
     tuned.waterMoonGlint = 4.8f;
     tuned.waterGlintWidth = 4.15f;
-    tuned.waterClarity = 0.65f;
+    tuned.waterClarity = 1.0f;
     tuned.waterZoneColors = 0.8f;
     tuned.waterRipples = 0.5f;
     tuned.underwaterLight = 4.0f;
@@ -168,10 +168,10 @@ void CheckShippedWaterSettings(const std::wstring& shippedIni)
           "water is on at its own light by default");
     const std::vector<std::string> lines = IniLines(ReadText(shippedIni));
     const char* const shippedLines[] = {"Water=1",           "WaterQuality=2",   "WaterWaves=0.5",
-                                        "WaterWind=1",       "WaterFoam=0.6",    "WaterReflections=0.5",
+                                        "WaterWind=1",       "WaterFoam=0.6",    "WaterReflections=1",
                                         "WaterRiverFoam=1.5",
                                         "WaterReflectionWaviness=0.35", "WaterGlintWidth=4.15",
-                                        "WaterSpecular=1.5", "WaterMoonGlint=4.8", "WaterClarity=0.65",
+                                        "WaterSpecular=1.5", "WaterMoonGlint=4.8", "WaterClarity=1",
                                         "WaterZoneColors=0.8", "WaterFlow=1",      "WaterRipples=0.5",
                                         "WaterClientSplashes=0",
                                         "UnderwaterMedium=1", "UnderwaterLight=4", "UnderwaterSun=0.5",

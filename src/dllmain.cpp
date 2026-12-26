@@ -19,6 +19,7 @@
 #include "transparent_fog.h"
 #include "water_data.h"
 #include "water_flow.h"
+#include "water_regions.h"
 #include "water_renderer.h"
 
 #include <windows.h>
@@ -124,6 +125,7 @@ void Attach(HMODULE module)
     {
         GlobalWaterData().Load(paths.waterData);
         GlobalWaterFlow().Load(paths.waterFlow);
+        GlobalWaterRegions().Load(paths.waterRegions);
     }
     InstallFarClipHooks();
 }

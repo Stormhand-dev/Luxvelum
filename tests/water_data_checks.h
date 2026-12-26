@@ -176,11 +176,6 @@ bool Near4(const float* values, float x, float y, float z, float w)
     return Near(values[0], x) && Near(values[1], y) && Near(values[2], z) && Near(values[3], w);
 }
 
-float OpticalDepth(int channel)
-{
-    return -std::log(static_cast<float>(channel) / kChannelMax);
-}
-
 float Linearised(int channel)
 {
     return std::pow(static_cast<float>(channel) / kChannelMax, kGamma);
@@ -289,8 +284,9 @@ void CheckPresets(const WaterData& data)
     for (const WaterPreset& preset : data.Presets())
         liquids.push_back(preset.foreverLiquidId);
     Check(liquids == std::vector<uint32_t>{kForeverGenericLake, kForeverGenericRiver, kForeverGenericOcean,
-                                           kForeverWmoInterior},
-          "water data holds the lake, river, ocean and interior presets in class order");
+                                           kForeverWmoInterior, 1297, 1306, 1313, 1319, 1320, 1324, 1325, 1337, 1338,
+                                           1339, 1340, 1343, 1345},
+          "water data holds the lake, river, ocean and interior presets in class order, then the regional ones");
     bool resolved = !data.Preset(WaterClass::None);
     for (WaterClass waterClass : {WaterClass::Lake, WaterClass::River, WaterClass::Ocean, WaterClass::Interior})
     {
@@ -323,26 +319,27 @@ void CheckPresets(const WaterData& data)
               ocean->masks[kDepthSlot] == lake->masks[kShoreSlot],
           "the ocean swaps the shore and depth-fade foam masks");
 
-    Check(Near4(lake->absorption, OpticalDepth(0x5D), OpticalDepth(0xB6), OpticalDepth(0xD4), 0.3f) &&
-              Near4(ocean->absorption, OpticalDepth(0xB3), OpticalDepth(0xDB), OpticalDepth(0xC6), 0.25f) &&
-              Near4(interior->absorption, OpticalDepth(0xCC), OpticalDepth(0xDB), OpticalDepth(0xB3), 0.5f),
-          "absorption is -ln of Color[0] with Float[0] as its density");
-    Check(Near4(lake->scatteringTop, Linearised(0x87), Linearised(0xBE), Linearised(0xFF), 4.0f) &&
-              Near4(lake->scatteringBottom, Linearised(0x2A), Linearised(0x85), Linearised(0xC1), 0.5f) &&
-              Near4(ocean->scatteringTop, Linearised(0x52), Linearised(0xC1), Linearised(0xC8), 6.0f) &&
-              Near4(ocean->scatteringBottom, Linearised(0x33), Linearised(0x6D), Linearised(0x7C), 0.75f),
+    Check(Near4(lake->absorption, 1.0f - Linearised(0x5F), 1.0f - Linearised(0xB7), 1.0f - Linearised(0xD4), 0.283f) &&
+              Near4(ocean->absorption, 1.0f - Linearised(0xB3), 1.0f - Linearised(0xDB), 1.0f - Linearised(0xC6),
+                    0.25f) &&
+              Near4(interior->absorption, 1.0f - Linearised(0xCC), 1.0f - Linearised(0xDB), 1.0f - Linearised(0xB3),
+                    0.65f),
+          "absorption is what the linear Color[0] lacks to white, with Float[0] as its density");
+    Check(Near4(ocean->scatteringBottom, Linearised(0x33), Linearised(0x6D), Linearised(0x7C), 0.75f) &&
+              Near4(interior->scatteringTop, Linearised(0x87), Linearised(0xBE), Linearised(0xFF), 2.65f),
           "scattering colours are linearised Color[1] and Color[2] with Float[2] and the phase g Float[1]");
-    Check(Near4(lake->scatteringIntensities, 20.0f, 0.5f, 1.0f, 80.0f) &&
-              Near4(ocean->scatteringIntensities, 4.0f, 6.0f, 2.0f, 200.0f) &&
-              Near4(lake->depthFadeFoam, 0.826f, 26.0f, 1.0f, 0.01f) &&
+    Check(Near4(lake->scatteringIntensities, 2.0f, 2.0f, 0.25f, 9.0f) &&
+              Near4(ocean->scatteringIntensities, 8.0f, 4.0f, 0.5f, 1.2f) &&
+              Near4(lake->depthFadeFoam, 0.84f, 26.0f, 1.0f, 0.01f) &&
               Near4(ocean->depthFadeFoam, 0.639f, 22.0f, 15.0f, 0.003f) &&
               Near4(river->shoreFoam, 0.0f, 36.0f, 0.444f, 0.015f) &&
-              Near4(ocean->waveFoam, 0.9f, -0.02f, 0.0f, 0.0f) &&
+              Near4(ocean->waveFoam, 0.8f, -0.02f, 0.0f, 0.0f) &&
               Near4(ocean->waveFoamScaling, 5.0f, 12.0f, 20.0f, 0.0f) &&
-              Near4(lake->flow, 1.1f, 0.03f, 0.001f, -0.146f) && Near4(interior->flow, 1.1f, 0.03f, 0.01f, -0.146f) &&
-              Near4(lake->roughness, 0.03f, 0.013f, 1.0f, 0.0f),
-          "intensities, foam, flow and roughness follow the H2a Float[] mapping, "
-          "with the sun roughness from Float[27]");
+              Near4(lake->flow, 1.0f, 0.03f, 0.001f, 0.0f) && Near4(interior->flow, 1.0f, 0.03f, 0.01f, 0.0f) &&
+              Near4(lake->roughness, -0.04f, -0.03f, 0.5f, 0.0f) &&
+              Near4(ocean->roughness, -0.04f, -0.03f, 0.81f, 0.0f) &&
+              Near4(river->roughness, -0.04f, -0.03f, 0.35f, 0.0f),
+          "intensities, foam, flow, roughness and reflection strength are those of WoW Forever's type rows");
 }
 
 void CheckTilesAndMasks(const WaterData& data)
@@ -350,10 +347,10 @@ void CheckTilesAndMasks(const WaterData& data)
     std::vector<uint32_t> tileIds;
     for (const WaterFftTile& tile : data.Tiles())
         tileIds.push_back(tile.foreverTileId);
-    Check(tileIds == std::vector<uint32_t>{20, 24, 122, 44, 45, 46, 96},
-          "the FFT tiles are the seven the presets use, in first-use order");
-    Check(TileMatches(FindTile(data, 20), 32.0f, 7689.0f, 3.0f, 4.0f, {-1.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 1.0f}) &&
-              TileMatches(FindTile(data, 24), 64.0f, 50000.0f, 3.0f, 5.0f, {-0.16f, 12.0f, 3.0f},
+    Check(tileIds == std::vector<uint32_t>{20, 24, 122, 44, 45, 46, 96, 139, 137, 146},
+          "the FFT tiles are the ten the presets use, in first-use order");
+    Check(TileMatches(FindTile(data, 20), 32.0f, 7689.0f, 3.0f, 3.0f, {-1.0f, 0.0f, 1.0f}, {-1.0f, 0.0f, 1.0f}) &&
+              TileMatches(FindTile(data, 24), 64.0f, 50000.0f, 3.0f, 4.0f, {-0.16f, 12.0f, 3.0f},
                           {-0.16f, 2.0f, 2.0f}) &&
               TileMatches(FindTile(data, 46), 512.0f, 16000.0f, 1.8f, 6.0f, {-0.2f, 20.0f, 1.5f},
                           {-0.35f, 200.0f, 0.7f}) &&
@@ -391,13 +388,13 @@ void CheckMalformedFiles(const std::vector<uint8_t>& original)
     WaterFile file = {};
     Check(Split(original, file) && Assemble(file) == original,
           "reassembling the parsed water data reproduces the converter's bytes");
-    WaterFile eightTiles = file;
-    GrowTiles(eightTiles, kWaterMaxTiles);
-    WaterData eight;
-    const std::vector<uint8_t> eightBytes = Assemble(eightTiles);
-    Check(eight.LoadFromMemory(eightBytes.data(), eightBytes.size()) &&
-              eight.Tiles().size() == static_cast<size_t>(kWaterMaxTiles),
-          "a reassembled file with eight FFT tiles loads");
+    WaterFile mostTiles = file;
+    GrowTiles(mostTiles, kWaterMaxTiles);
+    WaterData most;
+    const std::vector<uint8_t> mostBytes = Assemble(mostTiles);
+    Check(most.LoadFromMemory(mostBytes.data(), mostBytes.size()) &&
+              most.Tiles().size() == static_cast<size_t>(kWaterMaxTiles),
+          "a reassembled file with as many FFT tiles as the simulation holds loads");
 
     std::vector<uint8_t> bytes(original.begin(), original.end() - 1);
     Check(Rejected(bytes), "water data rejects a file truncated by one byte");

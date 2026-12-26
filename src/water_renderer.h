@@ -9,6 +9,7 @@
 #include "water_data.h"
 #include "water_fft.h"
 #include "water_flow.h"
+#include "water_regions.h"
 #include "water_ripples.h"
 #include "water_types.h"
 
@@ -130,6 +131,7 @@ private:
         Float4 flowWindow;
         Float4 rapidsFoam;
         Float4 clientSunEncoded;
+        Float4 skyScatter;
     };
 
     struct FoamMaskTexture
@@ -138,6 +140,12 @@ private:
         bool packed;
         bool present[kPackedFoamMasks];
         IDirect3DTexture9* texture;
+    };
+
+    struct RegionChunk
+    {
+        float centre[2];
+        int preset;
     };
 
     struct SavedTargets
@@ -156,6 +164,13 @@ private:
     bool EnsureFlatTexture(IDirect3DDevice9* dev);
     void EnsureFlowWindow(IDirect3DDevice9* dev);
     bool FillFlowTexture(const FlowWindow& window);
+    void EnsureRegionMap(IDirect3DDevice9* dev);
+    bool FillRegionMap(const std::vector<WaterRegionChunk>& chunks);
+    uint32_t RegionPresetsInView() const;
+    const WaterPreset* PresetAt(WaterClass waterClass, const float* worldPosition) const;
+    void TagRegions(IDirect3DDevice9* dev);
+    void ShadeTagged(IDirect3DDevice9* dev, const WaterPreset& preset, WaterClass waterClass, int region,
+                     double seconds);
     bool FlowDrawn() const { return m_flow && m_flowWindow.anyFlow && m_cfg.waterFlow > 0.0f; }
     void PlanFoamMasks(const WaterData& data);
     void EnsureMasks(IDirect3DDevice9* dev);
@@ -177,6 +192,7 @@ private:
     void ArmStencilWrites(IDirect3DDevice9* dev);
     void RestoreClientStencil(IDirect3DDevice9* dev);
     bool AnyClassDrawn() const;
+    static uint32_t TilesOf(const WaterPreset& preset);
     uint32_t DrawnTileMask() const;
     bool PrepareWaves(IDirect3DDevice9* dev);
     bool SimulateWaves(IDirect3DDevice9* dev, double seconds);
@@ -191,6 +207,7 @@ private:
     void DrawUnderwaterMedium(IDirect3DDevice9* dev, IDirect3DSurface9* target, const WaterPreset& preset,
                               WaterClass waterClass);
     void BindClassTextures(IDirect3DDevice9* dev, const WaterPreset& preset);
+    Float4 DepthDecode() const;
     void FillClassConstants(ShadingConstants& c, const WaterPreset& preset, WaterClass waterClass,
                             double seconds) const;
     bool ShadeTaggedWater(IDirect3DDevice9* dev, const SceneDepth& depth);
@@ -204,6 +221,7 @@ private:
     IDirect3DPixelShader9* m_packedDepthCopy = nullptr;
     IDirect3DPixelShader9* m_shade[kWaterQualityLevels] = {};
     IDirect3DPixelShader9* m_underwater = nullptr;
+    IDirect3DPixelShader9* m_regionTag = nullptr;
     IDirect3DDevice9* m_unsupportedShaderDevice = nullptr;
     IDirect3DStateBlock9* m_state = nullptr;
     IDirect3DTexture9* m_sceneColour = nullptr;
@@ -214,6 +232,14 @@ private:
     FlowWindow m_flowWindow;
     uint32_t m_flowRevision = 0;
     bool m_flowFailed = false;
+    IDirect3DTexture9* m_regionMap = nullptr;
+    std::vector<RegionChunk> m_regionChunks;
+    int m_regionMapId = -1;
+    uint32_t m_regionRevision = 0;
+    uint32_t m_regionWaterRevision = 0;
+    bool m_regionFailed = false;
+    uint32_t m_regionPresets = 0;
+    uint32_t m_summaryRegions = 0;
     std::vector<FoamMaskTexture> m_foamMasks;
     bool m_masksPlanned = false;
     bool m_masksUploaded = false;

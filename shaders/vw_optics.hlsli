@@ -1,5 +1,8 @@
 static const float kWaterF0 = 0.02;
+static const float kPi = 3.14159265;
+static const float kInversePi = 0.31830989;
 static const float kInverseFourPi = 0.0795775;
+static const float kSunScatterFadePerYard = 0.005;
 static const float kFoamRoughness = 0.8;
 static const float kRoughnessExponent = 0.25;
 static const float kMinRoughnessMoment = 1e-8;
@@ -41,6 +44,12 @@ float PerceptualRoughness(float parameter, float variance)
     return saturate(pow(max(parameter * abs(parameter) + variance, kMinRoughnessMoment), kRoughnessExponent));
 }
 
+float EnvironmentRoughness(float foamCoverage, float variance)
+{
+    float waves = pow(max(variance, kMinRoughnessMoment), kRoughnessExponent);
+    return saturate(waves + lerp(EnvironmentRoughnessParameter(), kFoamRoughness, foamCoverage));
+}
+
 float EnvironmentBrdf(float roughness, float NoV)
 {
     float4 r = roughness * float4(-1, -0.0275, -0.572, 0.022) + float4(1, 0.0425, 1.04, -0.04);
@@ -68,20 +77,20 @@ float3 Transmittance(float pathDepth)
     return exp(-AbsorptionPerYard() * pathDepth);
 }
 
-float3 InScattering(float3 V, float NoV, float crestTilt, float oxygen, float3 transmittance)
+float3 InScattering(float3 V, float NoV, float crestTilt, float oxygen, float viewZ, float3 transmittance)
 {
     float g = ScatteringAnisotropy();
     float cosTheta = -dot(V, ToLight());
     float phase = (1 - g * g) / pow(max(1 + g * g - 2 * g * cosTheta, kMinPhaseDenominator), 1.5);
     float4 intensity = cScatteringIntensities;
-    float viewPart = NoV * NoV * intensity.x + intensity.y * crestTilt;
-    float sunPart = SunTransmission() * intensity.z;
-    float oxygenPart = saturate(ToLight().z) * oxygen * intensity.w;
-    float normaliser = 1 / max(1, sunPart + viewPart + oxygenPart);
+    float forward = crestTilt * (NoV * NoV * intensity.x + intensity.y);
+    float foamed = saturate(ToLight().z) * oxygen * intensity.w * kInversePi;
+    float normaliser = 1 / max(1, intensity.z + foamed + forward);
+    float3 sun = SunVisibility() * SunTransmission() * kPi * SunColour();
+    float3 direct = (forward * phase * kInverseFourPi + foamed) * normaliser * sun;
+    float3 surrounding = exp(-kSunScatterFadePerYard * viewZ) * kInverseFourPi * sun + SkyScatter();
     float3 colour = lerp(TroughScatteringColour(), CrestScatteringColour(), kCrestColourBlend);
-    float3 anisotropic = phase * SunVisibility() * SunColour() * viewPart * normaliser;
-    float3 isotropic = (oxygenPart * normaliser + sunPart) * IsotropicLight();
-    return (1 - transmittance) * kInverseFourPi * (isotropic + anisotropic) * colour;
+    return (1 - transmittance) * (direct + intensity.z * surrounding) * colour;
 }
 
 float WrappedFoamDiffuse(float NoL, float3 L)
