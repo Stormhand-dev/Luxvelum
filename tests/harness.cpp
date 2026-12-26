@@ -3649,7 +3649,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     forever_look_checks::CheckWorldContrastKeepsShadows();
     forever_look_checks::CheckLookSettings(outDir, FullPath(iniPath));
     water_data_checks::CheckWaterData(outDir, waterDataPath);
-    water_flow_checks::CheckWaterFlow();
+    water_flow_checks::CheckWaterFlow(waterDataPath);
     water_region_checks::CheckWaterRegions(waterDataPath);
     water_settings_checks::CheckWaterSettings(outDir, FullPath(iniPath));
     transparent_fog_checks::CheckTransparentFogSetting(outDir, FullPath(iniPath));

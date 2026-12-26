@@ -57,7 +57,8 @@ void CheckMalformedRegionFiles()
     std::vector<uint8_t> truncated(valid.begin(), valid.end() - 1);
     std::vector<uint8_t> newer = valid;
     ++newer[4];
-    Check(RegionsRejected({}) && RegionsRejected(truncated) && RegionsRejected(newer) && RegionsRejected(RegionFile({})) &&
+    Check(RegionsRejected({}) && RegionsRejected(truncated) && RegionsRejected(newer) &&
+              RegionsRejected(RegionFile({})) &&
               RegionsRejected(RegionFile({{0x00166747, kFeralas}, {0x000665CF, kLargeLake}})),
           "an empty, truncated, newer or unsorted water region file is rejected whole");
 }
@@ -85,10 +86,12 @@ void CheckKnownWater(const WaterRegions& regions)
     for (const KnownWater& water : kKnownWater)
     {
         const uint32_t found = regions.LiquidAt(water.mapId, water.position);
-        std::printf("     map %d (%.0f, %.0f): water type %u\n", water.mapId, water.position[0], water.position[1], found);
+        std::printf("     map %d (%.0f, %.0f): water type %u\n", water.mapId, water.position[0], water.position[1],
+                    found);
         known = known && found == water.foreverLiquidId;
     }
-    Check(known, "Loch Modan, the Swamp of Sorrows, Dustwallow Marsh, Feralas and Moonglade have Forever's water types");
+    Check(known,
+          "Loch Modan, the Swamp of Sorrows, Dustwallow Marsh, Feralas and Moonglade have Forever's water types");
 }
 
 void CheckEveryRegionHasAPreset(const WaterRegions& regions, const WaterData& data)
@@ -97,7 +100,8 @@ void CheckEveryRegionHasAPreset(const WaterRegions& regions, const WaterData& da
     for (int mapId : {0, 1})
         for (const WaterRegionChunk& chunk : regions.ChunksOf(mapId))
             resolved = resolved && data.PresetIndexOf(chunk.foreverLiquidId) >= 0;
-    Check(resolved && data.PresetIndexOf(0) == kWaterNoIndex, "every regional water type has its preset in the water data");
+    Check(resolved && data.PresetIndexOf(0) == kWaterNoIndex,
+          "every regional water type has its preset in the water data");
 }
 
 void CheckWaterRegions(const std::string& waterDataPath)

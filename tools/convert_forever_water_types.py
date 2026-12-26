@@ -3,8 +3,8 @@ import os
 import re
 import struct
 
-DESCRIPTION = ("Replace the liquid presets and FFT tiles of data/waterdata.bin with the rows of WoW Forever's water type "
-               "bake, and write its per-chunk water types to data/watertypes.bin.")
+DESCRIPTION = ("Replace the liquid presets and FFT tiles of data/waterdata.bin with the rows of WoW Forever's water "
+               "type bake, and write its per-chunk water types to data/watertypes.bin.")
 ROWS_SOURCE = "PbrWaterTypeBake.cpp"
 CHUNKS_SOURCE = "PbrChunkRows.cpp"
 

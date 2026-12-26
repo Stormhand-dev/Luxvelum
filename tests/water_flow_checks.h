@@ -128,9 +128,30 @@ void CheckFlowWindowFollowsTheCamera()
           "ADT files, and knows when none of them flows");
 }
 
-void CheckWaterFlow()
+void CheckShippedFlowRunsDownstream(const std::string& flowPath)
+{
+    WaterFlowData data;
+    const bool loaded = data.Load(flowPath);
+    std::vector<FlowTexel> texels(static_cast<size_t>(kFlowTileTexels) * kFlowTileTexels);
+    data.CopyTile(1, 39, 30, texels.data(), kFlowTileTexels);
+    long long southward = 0;
+    long long moving = 0;
+    for (const FlowTexel& texel : texels)
+    {
+        southward += texel.green - kStillFlow;
+        moving += texel.red != kStillFlow || texel.green != kStillFlow;
+    }
+    const double meanSouthward = moving ? static_cast<double>(southward) / moving / kStillFlow : 0.0;
+    std::printf("     shipped river flow: %d tiles; the Southfury in tile 39_30 runs south by %.3f over %lld texels\n",
+                data.TileCount(), meanSouthward, moving);
+    Check(loaded && data.TileCount() == 142 && moving > 5000 && meanSouthward > 0.05,
+          "the shipped waterflow.bin holds the flow maps of both old continents, and the Southfury runs south");
+}
+
+void CheckWaterFlow(const std::string& waterDataPath)
 {
     CheckFlowFileRoundTrip();
     CheckFlowWindowFollowsTheCamera();
+    CheckShippedFlowRunsDownstream(waterDataPath.substr(0, waterDataPath.find_last_of("\\/") + 1) + "waterflow.bin");
 }
 }

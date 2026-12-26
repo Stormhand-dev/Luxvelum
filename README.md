@@ -4,8 +4,8 @@ Atmospheric Immersion for Project Reforged — WoW 3.3.5.
 
 Luxvelum is a fork of [CoAVolFog](https://github.com/jealous-sound/coa-vfog): volumetric fog and modern water for the
 Ascension/CoA 3.3.5a (build 12340) Direct3D 9 client. It installs as `Luxvelum.dll` next to `Wow.exe`, its settings
-`WTF\Luxvelum.ini` and its data `Data\Luxvelum\fogdata.bin`, `Data\Luxvelum\waterdata.bin` and
-`Data\Luxvelum\zones.ini`, and writes
+`WTF\Luxvelum.ini` and its data `Data\Luxvelum\fogdata.bin`, `Data\Luxvelum\waterdata.bin`,
+`Data\Luxvelum\waterflow.bin`, `Data\Luxvelum\watertypes.bin` and `Data\Luxvelum\zones.ini`, and writes
 `Logs\Luxvelum.log` (`CoAVolFog.*` before TEST Build-24-11, `Luxveil.*` in TEST Build-24-11 and 24-12, all next to
 `Wow.exe` in earlier packages); without a `WTF\Luxvelum.ini` it takes over an existing `Luxvelum.ini` next to `Wow.exe`,
 else `Luxveil.ini` or `CoAVolFog.ini`.
@@ -941,13 +941,13 @@ whenever the camera changes tile, and the flow fades out between 400 and 533 yd 
 always holds.
 
 The shading follows Forever's water shaders. A texel is `f = RG·1.9921875 − 1` (byte 128 is still), its speed
-`|f|·0.7071`. The waves and their foam are sampled at the world position moved by `(f.G, −f.R)·50` yd times a phase
-of one second, and once more half a second apart, crossfaded so that each sample jumps back while it is hidden.
-Slopes and crest foam grow by `1 + 20·speed`, slope variance by its square, and the rapids foam mask, in the alpha of the packed
-wave-foam texture, comes in by `smoothstep((√speed − 0.22)/0.33)`. `WaterFlow` scales `f`. Indoor water never flows.
-The pattern drifts against the sampling offset; by that the Southfury and the Thondroril run south, Elwynn's river
-west to the sea and the Hinterlands' river east to the coast, so the direction is downstream there. The packed maps
-and their placement are checked offline; the look is not compared with a capture of Forever.
+`|f|·0.7071`. The waves and their foam are sampled at the world position moved by `(f.G, −f.R)·50` yd times a phase of
+one second, and once more half a second apart, crossfaded so that each sample jumps back while it is hidden. Slopes and
+crest foam grow by `1 + 20·speed`, slope variance by its square, and the rapids foam mask, in the alpha of the packed
+wave-foam texture, comes in by `smoothstep((√speed − 0.22)/0.33)`. `WaterFlow` scales `f`. Indoor water never flows. The
+pattern drifts against the sampling offset; by that the Southfury and the Thondroril run south, Elwynn's river west to
+the sea and the Hinterlands' river east to the coast, so the direction is downstream there. The packed maps and their
+placement are checked offline; the look is not compared with a capture of Forever.
 
 ## How it attaches
 
@@ -1447,10 +1447,9 @@ cmake --build build --config Release
 ```
 
 Outputs in `build/Release`: `Luxvelum.dll`, the optional `version.dll` loader and `vfog_harness.exe`, laid out like a
-client folder with `Luxvelum.ini` copied into `WTF` and `fogdata.bin`, `waterdata.bin` and `zones.ini` into
-`Data\Luxvelum` on every
-build, also of `--target Luxvelum` alone and when only the INI or a data file has changed. The DLL the harness loads
-reads them there and writes `Logs\Luxvelum.log`.
+client folder with `Luxvelum.ini` copied into `WTF` and `fogdata.bin`, `waterdata.bin`, `waterflow.bin`,
+`watertypes.bin` and `zones.ini` into `Data\Luxvelum` on every build, also of `--target Luxvelum` alone and when only
+the INI or a data file has changed. The DLL the harness loads reads them there and writes `Logs\Luxvelum.log`.
 
 ### Download a CI build
 
@@ -1461,10 +1460,10 @@ merged into `main`; select a branch to rebuild that revision.
 
 Open a successful run and download its `Luxvelum-Win32-<commit>` artifact under **Artifacts**. GitHub supplies a ZIP
 containing `Luxvelum.dll`, `WTF/Luxvelum.ini`, `Data/Luxvelum/fogdata.bin`, `Data/Luxvelum/waterdata.bin`,
-`Data/Luxvelum/zones.ini`, the README,
-licenses and a `BUILD.txt` identifying the commit and validation. Artifacts are kept for 30 days; rerun the workflow to
-rebuild an expired download. Pull-request artifacts are builds of GitHub's proposed merge revision. The optional
-`version.dll` loader comes with the licence as a second artifact, `Luxvelum-version-dll-Win32-<commit>`.
+`Data/Luxvelum/waterflow.bin`, `Data/Luxvelum/watertypes.bin`, `Data/Luxvelum/zones.ini`, the README, licenses and a
+`BUILD.txt` identifying the commit and validation. Artifacts are kept for 30 days; rerun the workflow to rebuild an
+expired download. Pull-request artifacts are builds of GitHub's proposed merge revision. The optional `version.dll`
+loader comes with the licence as a second artifact, `Luxvelum-version-dll-Win32-<commit>`.
 
 On a push to the release branch `reforged-main`, and on a manual run of that branch, a second job publishes the same
 files as a GitHub release `v<version>` titled `Luxvelum v<version> (reforged-main <commit>)`, `<version>` being the
@@ -1551,9 +1550,9 @@ It also times the harbour in a full storm and the colour grading pass; `--sample
 ## Install
 
 Patch `Wow.exe` with the Luxvelum loader of St0ny's AIO WoW EXE Patcher. Close the client, then unzip the package into
-the client folder: `Luxvelum.dll` goes next to `Wow.exe`, `fogdata.bin`, `waterdata.bin` and `zones.ini` into
-`Data\Luxvelum` and `Luxvelum.ini` into `WTF`, in the client's own folders for its data and settings; a player's own
-`WTF\Luxvelum-zones.ini` is not in the package and stays. Without the patch, unzip
+the client folder: `Luxvelum.dll` goes next to `Wow.exe`, `fogdata.bin`, `waterdata.bin`, `waterflow.bin`,
+`watertypes.bin` and `zones.ini` into `Data\Luxvelum` and `Luxvelum.ini` into `WTF`, in the client's own folders for its
+data and settings; a player's own `WTF\Luxvelum-zones.ini` is not in the package and stays. Without the patch, unzip
 `Luxvelum-version-dll-Win32.zip` next to `Wow.exe` as well: its `version.dll` loads `Luxvelum.dll`, and a patched
 `Wow.exe` does not need it. Remove `Luxvelum.dll` to uninstall, with the `version.dll` loader too, which keeps the
 client from starting on its own; the patched `Wow.exe` then starts without it. The DLL writes `Luxvelum.log` into the
@@ -1564,21 +1563,20 @@ files in use. Deleting the `WTF` folder to reset the client deletes Luxvelum's s
 an earlier INI still next to `Wow.exe` again, as below, or else runs on the built-in defaults until `WTF\Luxvelum.ini`
 is unzipped from the package again. A client started from the same folder while another holds the log writes the first
 free one of `Luxvelum-2.log` to `Luxvelum-8.log` beside it instead, and its first line names that file and the client's
-process id.
-A slot held by a running client is left as it is; a free one is reused and overwritten, so the clients of one folder
-share at most eight log files. A ninth client running beside eight others writes no log.
-Delete the `version.dll` of a CoAVolFog or Luxveil package: it keeps the client from starting once its old DLL is gone.
-The `version.dll` of an earlier Luxvelum package loads this `Luxvelum.dll` too; Build-1 and TEST Build-2-1 to 2-3
-shipped none, and their `Luxvelum.dll` lacked the `vf_loader_anchor` export it needs.
-To keep the settings of an earlier install, leave out `WTF\Luxvelum.ini`: on its next start the DLL then copies the
-`Luxvelum.ini` next to `Wow.exe` of an earlier package, also one with the `[LuxVelum]` section of the builds spelt
-`LuxVelum`, or without it `Luxveil.ini`, or `CoAVolFog.ini`, into `WTF\Luxvelum.ini` with its section renamed
-and logs which file it took; an existing `WTF\Luxvelum.ini` is never replaced, and the earlier file stays as it was. A
-file saved as UTF-8 or Unicode (UTF-16) and a section header followed by more text are taken over too; a file without
-its section is skipped with a log line, and the next one is tried. The `Luxvelum.ini`, `Luxvelum.log`, `fogdata.bin` and
-`waterdata.bin` of an earlier package next to `Wow.exe`, and the old `Luxveil.dll`, `Luxveil.ini`, `Luxveil.log`,
-`CoAVolFog.dll`, `CoAVolFog.ini` and `CoAVolFog.log`, are then no longer used and can be deleted; delete the earlier INI
-once the log names it as taken over, so that a later reset of `WTF` does not bring it back.
+process id. A slot held by a running client is left as it is; a free one is reused and overwritten, so the clients of
+one folder share at most eight log files. A ninth client running beside eight others writes no log. Delete the
+`version.dll` of a CoAVolFog or Luxveil package: it keeps the client from starting once its old DLL is gone. The
+`version.dll` of an earlier Luxvelum package loads this `Luxvelum.dll` too; Build-1 and TEST Build-2-1 to 2-3 shipped
+none, and their `Luxvelum.dll` lacked the `vf_loader_anchor` export it needs. To keep the settings of an earlier
+install, leave out `WTF\Luxvelum.ini`: on its next start the DLL then copies the `Luxvelum.ini` next to `Wow.exe` of an
+earlier package, also one with the `[LuxVelum]` section of the builds spelt `LuxVelum`, or without it `Luxveil.ini`, or
+`CoAVolFog.ini`, into `WTF\Luxvelum.ini` with its section renamed and logs which file it took; an existing
+`WTF\Luxvelum.ini` is never replaced, and the earlier file stays as it was. A file saved as UTF-8 or Unicode (UTF-16)
+and a section header followed by more text are taken over too; a file without its section is skipped with a log line,
+and the next one is tried. The `Luxvelum.ini`, `Luxvelum.log`, `fogdata.bin` and `waterdata.bin` of an earlier package
+next to `Wow.exe`, and the old `Luxveil.dll`, `Luxveil.ini`, `Luxveil.log`, `CoAVolFog.dll`, `CoAVolFog.ini` and
+`CoAVolFog.log`, are then no longer used and can be deleted; delete the earlier INI once the log names it as taken over,
+so that a later reset of `WTF` does not bring it back.
 
 ## Steam Deck and Linux (Proton)
 
