@@ -1,5 +1,4 @@
 static const float kWaterF0 = 0.02;
-static const float kPi = 3.14159265;
 static const float kInversePi = 0.31830989;
 static const float kInverseFourPi = 0.0795775;
 static const float kSunScatterFadePerYard = 0.005;
