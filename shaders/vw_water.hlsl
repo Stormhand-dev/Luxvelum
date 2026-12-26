@@ -9,6 +9,8 @@ static const float kDebugFoamCoverage = 2;
 static const float kDebugTransmittance = 3;
 static const float kDebugReflection = 4;
 static const float kDebugLiquidClass = 5;
+static const float kDebugRipples = 6;
+static const float kDebugFlowGain = 8;
 static const float kDebugRippleHeightGain = 4;
 static const float kDebugRippleWindowShade = 0.25;
 
@@ -24,7 +26,14 @@ float3 RippleColour(RippleSample ripples)
     return (height * lerp(1 - kDebugRippleWindowShade, 1, ripples.coverage)).xxx;
 }
 
-float3 DebugColour(float3 N, float4 foamAlbedo, float3 transmittance, float3 reflected, RippleSample ripples)
+float3 FlowColour(WaterPixel w, WaterFlow flow)
+{
+    float2 direction = normalize(w.position.xy - flow.firstTap + float2(0, 1e-6));
+    return saturate(flow.speed * kDebugFlowGain) * float3(0.5 + 0.5 * direction, 0.25);
+}
+
+float3 DebugColour(WaterPixel w, WaterFlow flow, float3 N, float4 foamAlbedo, float3 transmittance, float3 reflected,
+                   RippleSample ripples)
 {
     float view = WaterDebugView();
     if (view < kDebugNormal + 0.5)
@@ -37,7 +46,9 @@ float3 DebugColour(float3 N, float4 foamAlbedo, float3 transmittance, float3 ref
         return LinearToGamma(reflected);
     if (view < kDebugLiquidClass + 0.5)
         return ClassColour(WaterClassIndex());
-    return RippleColour(ripples);
+    if (view < kDebugRipples + 0.5)
+        return RippleColour(ripples);
+    return FlowColour(w, flow);
 }
 
 float4 main(float2 pixelIndex : VPOS) : COLOR0
@@ -45,8 +56,9 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     float2 pixel = pixelIndex + 0.5;
     WaterPixel w = ReconstructWaterPixel(pixel);
     RippleSample ripples = SampleRipples(w);
-    WaveState waves = SampleWaves(w, ripples.slope);
-    float4 foamAlbedo = FoamAlbedo(w, waves);
+    WaterFlow flow = FlowAt(w);
+    WaveState waves = SampleWaves(w, flow, ripples.slope);
+    float4 foamAlbedo = FoamAlbedo(w, flow, waves);
 
     float3 N = normalize(float3(-waves.moments.xy, 1));
     float3 V = w.toCamera;
@@ -81,7 +93,7 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     colour += SoftGlint(sunSpecular) + environmentAttenuation * environment;
 
     [branch] if (WaterDebugView() > 0.5)
-        return float4(DebugColour(N, foamAlbedo, transmittance, reflected, ripples), 1);
+        return float4(DebugColour(w, flow, N, foamAlbedo, transmittance, reflected, ripples), 1);
     float3 encoded = LinearToGamma(HueKeepingLimit(colour));
     [branch] if (StockFogApplies())
         encoded = lerp(StockFogColour(), encoded, StockFogVisibility(w.waterZ));

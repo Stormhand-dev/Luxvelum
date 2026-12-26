@@ -8,6 +8,7 @@
 #include "water_contacts.h"
 #include "water_data.h"
 #include "water_fft.h"
+#include "water_flow.h"
 #include "water_ripples.h"
 #include "water_types.h"
 
@@ -124,13 +125,17 @@ private:
         Float4 rippleFade;
         Float4 glintShadow;
         Float4 glintColour;
+        Float4 rapidsTintLow;
+        Float4 rapidsTintHigh;
+        Float4 flowWindow;
+        Float4 rapidsFoam;
     };
 
     struct FoamMaskTexture
     {
-        int32_t sources[kWaveFoamMaskSlots];
+        int32_t sources[kPackedFoamMasks];
         bool packed;
-        bool present[kWaveFoamMaskSlots];
+        bool present[kPackedFoamMasks];
         IDirect3DTexture9* texture;
     };
 
@@ -148,11 +153,14 @@ private:
     bool EnsureStateBlock(IDirect3DDevice9* dev);
     bool EnsureCopies(IDirect3DDevice9* dev, IDirect3DSurface9* target, UINT w, UINT h);
     bool EnsureFlatTexture(IDirect3DDevice9* dev);
+    void EnsureFlowWindow(IDirect3DDevice9* dev);
+    bool FillFlowTexture(const FlowWindow& window);
+    bool FlowDrawn() const { return m_flow && m_flowWindow.anyFlow && m_cfg.waterFlow > 0.0f; }
     void PlanFoamMasks(const WaterData& data);
     void EnsureMasks(IDirect3DDevice9* dev);
     void ReleaseMasks();
     const FoamMaskTexture* SingleMask(int32_t index) const;
-    const FoamMaskTexture* WaveFoamMasks(const WaterPreset& preset) const;
+    const FoamMaskTexture* PackedMasks(const WaterPreset& preset) const;
     IDirect3DTexture9* MaskTexture(int32_t index) const;
     bool MaskPresent(const WaterPreset& preset, int slot) const;
     bool UsableTargets(IDirect3DSurface9* depthSurface, const D3DVIEWPORT9& vp, D3DSURFACE_DESC& depthDesc);
@@ -201,6 +209,10 @@ private:
     IDirect3DTexture9* m_sceneDepth = nullptr;
     IDirect3DTexture9* m_waterDepth = nullptr;
     IDirect3DTexture9* m_flat = nullptr;
+    IDirect3DTexture9* m_flow = nullptr;
+    FlowWindow m_flowWindow;
+    uint32_t m_flowRevision = 0;
+    bool m_flowFailed = false;
     std::vector<FoamMaskTexture> m_foamMasks;
     bool m_masksPlanned = false;
     bool m_masksUploaded = false;

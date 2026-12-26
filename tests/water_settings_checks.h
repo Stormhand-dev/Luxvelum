@@ -85,7 +85,7 @@ bool SameWaterSettings(const Config& a, const Config& b)
            a.waterReflectionWaviness == b.waterReflectionWaviness && a.waterSpecular == b.waterSpecular &&
            a.waterMoonGlint == b.waterMoonGlint && a.waterGlintWidth == b.waterGlintWidth &&
            a.waterClarity == b.waterClarity &&
-           a.waterZoneColors == b.waterZoneColors && a.waterRipples == b.waterRipples &&
+           a.waterZoneColors == b.waterZoneColors && a.waterFlow == b.waterFlow && a.waterRipples == b.waterRipples &&
            a.waterClientSplashes == b.waterClientSplashes && a.waterDebugView == b.waterDebugView &&
            a.underwaterMedium == b.underwaterMedium && a.underwaterLight == b.underwaterLight &&
            a.underwaterSun == b.underwaterSun;
@@ -159,7 +159,8 @@ void CheckShippedWaterSettings(const std::wstring& shippedIni)
                                         "WaterWind=1",       "WaterFoam=0.3",    "WaterReflections=0.5",
                                         "WaterReflectionWaviness=0.35", "WaterGlintWidth=4.15",
                                         "WaterSpecular=1.5", "WaterMoonGlint=4.8", "WaterClarity=0.65",
-                                        "WaterZoneColors=0.8", "WaterRipples=0.5", "WaterClientSplashes=0",
+                                        "WaterZoneColors=0.8", "WaterFlow=1",      "WaterRipples=0.5",
+                                        "WaterClientSplashes=0",
                                         "UnderwaterMedium=1", "UnderwaterLight=4", "UnderwaterSun=0.5",
                                         "WaterDebugView=0"};
     int found = 0;
@@ -251,7 +252,7 @@ void CheckWaterSettingClamps(const std::wstring& outDir, const std::wstring& shi
                 c.waterClarity, c.waterZoneColors, c.waterRipples, c.waterDebugView);
     Check(c.water && c.waterQuality == 3 && c.waterWaves == 0.0f && c.waterWind == 10.0f && c.waterFoam == 2.0f &&
               c.waterReflections == 0.0f && c.waterSpecular == 4.0f && c.waterClarity == 0.25f &&
-              c.waterZoneColors == 1.0f && c.waterRipples == 2.0f && c.waterDebugView == 6 && c.waterClientSplashes &&
+              c.waterZoneColors == 1.0f && c.waterRipples == 2.0f && c.waterDebugView == 7 && c.waterClientSplashes &&
               c.waterMoonGlint == 10.0f && c.waterReflectionWaviness == 1.0f && c.waterGlintWidth == 10.0f,
           "out-of-range water keys in the INI are clamped to their ranges");
 

@@ -109,6 +109,7 @@ struct Config
     float waterGlintWidth = 1.0f;
     float waterClarity = 1.0f;
     float waterZoneColors = 0.5f;
+    float waterFlow = 1.0f;
     float waterRipples = 0.5f;
     bool waterClientSplashes = false;
     bool underwaterMedium = true;

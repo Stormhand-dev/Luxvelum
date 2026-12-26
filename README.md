@@ -75,7 +75,8 @@ fog lights that flickered or went out:
 - **Modern water** on lakes, rivers, the sea and indoor pools: FFT waves from Forever's wave tiles, refraction,
   depth absorption and in-scattering, foam on wave crests, along shores and in shallow water, a sun or moon glint,
   and reflections of the scene with the sky as a fallback. The zone's own water colours can tint it
-  (`WaterZoneColors`). Magma, slime and custom non-water liquids keep the client's look.
+  (`WaterZoneColors`). The rivers of Kalimdor and the Eastern Kingdoms flow downstream, rougher and foaming where they
+  run fast (`WaterFlow`). Magma, slime and custom non-water liquids keep the client's look.
 - **Water under water** (`UnderwaterMedium`): with the camera in a lake, river, the sea or an indoor pool, the water
   itself absorbs the scene with distance and scatters the sun, moon and sky light in its place, with the colours of
   that liquid's modern water (`UnderwaterLight`, the glow around the sun or moon `UnderwaterSun`), and the surface
@@ -888,6 +889,30 @@ shore and wave foam `Float[7..19]`, sun and reflection roughness `Float[27]`/`Fl
 `Float[30]`; tile size, amplitude, wind alignment and multiplier from `FFTTile` fields 0–3 and the foam and oxygen
 rates from fields 4–9. The water is tuned by eye against this mapping, not matched to Forever captures.
 
+### River flow
+
+`tools/convert_forever_flow.py` packs WoW Forever's river flow maps (one 256² raw BGRA8 BLP per ADT tile, named
+`<continent>_<x>_<y>_flow.blp`, x and y as in the tile's ADT file: 87 tiles of the Eastern Kingdoms and 55 of
+Kalimdor; there are none for Outland and Northrend) into `waterflow.bin`:
+
+```powershell
+python tools/convert_forever_flow.py <folder or zip> data/waterflow.bin
+```
+
+6.5% of the texels move, so the file keeps only the 16² blocks that hold any, 2.3 MB for the 142 tiles. Without the file
+the rivers stay still. The DLL copies the camera's tile and its eight neighbours into a 768² `A8L8` texture (`s13`)
+whenever the camera changes tile, and the flow fades out between 400 and 533 yd from the camera, the least the window
+always holds.
+
+The shading follows Forever's water shaders. A texel is `f = RG·1.9921875 − 1` (byte 128 is still), its speed
+`|f|·0.7071`. The waves and their foam are sampled at the world position moved by `(f.G, −f.R)·50` yd times a phase
+of one second, and once more half a second apart, crossfaded so that each sample jumps back while it is hidden. Slopes and
+crest foam grow by `1 + 20·speed`, slope variance by its square, and the rapids foam mask, in the alpha of the packed
+wave-foam texture, comes in by `smoothstep((√speed − 0.22)/0.33)`. `WaterFlow` scales `f`. Indoor water never flows.
+The pattern drifts against the sampling offset; by that the Southfury and the Thondroril run south, Elwynn's river
+west to the sea and the Hinterlands' river east to the coast, so the direction is downstream there. The packed maps
+and their placement are checked offline; the look is not compared with a capture of Forever.
+
 ## How it attaches
 
 - **Loader.** `Wow.exe` loads `Luxvelum.dll` at startup, before the client resolves Direct3D, through the Luxvelum
@@ -1641,12 +1666,13 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterGlintWidth` | 1 (shipped 4.15, the owner's value of 2026-12-01) | How wide the sun's or moon's highlight spreads sideways on the water 0..10, the streak's length unchanged; at 4.15 the Auberdine sunset streak matched the disc, and the owner found 20 too much |
 | `WaterClarity` | 1 | How far you see into the water 0.25..4 |
 | `WaterZoneColors` | 0.5 | Tint by the zone's own water colours 0..1 |
+| `WaterFlow` | 1 | How fast the rivers of Kalimdor and the Eastern Kingdoms flow 0..2; 0 = still rivers, 1 = as in the modern client. Needs `Data\Luxvelum\waterflow.bin` |
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
 | `UnderwaterMedium` | 1 | Under water, the water absorbs and scatters the light with its modern colours; 0 = the client's fog under water |
 | `UnderwaterLight` | 1 | Sun, moon and sky light the water scatters under water 0..8; 1 = the modern water's own |
 | `UnderwaterSun` | 1 | Glow around the sun or moon under water 0..4, on top of `UnderwaterLight`; 0 = none |
-| `WaterDebugView` | 0 | 1 wave normals, 2 foam, 3 transmittance, 4 reflection, 5 liquid class, 6 ripple height |
+| `WaterDebugView` | 0 | 1 wave normals, 2 foam, 3 transmittance, 4 reflection, 5 liquid class, 6 ripple height, 7 river flow: its direction as hue, its speed as brightness |
 
 **Glint colour.** The sun's highlight on the water takes the hue of the sun's colour, which tints its disc and the
 halo the fog draws, at the brightness of the direct light it used before, so `WaterSpecular` keeps its calibration;
@@ -1726,9 +1752,9 @@ from Classic.
   fog up to the 3.3.5 far clip, which is far shorter than the modern client's.
 - `FarClipMax` raises memory use (about four times the loaded terrain in a 32-bit process); Ascension's reason
   for the continent cap is unknown. Without the key in the INI it stays off.
-- Modern water: water seen from below keeps the client's look; rivers have no flow direction (the client has no
-  flow maps), so Forever's river foam is omitted; the surface stays flat and only its shading moves; reflections are
-  screen-space, so what is off screen falls back to the sky colours; interiors are detected by liquid type only.
+- Modern water: the rivers of Outland and Northrend have no flow maps and stay still; the surface stays flat and only
+  its shading moves; reflections are screen-space, so what is off screen falls back to the sky colours; interiors are
+  detected by liquid type only.
 - The noise volume follows Forever's lattice, not its texels, and `ClassicPhase`'s normalisation is inferred;
   `ClassicPhase` stays 0: the tester's settings set 1, but the shipped INI keeps 0, as 1 burnt the harbour's sunset
   halo to white.

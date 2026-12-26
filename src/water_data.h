@@ -20,18 +20,20 @@ struct WaterMaskView
 };
 
 constexpr int kWaveFoamMaskSlots = 3;
-constexpr uint32_t kPackedMaskOpaque = 0xFF000000u;
-constexpr int kPackedMaskChannelShift[kWaveFoamMaskSlots] = {16, 8, 0};
+constexpr int kPackedFoamMasks = 4;
+constexpr int kPackedRapidsMask = 3;
+constexpr WaterMaskSlot kPackedFoamMaskSlot[kPackedFoamMasks] = {WaterMaskSlot::HighFoam, WaterMaskSlot::MidFoam,
+                                                                 WaterMaskSlot::LowFoam, WaterMaskSlot::RiverFoam};
+constexpr int kPackedMaskChannelShift[kPackedFoamMasks] = {16, 8, 0, 24};
 
 struct WaterPackedMask
 {
     uint32_t size = 0;
     std::vector<std::vector<uint32_t>> levels;
-    bool present[kWaveFoamMaskSlots] = {};
+    bool present[kPackedFoamMasks] = {};
 };
 
-WaterPackedMask PackWaveFoamMasks(const std::vector<WaterMaskLevels>& masks,
-                                  const int32_t (&indices)[kWaveFoamMaskSlots]);
+WaterPackedMask PackFoamMasks(const std::vector<WaterMaskLevels>& masks, const int32_t (&indices)[kPackedFoamMasks]);
 
 class WaterData
 {

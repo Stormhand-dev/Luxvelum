@@ -34,6 +34,7 @@ constexpr DWORD kFirstSurfaceStage = 3;
 constexpr DWORD kFirstFoamStateStage = 7;
 constexpr DWORD kWaveFoamMaskStage = 11;
 constexpr DWORD kRippleStage = 12;
+constexpr DWORD kFlowStage = 13;
 constexpr DWORD kShoreFoamMaskStage = 14;
 constexpr DWORD kDepthFoamMaskStage = 15;
 constexpr int kShoreFoamSlot = static_cast<int>(WaterMaskSlot::ShoreFoam);
@@ -281,6 +282,19 @@ void ClampedTint(const float* linearTint, float* rgb)
         rgb[c] = Saturate(linearTint[c]);
 }
 
+struct PackedFoamSources
+{
+    int32_t masks[kPackedFoamMasks];
+};
+
+PackedFoamSources PackedSourcesOf(const WaterPreset& preset)
+{
+    PackedFoamSources sources = {};
+    for (int mask = 0; mask < kPackedFoamMasks; ++mask)
+        sources.masks[mask] = preset.masks[static_cast<int>(kPackedFoamMaskSlot[mask])];
+    return sources;
+}
+
 float ScrollOffset(double seconds, int axis, float multiplier)
 {
     const double travelled = seconds * kWindDirection[axis] * multiplier;
@@ -458,6 +472,7 @@ void WaterRenderer::ReleaseDefaultPool()
     ReleaseTargets();
     m_gpuTimer.Release();
     ReleaseMasks();
+    m_flowFailed = false;
     SafeRelease(m_sceneColour);
     SafeRelease(m_sceneDepth);
     SafeRelease(m_waterDepth);
@@ -486,6 +501,8 @@ void WaterRenderer::ReleaseAll()
         SafeRelease(shader);
     SafeRelease(m_underwater);
     SafeRelease(m_flat);
+    SafeRelease(m_flow);
+    m_flowWindow = {};
     m_fft.ReleaseAll();
     m_ripples.ReleaseAll();
 }
@@ -655,26 +672,73 @@ bool WaterRenderer::EnsureFlatTexture(IDirect3DDevice9* dev)
     return true;
 }
 
+bool WaterRenderer::FillFlowTexture(const FlowWindow& window)
+{
+    D3DLOCKED_RECT locked = {};
+    if (FAILED(m_flow->LockRect(0, &locked, nullptr, 0)))
+        return false;
+    const size_t texelsPerRow = static_cast<size_t>(locked.Pitch) / sizeof(FlowTexel);
+    for (int y = 0; y < kFlowWindowTiles; ++y)
+        for (int x = 0; x < kFlowWindowTiles; ++x)
+            GlobalWaterFlow().CopyTile(window.mapId, window.first.x + x, window.first.y + y,
+                                       static_cast<FlowTexel*>(locked.pBits) +
+                                           (static_cast<size_t>(y) * texelsPerRow + x) * kFlowTileTexels,
+                                       texelsPerRow);
+    m_flow->UnlockRect(0);
+    return true;
+}
+
+void WaterRenderer::EnsureFlowWindow(IDirect3DDevice9* dev)
+{
+    const WaterFlowData& data = GlobalWaterFlow();
+    if (!data.Loaded() || !(m_cfg.waterFlow > 0.0f) || m_flowFailed)
+    {
+        m_flowWindow = {};
+        return;
+    }
+    FlowWindow window = data.WindowAround(m_in.mapId, m_in.camPos);
+    const bool current = m_flow && window.SamePlace(m_flowWindow) && m_flowRevision == data.Revision();
+    if (current || !window.anyFlow)
+    {
+        m_flowWindow = window;
+        m_flowRevision = current ? m_flowRevision : 0;
+        return;
+    }
+    if (!m_flow && FAILED(dev->CreateTexture(kFlowWindowTexels, kFlowWindowTexels, 1, 0, D3DFMT_A8L8, D3DPOOL_MANAGED,
+                                             &m_flow, nullptr)))
+        m_flow = nullptr;
+    if (!m_flow || !FillFlowTexture(window))
+    {
+        m_flowFailed = true;
+        window.anyFlow = false;
+        VF_LOG_ERROR("river flow texture failed; rivers stay still until the device is reset");
+    }
+    else
+        VF_LOG_INFO("river flow: map %d, tiles %d_%d to %d_%d around the camera", window.mapId, window.first.x,
+                    window.first.y, window.first.x + kFlowWindowTiles - 1, window.first.y + kFlowWindowTiles - 1);
+    m_flowWindow = window;
+    m_flowRevision = data.Revision();
+}
+
 void WaterRenderer::PlanFoamMasks(const WaterData& data)
 {
     ReleaseMasks();
-    auto plan = [this](const int32_t (&sources)[kWaveFoamMaskSlots], bool packed) {
+    auto plan = [this](const int32_t (&sources)[kPackedFoamMasks], bool packed) {
         for (const FoamMaskTexture& mask : m_foamMasks)
             if (mask.packed == packed && std::equal(std::begin(sources), std::end(sources), mask.sources))
                 return;
-        FoamMaskTexture mask = {{sources[0], sources[1], sources[2]}, packed, {}, nullptr};
+        FoamMaskTexture mask = {{sources[0], sources[1], sources[2], sources[3]}, packed, {}, nullptr};
         m_foamMasks.push_back(mask);
     };
     for (const WaterPreset& preset : data.Presets())
     {
-        const int32_t wave[kWaveFoamMaskSlots] = {preset.masks[static_cast<int>(WaterMaskSlot::HighFoam)],
-                                                   preset.masks[static_cast<int>(WaterMaskSlot::MidFoam)],
-                                                   preset.masks[static_cast<int>(WaterMaskSlot::LowFoam)]};
-        if (std::any_of(std::begin(wave), std::end(wave), [](int32_t index) { return index >= 0; }))
-            plan(wave, true);
+        const PackedFoamSources sources = PackedSourcesOf(preset);
+        if (std::any_of(std::begin(sources.masks), std::end(sources.masks), [](int32_t index) { return index >= 0; }))
+            plan(sources.masks, true);
         for (int slot : {kShoreFoamSlot, kDepthFoamSlot})
         {
-            const int32_t single[kWaveFoamMaskSlots] = {preset.masks[slot], kWaterNoIndex, kWaterNoIndex};
+            const int32_t single[kPackedFoamMasks] = {preset.masks[slot], kWaterNoIndex, kWaterNoIndex,
+                                                      kWaterNoIndex};
             if (single[0] >= 0)
                 plan(single, false);
         }
@@ -702,7 +766,7 @@ void WaterRenderer::EnsureMasks(IDirect3DDevice9* dev)
     {
         if (!mask.texture && mask.packed)
         {
-            const WaterPackedMask packed = PackWaveFoamMasks(data.Masks(), mask.sources);
+            const WaterPackedMask packed = PackFoamMasks(data.Masks(), mask.sources);
             mask.texture = CreatePackedMaskTexture(dev, packed);
             std::copy(std::begin(packed.present), std::end(packed.present), mask.present);
         }
@@ -760,10 +824,12 @@ const WaterRenderer::FoamMaskTexture* WaterRenderer::SingleMask(int32_t index) c
     return nullptr;
 }
 
-const WaterRenderer::FoamMaskTexture* WaterRenderer::WaveFoamMasks(const WaterPreset& preset) const
+const WaterRenderer::FoamMaskTexture* WaterRenderer::PackedMasks(const WaterPreset& preset) const
 {
+    const PackedFoamSources sources = PackedSourcesOf(preset);
     for (const FoamMaskTexture& mask : m_foamMasks)
-        if (mask.packed && mask.texture && std::equal(mask.sources, mask.sources + kWaveFoamMaskSlots, preset.masks))
+        if (mask.packed && mask.texture &&
+            std::equal(std::begin(sources.masks), std::end(sources.masks), mask.sources))
             return &mask;
     return nullptr;
 }
@@ -778,7 +844,7 @@ bool WaterRenderer::MaskPresent(const WaterPreset& preset, int slot) const
 {
     if (slot >= kWaveFoamMaskSlots)
         return MaskTexture(preset.masks[slot]) != nullptr;
-    const FoamMaskTexture* wave = WaveFoamMasks(preset);
+    const FoamMaskTexture* wave = PackedMasks(preset);
     return wave && wave->present[slot];
 }
 
@@ -999,6 +1065,7 @@ bool WaterRenderer::Begin(IDirect3DDevice9* dev, const SceneDepth& depth, const 
     m_in = in;
     m_water = water;
     m_cfg = ConfigForFrame(cfg, in);
+    EnsureFlowWindow(dev);
     std::fill(std::begin(m_draws), std::end(m_draws), 0u);
     m_armed = true;
     return true;
@@ -1283,6 +1350,22 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& p
     c.rippleFade = m_rippleFade;
     c.glintShadow = {noSun ? 0.0f : Saturate(m_in.celestialShadow.hidden), m_in.celestialShadow.occluderDistance,
                      0.0f, 0.0f};
+    const bool flows = FlowDrawn() && waterClass != WaterClass::Interior;
+    c.flowWindow = {static_cast<float>(m_flowWindow.first.x), static_cast<float>(m_flowWindow.first.y),
+                    flows ? m_cfg.waterFlow : 0.0f, static_cast<float>(seconds - std::floor(seconds))};
+    const FoamMaskTexture* packed = PackedMasks(preset);
+    if (flows && packed && packed->present[kPackedRapidsMask])
+    {
+        const WaterMask& info = data.Masks()[packed->sources[kPackedRapidsMask]].info;
+        float low[3];
+        float high[3];
+        ClampedTint(info.tintLow, low);
+        ClampedTint(info.tintHigh, high);
+        c.rapidsTintLow = {low[0], low[1], low[2], 0.0f};
+        c.rapidsTintHigh = {high[0], high[1], high[2], 0.0f};
+        c.rapidsFoam = {std::max(preset.flow[0], 0.0f) * foam, preset.flow[1],
+                        ScrollOffset(seconds, 0, preset.flow[2]), ScrollOffset(seconds, 1, preset.flow[2])};
+    }
     for (int slot = 0; slot < kWaterShadedMaskSlots; ++slot)
     {
         const int32_t mask = preset.masks[slot];
@@ -1369,6 +1452,7 @@ bool WaterRenderer::ShadeUnderwater(IDirect3DDevice9* dev, const SceneDepth& dep
     m_in = in;
     m_water = water;
     m_cfg = ConfigForFrame(cfg, in);
+    EnsureFlowWindow(dev);
     CaptureClientState();
     for (DWORD i = 1; i < kMaxRenderTargets; ++i)
         dev->SetRenderTarget(i, nullptr);
@@ -1431,9 +1515,10 @@ void WaterRenderer::BindClassTextures(IDirect3DDevice9* dev, const WaterPreset& 
         BindSampler(dev, kFirstFoamStateStage + k, foam ? foam : m_flat, D3DTADDRESS_WRAP, D3DTEXF_LINEAR,
                     D3DTEXF_NONE);
     }
-    const FoamMaskTexture* wave = WaveFoamMasks(preset);
+    const FoamMaskTexture* wave = PackedMasks(preset);
     IDirect3DTexture9* shore = MaskTexture(preset.masks[kShoreFoamSlot]);
     IDirect3DTexture9* depth = MaskTexture(preset.masks[kDepthFoamSlot]);
+    BindSampler(dev, kFlowStage, FlowDrawn() ? m_flow : m_flat, D3DTADDRESS_CLAMP, D3DTEXF_LINEAR, D3DTEXF_NONE);
     BindSampler(dev, kWaveFoamMaskStage, wave ? wave->texture : m_flat, D3DTADDRESS_WRAP, D3DTEXF_LINEAR,
                 D3DTEXF_LINEAR);
     BindSampler(dev, kShoreFoamMaskStage, shore ? shore : m_flat, D3DTADDRESS_WRAP, D3DTEXF_LINEAR, D3DTEXF_LINEAR);

@@ -18,6 +18,7 @@
 #include "renderer.h"
 #include "transparent_fog.h"
 #include "water_data.h"
+#include "water_flow.h"
 #include "water_renderer.h"
 
 #include <windows.h>
@@ -120,7 +121,10 @@ void Attach(HMODULE module)
         EnableForeverLookOnHookedClient();
     }
     if (engineHooks && InstallWaterHooks())
+    {
         GlobalWaterData().Load(paths.waterData);
+        GlobalWaterFlow().Load(paths.waterFlow);
+    }
     InstallFarClipHooks();
 }
 

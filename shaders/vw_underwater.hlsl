@@ -104,7 +104,7 @@ float3 SceneAt(float2 uv)
 float3 SurfaceFromBelow(float2 pixel, float3 worldRay, float3 V, float surfaceViewZ)
 {
     WaterPixel w = SurfaceAbove(pixel, worldRay, surfaceViewZ);
-    WaveState waves = SampleWaves(w, float2(0, 0));
+    WaveState waves = SampleWaves(w, FlowAt(w), float2(0, 0));
     float3 N = normalize(float3(-waves.moments.xy * kUnderSurfaceWaviness, 1));
     float3 reflected = MediumRadiance(reflect(V, -N));
     return reflected * UndersideShade(saturate(dot(V, N)));

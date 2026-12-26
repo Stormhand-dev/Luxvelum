@@ -12,6 +12,7 @@ constexpr const char* kIniName = "Luxvelum.ini";
 constexpr const char* kZoneHaloName = "Luxvelum-zones.ini";
 constexpr const char* kFogDataName = "fogdata.bin";
 constexpr const char* kWaterDataName = "waterdata.bin";
+constexpr const char* kWaterFlowName = "waterflow.bin";
 constexpr const char* kShippedZoneHaloName = "zones.ini";
 
 bool IsFolder(const std::string& path)
@@ -45,6 +46,6 @@ InstallPaths ClientInstallPaths(const std::string& clientFolder)
 {
     const std::string settings = FolderOrClientFolder(clientFolder, kSettingsFolder);
     return {FolderOrClientFolder(clientFolder, kLogFolder) + kLogName, settings + kIniName,
-            DataFile(clientFolder, kFogDataName), DataFile(clientFolder, kWaterDataName), settings + kZoneHaloName,
-            DataFile(clientFolder, kShippedZoneHaloName)};
+            DataFile(clientFolder, kFogDataName), DataFile(clientFolder, kWaterDataName),
+            DataFile(clientFolder, kWaterFlowName), settings + kZoneHaloName, DataFile(clientFolder, kShippedZoneHaloName)};
 }

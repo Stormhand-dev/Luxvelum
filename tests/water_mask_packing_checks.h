@@ -22,23 +22,24 @@ WaterMaskLevels PatternMask(uint32_t size, uint32_t seed)
 void CheckWaveFoamPacking()
 {
     const std::vector<WaterMaskLevels> masks = {PatternMask(8, 1), PatternMask(8, 2), PatternMask(8, 3),
-                                                PatternMask(16, 4)};
-    const WaterPackedMask all = PackWaveFoamMasks(masks, {0, 1, 2});
+                                                PatternMask(16, 4), PatternMask(8, 5)};
+    const WaterPackedMask all = PackFoamMasks(masks, {0, 1, 2, 4});
     bool exact = all.size == 8 && all.levels.size() == masks[0].levels.size();
     for (size_t level = 0; exact && level < all.levels.size(); ++level)
         for (size_t i = 0; exact && i < all.levels[level].size(); ++i)
-            exact = all.levels[level][i] == (kPackedMaskOpaque | masks[0].levels[level][i] << 16 |
-                                             masks[1].levels[level][i] << 8 | masks[2].levels[level][i]);
-    Check(exact && all.present[0] && all.present[1] && all.present[2],
-          "the packed wave-foam texture holds the high, mid and low foam masks unchanged in red, green and blue at "
-          "every mip level");
-    const WaterPackedMask gap = PackWaveFoamMasks(masks, {0, kWaterNoIndex, 2});
-    const WaterPackedMask mismatched = PackWaveFoamMasks(masks, {0, 3, 2});
+            exact = all.levels[level][i] == (static_cast<uint32_t>(masks[4].levels[level][i]) << 24 |
+                                             masks[0].levels[level][i] << 16 | masks[1].levels[level][i] << 8 |
+                                             masks[2].levels[level][i]);
+    Check(exact && all.present[0] && all.present[1] && all.present[2] && all.present[kPackedRapidsMask],
+          "the packed foam texture holds the high, mid and low wave-foam masks and the rapids mask unchanged in red, "
+          "green, blue and alpha at every mip level");
+    const WaterPackedMask gap = PackFoamMasks(masks, {0, kWaterNoIndex, 2, kWaterNoIndex});
+    const WaterPackedMask mismatched = PackFoamMasks(masks, {0, 3, 2, kWaterNoIndex});
     bool emptyGreen = !gap.levels.empty();
     for (uint32_t texel : gap.levels.empty() ? std::vector<uint32_t>() : gap.levels[0])
         emptyGreen = emptyGreen && ((texel >> 8) & 0xFF) == 0;
     Check(emptyGreen && !gap.present[1] && gap.present[2] && !mismatched.present[1] && mismatched.present[2] &&
-              PackWaveFoamMasks(masks, {kWaterNoIndex, kWaterNoIndex, kWaterNoIndex}).size == 0,
+              PackFoamMasks(masks, {kWaterNoIndex, kWaterNoIndex, kWaterNoIndex, kWaterNoIndex}).size == 0,
           "a missing wave-foam mask, or one whose size differs from the first, leaves its channel empty and marks it "
           "absent");
 }
@@ -157,7 +158,7 @@ void CheckPackedMasksFilterLikeSeparateMasks(IDirect3DDevice9* dev)
     const std::vector<WaterMaskLevels> masks = {PatternMask(kFilterProbeMaskSide, 5),
                                                 PatternMask(kFilterProbeMaskSide, 6),
                                                 PatternMask(kFilterProbeMaskSide, 7)};
-    IDirect3DTexture9* packed = PackedMaskTexture(dev, PackWaveFoamMasks(masks, {0, 1, 2}));
+    IDirect3DTexture9* packed = PackedMaskTexture(dev, PackFoamMasks(masks, {0, 1, 2, kWaterNoIndex}));
     const Image packedImage = packed ? DrawRecedingPlane(dev, packed) : Image();
     int worst = packed ? 0 : 255;
     for (int slot = 0; slot < kWaveFoamMaskSlots && packed; ++slot)

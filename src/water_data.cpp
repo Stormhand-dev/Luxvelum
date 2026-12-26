@@ -363,13 +363,12 @@ WaterData& GlobalWaterData()
     return data;
 }
 
-WaterPackedMask PackWaveFoamMasks(const std::vector<WaterMaskLevels>& masks,
-                                  const int32_t (&indices)[kWaveFoamMaskSlots])
+WaterPackedMask PackFoamMasks(const std::vector<WaterMaskLevels>& masks, const int32_t (&indices)[kPackedFoamMasks])
 {
     WaterPackedMask packed;
-    const WaterMaskLevels* sources[kWaveFoamMaskSlots] = {};
+    const WaterMaskLevels* sources[kPackedFoamMasks] = {};
     const WaterMaskLevels* layout = nullptr;
-    for (int slot = 0; slot < kWaveFoamMaskSlots; ++slot)
+    for (int slot = 0; slot < kPackedFoamMasks; ++slot)
     {
         const int32_t index = indices[slot];
         if (index < 0 || static_cast<size_t>(index) >= masks.size())
@@ -387,8 +386,8 @@ WaterPackedMask PackWaveFoamMasks(const std::vector<WaterMaskLevels>& masks,
     packed.size = layout->info.size;
     for (size_t level = 0; level < layout->levels.size(); ++level)
     {
-        std::vector<uint32_t> texels(layout->levels[level].size(), kPackedMaskOpaque);
-        for (int slot = 0; slot < kWaveFoamMaskSlots; ++slot)
+        std::vector<uint32_t> texels(layout->levels[level].size(), 0u);
+        for (int slot = 0; slot < kPackedFoamMasks; ++slot)
         {
             if (!sources[slot])
                 continue;

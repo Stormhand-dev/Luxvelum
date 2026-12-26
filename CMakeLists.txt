@@ -193,6 +193,7 @@ add_library(Luxvelum SHARED
     src/water_contacts.cpp
     src/water_data.cpp
     src/water_fft.cpp
+    src/water_flow.cpp
     src/water_renderer.cpp
     src/water_ripples.cpp
     src/water_spectrum.cpp
@@ -216,6 +217,7 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/light_on_screen.cpp src/local_light_stabiliser.cpp src/fog_data.cpp src/fog_model.cpp
                src/gpu_timing.cpp src/install_paths.cpp src/log.cpp src/noise_volume.cpp src/transparent_fog.cpp
                src/water_contacts.cpp src/water_data.cpp src/water_spectrum.cpp src/water_fft.cpp
+               src/water_flow.cpp
                src/water_ripples.cpp src/status_log.cpp src/zone_halo.cpp src/client_light_bands.cpp
                src/fog_data_choice.cpp src/dxvk_vendor.cpp src/vertex_shader_survey.cpp
                src/draw_order_survey.cpp src/character_last.cpp
