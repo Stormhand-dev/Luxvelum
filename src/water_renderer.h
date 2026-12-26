@@ -99,7 +99,7 @@ private:
     {
         Float4 light;
         Float4 sunColour;
-        Float4 ambient;
+        Float4 clientAmbientEncoded;
         Float4 isotropicLight;
         Float4 sky[kWaterSkyBands];
         Float4 stockFogColour;
@@ -129,6 +129,7 @@ private:
         Float4 rapidsTintHigh;
         Float4 flowWindow;
         Float4 rapidsFoam;
+        Float4 clientSunEncoded;
     };
 
     struct FoamMaskTexture

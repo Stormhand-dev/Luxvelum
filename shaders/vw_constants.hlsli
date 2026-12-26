@@ -1,6 +1,6 @@
 float4 cLight : register(c9);
 float4 cSunColour : register(c10);
-float4 cAmbient : register(c11);
+float4 cClientAmbientEncoded : register(c11);
 float4 cIsotropicLight : register(c12);
 float4 cSkyTop : register(c13);
 float4 cSkyMiddle : register(c14);
@@ -35,6 +35,7 @@ float4 cRapidsTintLow : register(c70);
 float4 cRapidsTintHigh : register(c71);
 float4 cFlowWindow : register(c72);
 float4 cRapidsFoam : register(c73);
+float4 cClientSunEncoded : register(c74);
 
 sampler2D sSceneColour : register(s0);
 sampler2D sSceneDepth : register(s1);
@@ -87,11 +88,6 @@ float GlintDiscAlpha()
 float SunTransmission()
 {
     return cSunColour.w;
-}
-
-float3 Ambient()
-{
-    return cAmbient.rgb;
 }
 
 float3 IsotropicLight()

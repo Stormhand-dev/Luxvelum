@@ -1277,7 +1277,14 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& p
     c.glintColour = {glint[0], glint[1], glint[2], WaterGlintDiscAlpha(m_cfg.waterGlintWidth)};
     c.light = {toLight[0], toLight[1], toLight[2], sunVisibility};
     c.sunColour = {sun[0], sun[1], sun[2], sunTransmission};
-    c.ambient = {ambient[0], ambient[1], ambient[2], 0.0f};
+    const float encodedMoonScale = m_in.lightIsMoon ? std::pow(kMoonLightScale, 1.0f / kDisplayGamma) : 1.0f;
+    float clientSun[3];
+    float clientAmbient[3];
+    UnpackColor(m_in.directColor, clientSun);
+    UnpackColor(m_in.ambientColor, clientAmbient);
+    c.clientSunEncoded = {clientSun[0] * encodedMoonScale, clientSun[1] * encodedMoonScale,
+                          clientSun[2] * encodedMoonScale, 0.0f};
+    c.clientAmbientEncoded = {clientAmbient[0], clientAmbient[1], clientAmbient[2], 0.0f};
     c.isotropicLight = noSun ? Float4{1.0f, 1.0f, 1.0f, 0.0f}
                              : Float4{ambient[0] + sunVisibility * sun[0], ambient[1] + sunVisibility * sun[1],
                                       ambient[2] + sunVisibility * sun[2], 0.0f};

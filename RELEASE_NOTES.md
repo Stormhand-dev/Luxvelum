@@ -4,3 +4,4 @@
   storms, used patches many times too large that barely moved. They now have the size and speed of WoW Forever's.
 - **Softer zone borders.** The fog and light of a zone now begin to change before you cross its border and settle after
   it, instead of only once you are inside.
+- **White foam.** Foam in sunlight is white again instead of taking the tan colour of the sun, as in Westfall.

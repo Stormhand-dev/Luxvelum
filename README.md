@@ -577,6 +577,12 @@ yields slopes, slope variance and a persistent foam state per tile. The shading 
 unknown sun lookup table is replaced by a GGX lobe and its reflection probe by a screen-space march against the
 pre-water copies. Frames without queued water skip the pass entirely.
 
+**Foam light.** Foam is lit as the client lights a white surface: its ambient light plus its direct light by the
+foam's diffuse term, added in display space and clamped at white. Forever's pass blends from the ambient to the direct
+light instead, so foam in full sun took the colour of the direct light alone. In Westfall at noon (the owner's log of
+2026-12-26: direct `A89466`, ambient `427AA2`) that made white foam tan, and it looked like dirt on the sea bed; the
+sum is `EAFFFF`.
+
 **Reflection rays.** The reflection ray leaves the surface along a normal whose wave slope is scaled by
 `WaterReflectionWaviness` (shipped 0.35), while the Fresnel weight, the roughness and the sun's glint keep the full
 normal. With the full slope (1, the behaviour before 2026-11-25) neighbouring pixels of rough water sent their rays to
@@ -906,8 +912,8 @@ always holds.
 
 The shading follows Forever's water shaders. A texel is `f = RG·1.9921875 − 1` (byte 128 is still), its speed
 `|f|·0.7071`. The waves and their foam are sampled at the world position moved by `(f.G, −f.R)·50` yd times a phase
-of one second, and once more half a second apart, crossfaded so that each sample jumps back while it is hidden. Slopes and
-crest foam grow by `1 + 20·speed`, slope variance by its square, and the rapids foam mask, in the alpha of the packed
+of one second, and once more half a second apart, crossfaded so that each sample jumps back while it is hidden.
+Slopes and crest foam grow by `1 + 20·speed`, slope variance by its square, and the rapids foam mask, in the alpha of the packed
 wave-foam texture, comes in by `smoothstep((√speed − 0.22)/0.33)`. `WaterFlow` scales `f`. Indoor water never flows.
 The pattern drifts against the sampling offset; by that the Southfury and the Thondroril run south, Elwynn's river
 west to the sea and the Hinterlands' river east to the coast, so the direction is downstream there. The packed maps

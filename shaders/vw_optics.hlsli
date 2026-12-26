@@ -96,7 +96,7 @@ float3 FoamLight(float3 N, float foamState)
     float state = saturate(foamState * kFoamStateGain);
     float crest = saturate(state * state * (3 - 2 * state) * L.z);
     float diffuse = lerp(WrappedFoamDiffuse(NoL, L), pow(NoL, kFoamCrestSharpness), crest) * SunVisibility();
-    return lerp(Ambient(), SunColour(), diffuse);
+    return GammaToLinear(saturate(cClientAmbientEncoded.rgb + cClientSunEncoded.rgb * diffuse));
 }
 
 float3 AcrossTheView(float3 N, float3 V)
