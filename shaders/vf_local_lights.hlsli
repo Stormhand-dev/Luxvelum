@@ -106,18 +106,18 @@ bool StepMeetsLocalLights(ChordCoverage coverage, float stepEnd)
     return coverage.covered || coverage.nextEndpoint < stepEnd;
 }
 
-float LayerLightDensityScale(FogLayer layer, float skyMask, float upward)
+float LayerLightDensityScale(FogLayer layer, float skyRise)
 {
-    return layer.density * LocalLightGain() * SkyDensityScale(layer, skyMask, upward) *
+    return layer.density * LocalLightGain() * SkyDensityScale(layer, skyRise) *
            ShadowDensityScale(layer);
 }
 
-float4 LayerLightDensityScales(float skyMask, float upward)
+float4 LayerLightDensityScales(float skyRise)
 {
-    return float4(LayerLightDensityScale(LoadConstantFogLayer(0), skyMask, upward),
-                  LayerLightDensityScale(LoadConstantFogLayer(1), skyMask, upward),
-                  LayerLightDensityScale(LoadConstantFogLayer(2), skyMask, upward),
-                  LayerLightDensityScale(LoadConstantFogLayer(3), skyMask, upward));
+    return float4(LayerLightDensityScale(LoadConstantFogLayer(0), skyRise),
+                  LayerLightDensityScale(LoadConstantFogLayer(1), skyRise),
+                  LayerLightDensityScale(LoadConstantFogLayer(2), skyRise),
+                  LayerLightDensityScale(LoadConstantFogLayer(3), skyRise));
 }
 
 static const float kCameraClearanceMaxStart = 50;

@@ -33,6 +33,7 @@ public:
     bool DrawsNoise() const { return m_drawn && m_scroll.Noise().share > 0.0f; }
     bool Upload(IDirect3DDevice9* dev, const FrameInputs& in, const FogParams& fog, bool noiseBound);
     IDirect3DVolumeTexture9* Texture() const { return m_texture; }
+    float FarthestYards() const { return m_farthestYards; }
     void LogSummary(const FrameInputs& in, const FogParams& fog) const;
     void Release();
 
@@ -46,4 +47,5 @@ private:
     uint32_t m_uploadedRevision = 0;
     bool m_textureFailed = false;
     bool m_drawn = false;
+    float m_farthestYards = 0.0f;
 };

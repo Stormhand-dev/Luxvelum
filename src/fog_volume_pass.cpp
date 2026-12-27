@@ -127,6 +127,7 @@ bool FogVolumePass::Upload(IDirect3DDevice9* dev, const FrameInputs& in, const F
         m_uploadedRevision = m_baker.Revision();
         registers = FogVolumeRegistersFor(*grid, m_scroll, fog, in.camPos, noiseBound);
     }
+    m_farthestYards = registers.reach[1];
     dev->SetPixelShaderConstantF(kFogVolumeRegister, &registers.grids[0][0],
                                  sizeof(registers) / sizeof(float[4]));
     return m_drawn;

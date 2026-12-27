@@ -400,7 +400,7 @@ ahead: hidden, the halo on a surface falls from 0.075 to 0.0016, the edge share,
 keeps 1.23 of its 1.30 (low quality), with the old shaders unchanged at 0.075 and 1.30. The unlit march grows from
 537 to 557 instruction slots and the composite from 1040 to 1060; the unlit noisy composites, which would exceed the
 32 temporary registers, march their full-resolution fallback through the layer loop instead of unrolling it (867
-slots instead of 1122). One ray from the camera decides for the whole screen. The trace uses the glare's hit flags
+slots instead of 1122), as every variant has since the local fog banks. One ray from the camera decides for the whole screen. The trace uses the glare's hit flags
 `0x200112`, and which models they include has not been checked in the game, so trees may not hide the light; only
 loaded terrain counts, and the halo of the fog reflected in water stays.
 
@@ -1031,14 +1031,17 @@ colour adds to the fog as emission; 34 volumes take a share of the light's colou
 hold, and 17 the sky's fog colour, so both take the client's fog colour here. The sun-lit part of the colour, field
 57, is black in 98 % of the modern client's keys and left out.
 
-**Grids.** The march's 16 to 32 steps cannot hold dozens of volumes, so `FogVolumeBaker` adds them up in three grids of
-64 × 64 × 32 cells around the camera, 8, 18 and 40 yd a cell, the coarser ones averaged over up to 64 points a cell.
-They share one fp16 volume texture, rgb the emission and alpha the density. The first bake is whole (15 ms on one core
-for the 24 volumes of Hyjal, 4 ms in the Burning Steppes); later ones take 0.25 ms a frame behind the grids in use, once
-the camera has moved 4 yd or the client's fog colour has changed. The grids move by whole cells, so a volume keeps its
-values where it stands. Each step of the march reads them up to four times, 16 yd apart, from the finest grid that
-suits that spacing. Against the exact integral, a ray through the smoke column of the Barrens gives 0.70 to 0.73 of
-opacity instead of 0.74, one through Alterac Valley's mist 0.15 as it should.
+**Grids.** The march's 16 to 32 steps cannot hold dozens of volumes, so `FogVolumeBaker` adds them up in three grids
+of 64 × 64 × 32 cells around the camera, 8, 18 and 40 yd a cell, the coarser ones averaged over up to 64 points a
+cell. They share one fp16 volume texture, rgb the emission and alpha the density. The first bake is whole (15 ms on
+one core for the 24 volumes of Hyjal, 4 ms in the Burning Steppes); later ones take 0.25 ms a frame behind the grids
+in use, once the camera has moved 4 yd or the client's fog colour has changed. The grids move by whole cells, so a
+volume keeps its values where it stands. Each step of the march reads them three times, at most 16 yd apart in steps
+up to 48 yd, from the finest grid that suits that spacing. Against the exact integral, a ray through the smoke column
+of the Barrens gives 0.70 to 0.73 of opacity instead of 0.74, one through Alterac Valley's mist 0.15 as it should. The
+lit marches fill all 32 temporary registers of shader model 3 with it: the samples are unrolled and come before the
+layers of a step, every variant takes the layers through a loop, and the distance at which all fog ends comes from the
+CPU in `c79.z`.
 
 **Noise.** The nearest volume's noise drifts over all of them, since the grids cannot hold moving noise; each volume's
 density carries the mean of its own noise, and the noise is divided by the mean of the one drawn. It fades out and in

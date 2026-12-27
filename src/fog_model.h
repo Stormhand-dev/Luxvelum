@@ -111,6 +111,7 @@ bool AnyLayerNoise(const FogParams& fog);
 float EnergyNormalisedPhaseScale(float g);
 float HaloEdgePhase(float g);
 float PhaseUnderHaloShadow(float forwardPhase, float g, float haloShadow);
+float FogLayersEnd(const FogParams& fog);
 
 float NoiseDensityCurve(float x);
 float MeanNoiseDensity(const LayerNoise& noise);

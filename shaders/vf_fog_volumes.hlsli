@@ -11,7 +11,7 @@ static const float kFogGridLevels = 32;
 static const float kFogGridHeightsPerSide = 2;
 static const float kFogGridEdgeFades = 8;
 static const float kFogVolumeSampleYards = 16;
-static const int kMaxFogVolumeSamples = 4;
+static const int kMaxFogVolumeSamples = 3;
 static const float kFinestCellsPerSample = 3;
 static const float kFogVolumeNoiseTexels = 64;
 static const float kFogVolumeNoiseFootprint = 0.5;
@@ -20,11 +20,6 @@ static const float kMinNoiseReach = 1e-5;
 bool FogVolumesInReach(float stepStart, float stepEnd)
 {
     return cFogVolumeReach.z > 0 && stepEnd > cFogVolumeReach.x && stepStart < cFogVolumeReach.y;
-}
-
-float FogVolumesEnd()
-{
-    return cFogVolumeReach.z > 0 ? cFogVolumeReach.y : 0;
 }
 
 float3 FogGridCoordinate(float4 grid, float3 worldPosition)
@@ -94,20 +89,27 @@ float FogVolumeNoise(float3 worldPosition, float stepLength)
     return lerp(1, FogVolumeNoiseCurve(noise) * cFogVolumeCurve.z, cFogVolumeCurve.w);
 }
 
+float FogVolumeSampleYards(float stepLength)
+{
+    return stepLength / clamp(ceil(stepLength / kFogVolumeSampleYards), 1, kMaxFogVolumeSamples);
+}
+
 void AccumulateFogVolumes(float3 origin, float3 direction, float stepStart, float stepEnd, float jitter,
                           inout float3 radiance, inout float opticalDepth)
 {
-    float stepLength = stepEnd - stepStart;
-    float samples = clamp(ceil(stepLength / kFogVolumeSampleYards), 1, kMaxFogVolumeSamples);
-    float sampleYards = stepLength / samples;
+    float sampleYards = FogVolumeSampleYards(stepEnd - stepStart);
+    float sampleDistance = stepStart + jitter * sampleYards;
+    float pastLastSample = stepEnd + (jitter - 0.5) * sampleYards;
     float4 fog = 0;
-    [loop] for (int i = 0; i < kMaxFogVolumeSamples; ++i)
+    [unroll] for (int i = 0; i < kMaxFogVolumeSamples; ++i)
     {
-        [branch] if (i < samples)
-            fog += FogVolumesAt(origin + direction * (stepStart + (i + jitter) * sampleYards), sampleYards);
+        [branch] if (sampleDistance < pastLastSample)
+            fog += FogVolumesAt(origin + direction * sampleDistance, sampleYards);
+        sampleDistance += sampleYards;
     }
     [branch] if (fog.a > 0)
     {
+        float stepLength = stepEnd - stepStart;
         float noise = FogVolumeNoise(origin + direction * (stepStart + stepLength * jitter), stepLength);
         fog *= sampleYards * cFogVolumeReach.z * noise;
         radiance += fog.rgb * cFogVolumeReach.w;

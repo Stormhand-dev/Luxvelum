@@ -594,6 +594,15 @@ float PhaseUnderHaloShadow(float forwardPhase, float g, float haloShadow)
     return forwardPhase - haloShadow * std::max(forwardPhase - HaloEdgePhase(g), 0.0f);
 }
 
+float FogLayersEnd(const FogParams& fog)
+{
+    float end = 0.0f;
+    for (const FogLayer& layer : fog.layers)
+        if (layer.density > 0.0f)
+            end = std::max(end, layer.endDistance);
+    return end;
+}
+
 PointLightUpload LocalLightUpload(const Config& cfg, const MapPlace& place)
 {
     return {ScattersInLinearLight(cfg), cfg.localLightIntensity, RegionLocalLights(cfg, RegionOf(place))};

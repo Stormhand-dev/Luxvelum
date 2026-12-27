@@ -1820,8 +1820,10 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     BindTexture(dev, kScreenHaloShadowStage, screenHaloShadow, false);
     const Float4 celestialLight = {toLightInView[0], toLightInView[1], toLightInView[2], fog.lightAboveHorizon};
     const Float4 march = {cfg.temporal > 0.0f ? 1.0f : 0.0f, fog.maxDistance, fog.horizonStart, fog.farClip};
+    UploadFogVolumes(dev, in, fog);
+    const float fogEnd = std::max(FogLayersEnd(fog), m_fogVolumes.FarthestYards());
     const Float4 haloShadow[2] = {
-        {fog.haloShadow, fog.haloOccluderDistance, 0.0f, 0.0f},
+        {fog.haloShadow, fog.haloOccluderDistance, fogEnd, 0.0f},
         {HaloEdgePhase(fog.layers[0].g), HaloEdgePhase(fog.layers[1].g), HaloEdgePhase(fog.layers[2].g),
          HaloEdgePhase(fog.layers[3].g)},
     };
@@ -1879,7 +1881,6 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     if (cfg.noiseAmount > 0.0f && !m_densityNoise)
         CreateDensityNoise(dev, &m_densityNoise);
     BindWrappedVolume(dev, 9, m_densityNoise);
-    UploadFogVolumes(dev, in, fog);
     UploadLayerNoise(dev, fog, in.camPos, now);
     const double windPeriod = static_cast<double>(kDensityNoiseSize) / std::max(cfg.noiseScale, 0.001f);
     const Float4 variation = {m_densityNoise ? cfg.noiseAmount : 0.0f, cfg.noiseScale,
