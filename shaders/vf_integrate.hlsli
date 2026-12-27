@@ -1,6 +1,7 @@
 #include "vf_common.hlsli"
 #include "vf_density_variation.hlsli"
 #include "vf_authored_noise.hlsli"
+#include "vf_fog_volumes.hlsli"
 
 #ifndef STEPS
 #define STEPS 24
@@ -315,7 +316,7 @@ float4 IntegrateFogAtDepth(float2 pixel, float depth, float jitter)
     ChordCoverage lightCoverage = {0, false, 0, LocalLightCount()};
     float4 lightDensityScales = LayerLightDensityScales(skyMask, upward);
 
-    float layersEnd = LayersMarchEnd();
+    float layersEnd = max(LayersMarchEnd(), FogVolumesEnd());
     float3 inScatteredRadiance = 0;
     float transmittance = 1;
     const float stepFraction = 1.0 / STEPS;
@@ -334,6 +335,9 @@ float4 IntegrateFogAtDepth(float2 pixel, float depth, float jitter)
         StepVariation stepVariation = StepVariationAt(ray, stepStart, stepEnd, jitter);
         AccumulateLayers(noiseDensities, cosToLight, skyMask, upward, stepStart, stepEnd, jitter, ray, stepVariation,
                          stepRadiance, stepOpticalDepth);
+        [branch] if (FogVolumesInReach(stepStart, stepEnd))
+            AccumulateFogVolumes(cameraWorld, directionWorld, stepStart, stepEnd, jitter, stepRadiance,
+                                 stepOpticalDepth);
         [branch] if (kMarchesLocalLights && lightCoverage.nextEndpoint <= stepStart)
             lightCoverage = ChordCoverageFrom(lightCoverage, viewDirection, stepStart, marchLength);
         [branch] if (kMarchesLocalLights && StepMeetsLocalLights(lightCoverage, stepEnd))

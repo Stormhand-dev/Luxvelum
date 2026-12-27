@@ -25,7 +25,8 @@ file(MAKE_DIRECTORY ${SHADER_OUT})
 
 set(VF_INCLUDES ${SHADER_DIR}/vf_pixel_noise.hlsli ${SHADER_DIR}/vf_common.hlsli ${SHADER_DIR}/vf_integrate.hlsli
                 ${SHADER_DIR}/vf_local_lights.hlsli ${SHADER_DIR}/vf_density_variation.hlsli
-                ${SHADER_DIR}/vf_authored_noise.hlsli ${SHADER_DIR}/vf_composite.hlsli
+                ${SHADER_DIR}/vf_authored_noise.hlsli ${SHADER_DIR}/vf_fog_volumes.hlsli
+                ${SHADER_DIR}/vf_composite.hlsli
                 ${SHADER_DIR}/vf_sample_split.hlsli)
 set(VW_FFT_INCLUDES ${SHADER_DIR}/vw_fft_common.hlsli)
 set(VW_INCLUDES ${SHADER_DIR}/vf_pixel_noise.hlsli ${SHADER_DIR}/vf_common.hlsli ${SHADER_DIR}/vw_constants.hlsli
@@ -175,6 +176,8 @@ add_library(Luxvelum SHARED
     src/fog_data_choice.cpp
     src/fog_layer_fold.cpp
     src/fog_model.cpp
+    src/fog_volume_pass.cpp
+    src/fog_volumes.cpp
     src/forever_look.cpp
     src/gpu_timing.cpp
     src/grading_renderer.cpp
@@ -219,6 +222,7 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/client_map.cpp
                src/client_ripple_sprites.cpp src/config.cpp src/engine_actors.cpp src/engine_lights.cpp
                src/light_on_screen.cpp src/local_light_stabiliser.cpp src/fog_data.cpp src/fog_model.cpp
+               src/fog_volume_pass.cpp src/fog_volumes.cpp
                src/gpu_timing.cpp src/install_paths.cpp src/log.cpp src/noise_volume.cpp src/transparent_fog.cpp
                src/water_contacts.cpp src/water_data.cpp src/water_spectrum.cpp src/water_fft.cpp
                src/water_flow.cpp src/water_rain.cpp src/water_wind.cpp
@@ -236,6 +240,7 @@ add_custom_target(luxvelum_runtime_files ALL
             $<TARGET_FILE_DIR:Luxvelum>/WTF
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/data/fogdata.bin
             ${CMAKE_CURRENT_SOURCE_DIR}/data/fogdata-without-darker-nights.bin
+            ${CMAKE_CURRENT_SOURCE_DIR}/data/fogvolumes.bin
             ${CMAKE_CURRENT_SOURCE_DIR}/data/waterdata.bin ${CMAKE_CURRENT_SOURCE_DIR}/data/waterflow.bin
             ${CMAKE_CURRENT_SOURCE_DIR}/data/watertypes.bin ${CMAKE_CURRENT_SOURCE_DIR}/data/zones.ini
             $<TARGET_FILE_DIR:Luxvelum>/Data/Luxvelum

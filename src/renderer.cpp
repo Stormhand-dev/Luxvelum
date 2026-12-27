@@ -72,7 +72,7 @@ constexpr DWORD kAllStencilBits = 0xFF;
 constexpr DWORD kUnmarkedSamples = 0;
 constexpr DWORD kNearSamples = 1;
 constexpr DWORD kFarSamples = ~kUnmarkedSamples & kAllStencilBits;
-constexpr DWORD kStages = 11;
+constexpr DWORD kStages = 12;
 constexpr DWORD kScreenHaloShadowStage = 5;
 constexpr UINT kLayerNoiseRegister = 36;
 constexpr DWORD kAuthoredNoiseStage = 10;
@@ -551,6 +551,7 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_localLightData);
     SafeRelease(m_densityNoise);
     SafeRelease(m_authoredNoise);
+    m_fogVolumes.Release();
     DropPendingDepthProbe();
     SafeRelease(m_probeTarget);
     SafeRelease(m_probeReadback);
@@ -1190,9 +1191,28 @@ FogParams Renderer::DrawableFog(IDirect3DDevice9* dev, const FogParams& fog)
 {
     if (!AnyLayerNoise(fog))
         return fog;
-    if (!m_authoredNoise && !CreateAuthoredNoise(dev, &m_authoredNoise))
+    if (!EnsureAuthoredNoise(dev))
         return WithMeanNoise(fog);
     return fog;
+}
+
+bool Renderer::EnsureAuthoredNoise(IDirect3DDevice9* dev)
+{
+    return m_authoredNoise || CreateAuthoredNoise(dev, &m_authoredNoise);
+}
+
+void Renderer::AdvanceFogVolumes(const FrameInputs& in, const FogParams& fog, long long now)
+{
+    const double elapsed =
+        m_fogVolumeTicks ? std::min(TickSeconds(now - m_fogVolumeTicks), kMaxNoiseStepSeconds) : 0.0;
+    m_fogVolumeTicks = now;
+    m_fogVolumes.Advance(in, fog, elapsed);
+}
+
+void Renderer::UploadFogVolumes(IDirect3DDevice9* dev, const FrameInputs& in, const FogParams& fog)
+{
+    const bool drawn = m_fogVolumes.Upload(dev, in, fog, m_fogVolumes.DrawsNoise() && EnsureAuthoredNoise(dev));
+    BindTexture(dev, kFogVolumeStage, drawn ? m_fogVolumes.Texture() : nullptr, true);
 }
 
 void Renderer::UploadLayerNoise(IDirect3DDevice9* dev, const FogParams& fog, const float* camera,
@@ -1358,6 +1378,7 @@ void Renderer::LogFrameSummary(IDirect3DDevice9* dev, long long now, const Frame
                     l.emissive[2], l.upperHeight, l.upperFalloff, l.lowerHeight, l.lowerFalloff, l.shadowed,
                     std::min(l.endDistance, 99999.0f));
     }
+    m_fogVolumes.LogSummary(in, fog);
     if (authored.lightCount > 0)
         LogAuthoredExtras(authored, fog, cfg);
 }
@@ -1739,6 +1760,7 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     godRays.glowToCompensate = cfg.glowCompensation ? in.clientGlowAmount : 0.0f;
     godRays.character = ProjectCharacterOntoViewport(in.cameraFocus, in.camPos, in.cameraRelativeView, proj, vp);
 
+    AdvanceFogVolumes(in, fog, now);
     LogFrameSummary(dev, now, in, cfg, fog, authored, depthDesc, viewToWorld, toLightInView, sunPx, rayStrength);
 
     if (LogEnabled(LogLevel::Info))
@@ -1817,6 +1839,7 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     if (cfg.noiseAmount > 0.0f && !m_densityNoise)
         CreateDensityNoise(dev, &m_densityNoise);
     BindWrappedVolume(dev, 9, m_densityNoise);
+    UploadFogVolumes(dev, in, fog);
     UploadLayerNoise(dev, fog, in.camPos, now);
     const double windPeriod = static_cast<double>(kDensityNoiseSize) / std::max(cfg.noiseScale, 0.001f);
     const Float4 variation = {m_densityNoise ? cfg.noiseAmount : 0.0f, cfg.noiseScale,
@@ -1827,7 +1850,8 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     RaiseInjectedFogPassFault();
 
     m_adaptiveLightingHistory =
-        pointLightCount > 0 || m_prevLocalLightCount > 0 || cfg.noiseAmount > 0.0f || samplesNoise;
+        pointLightCount > 0 || m_prevLocalLightCount > 0 || cfg.noiseAmount > 0.0f || samplesNoise ||
+        m_fogVolumes.DrawsNoise();
     const bool temporalFiltering = cfg.temporal > 0.0f;
     IDirect3DTexture9* const fogResult =
         temporalFiltering ? FilterWithHistory(dev, depthTexture, reproj, historyValid, cfg.temporal) : m_marchTarget;

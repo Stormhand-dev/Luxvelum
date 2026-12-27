@@ -5,6 +5,7 @@
 #include "engine.h"
 #include "fog_data.h"
 #include "fog_model.h"
+#include "fog_volume_pass.h"
 #include "gpu_timing.h"
 #include "light_on_screen.h"
 #include "msaa_depth.h"
@@ -115,6 +116,9 @@ private:
     void BindTexture(IDirect3DDevice9* dev, DWORD stage, IDirect3DBaseTexture9* tex, bool linear);
     void BindWrappedVolume(IDirect3DDevice9* dev, DWORD stage, IDirect3DVolumeTexture9* volume);
     FogParams DrawableFog(IDirect3DDevice9* dev, const FogParams& fog);
+    bool EnsureAuthoredNoise(IDirect3DDevice9* dev);
+    void AdvanceFogVolumes(const FrameInputs& in, const FogParams& fog, long long now);
+    void UploadFogVolumes(IDirect3DDevice9* dev, const FrameInputs& in, const FogParams& fog);
     void UploadLayerNoise(IDirect3DDevice9* dev, const FogParams& fog, const float* camera, long long now);
     void ReleaseHaloShadow();
     IDirect3DTexture9* DrawScreenHaloShadow(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture,
@@ -174,6 +178,8 @@ private:
     IDirect3DVolumeTexture9* m_authoredNoise = nullptr;
     AuthoredNoiseScroll m_noiseScroll;
     long long m_noiseTicks = 0;
+    FogVolumePass m_fogVolumes;
+    long long m_fogVolumeTicks = 0;
     IDirect3DTexture9* m_probeTarget = nullptr;
     IDirect3DSurface9* m_probeReadback = nullptr;
     IDirect3DQuery9* m_probeCopied = nullptr;

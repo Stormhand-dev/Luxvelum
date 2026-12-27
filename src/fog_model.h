@@ -75,6 +75,9 @@ struct FogParams
     float referenceZ;
     float farLimit;
     float localLightGain = 1.0f;
+    float volumeDensity = 0.0f;
+    float volumeLight = 0.0f;
+    float clientFogColour[3] = {};
     bool linear;
     bool authored;
 };

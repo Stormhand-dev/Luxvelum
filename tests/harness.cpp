@@ -19,6 +19,7 @@
 #include "game_window_log.h"
 #include "fog_layer_fold.h"
 #include "fog_model.h"
+#include "fog_volumes.h"
 #include "forever_look.h"
 #include "fullscreen_triangle.h"
 #include "gpu_timing.h"
@@ -2780,6 +2781,7 @@ void CheckClientInstallLayout(const std::wstring& outDir, const std::wstring& sh
                 paths.ini.c_str(), paths.fogData.c_str(), paths.waterData.c_str());
     Check(paths.log == freshFolder + "Logs\\Luxvelum.log" && paths.ini == freshFolder + "WTF\\Luxvelum.ini" &&
               paths.fogData == freshFolder + "Data\\Luxvelum\\fogdata.bin" &&
+              paths.fogVolumes == freshFolder + "Data\\Luxvelum\\fogvolumes.bin" &&
               paths.waterData == freshFolder + "Data\\Luxvelum\\waterdata.bin" &&
               paths.waterFlow == freshFolder + "Data\\Luxvelum\\waterflow.bin" &&
               paths.waterRegions == freshFolder + "Data\\Luxvelum\\watertypes.bin" &&
@@ -3349,6 +3351,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "runtime_cost_checks.h"
 #include "water_data_checks.h"
 #include "water_flow_checks.h"
+#include "fog_volume_checks.h"
 #include "water_region_checks.h"
 #include "water_settings_checks.h"
 #include "water_fft_checks.h"
@@ -3649,6 +3652,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     CheckTheVersionDllLoader();
     CheckFogDataBounds(outDir, dataPath);
     fog_data_choice_checks::CheckFogDataFilesAreChosen(outDir, dataPath);
+    fog_volume_checks::CheckFogVolumes(dataPath);
     forever_look_checks::CheckGlowByteRead();
     forever_look_checks::CheckWorldContrastKeepsShadows();
     forever_look_checks::CheckLookSettings(outDir, FullPath(iniPath));

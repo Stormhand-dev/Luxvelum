@@ -74,6 +74,7 @@ struct Config
     float noiseScale = 0.025f;
     float noiseWindSpeed = 0.5f;
     bool classicNoise = false;
+    float fogVolumes = 1.0f;
     float godRays = 0.0f;
     bool glowCompensation = true;
     float colorGrading = 0.0f;

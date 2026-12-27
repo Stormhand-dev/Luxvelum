@@ -214,6 +214,9 @@ bool DrawDensity(Config& c)
                       "Drifting fog banks where the Classic layers carry the modern client's noise, mostly in storms; "
                       "it thins those layers to about half their density on average. Off: the density variation "
                       "above applies to them instead");
+    changed |= Slider("Local fog banks", c.fogVolumes, 0.0f, 4.0f, "%.2f",
+                      "The fog the modern client keeps in single places of the old world: mist over lakes and around "
+                      "waterfalls, smoke, clouds on high mountains. 1 = as thick as there, 0 = none");
     return changed;
 }
 

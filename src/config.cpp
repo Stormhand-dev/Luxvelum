@@ -107,6 +107,7 @@ const FloatSetting kFloatSettings[] = {
     {"Haze", &Config::haze, 0.0f, 10.0f},
     {"GroundFog", &Config::groundFog, 0.0f, 10.0f},
     {"FarFog", &Config::farFog, 0.0f, 10.0f},
+    {"FogVolumes", &Config::fogVolumes, 0.0f, 4.0f},
     {"SunScatter", &Config::sunScatter, 0.0f, 10.0f},
     {"MoonScatter", &Config::moonScatter, 0.0f, 10.0f},
     {"Ambient", &Config::ambient, 0.0f, 10.0f},

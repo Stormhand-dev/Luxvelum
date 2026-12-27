@@ -90,6 +90,7 @@ void Attach(HMODULE module)
         VF_LOG_INFO("settings taken over from %s into %s", adoptedFrom, paths.ini.c_str());
     GlobalFogData().Load(paths.fogData);
     GlobalFogDataChoice().Prepare(paths.fogData);
+    GlobalFogVolumes().Load(paths.fogVolumes);
     GlobalZoneHalo().Load(paths.shippedZoneHalo, paths.zoneHalo);
 
     if (!engine::IsSupportedClient())

@@ -1,5 +1,7 @@
 #include "fog_model.h"
 
+#include "fog_volumes.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -33,6 +35,7 @@ constexpr float kFarAmbient = 0.6f;
 constexpr float kFarSkyFalloff = 10.0f;
 constexpr float kFarExponent = 2.0f;
 
+constexpr float kDisplayGamma = 2.2f;
 constexpr float kClassicUnits = 0.01f;
 constexpr int kClassicHazeLayer = 0;
 constexpr int kClassicFarWallLayer = 1;
@@ -80,7 +83,7 @@ void Encode(float* rgb, bool linear)
 {
     if (linear)
         for (int i = 0; i < 3; ++i)
-            rgb[i] = std::pow(std::max(rgb[i], 0.0f), 2.2f);
+            rgb[i] = std::pow(std::max(rgb[i], 0.0f), kDisplayGamma);
 }
 
 float Luminance(const float* rgb)
@@ -343,9 +346,23 @@ void ApplyInteriorFog(float weight, const Config& cfg, FogParams& fog)
     const float retainedFarFog = std::isfinite(cfg.interiorFarFog) ? std::clamp(cfg.interiorFarFog, 0.0f, 1.0f)
                                                                  : 1.0f;
     fog.layers[kDistanceFogLayer].density *= 1.0f + (retainedFarFog - 1.0f) * weight;
+    fog.volumeDensity *= densityScale;
     for (FogLayer& layer : fog.layers)
         Scale(layer.diffuse, 1.0f - weight, layer.diffuse);
     fog.lightVisibility *= 1.0f - weight;
+}
+
+float FogVolumeLight(const FrameInputs& in, const Config& cfg, bool linear)
+{
+    float ambient[3];
+    float direct[3];
+    UnpackColor(in.ambientColor, ambient);
+    UnpackColor(in.directColor, direct);
+    Encode(ambient, true);
+    Encode(direct, true);
+    const float daylight = FogVolumeDaylight(ambient, direct);
+    return linear ? daylight * std::pow(std::max(cfg.ambient, 0.0f), kDisplayGamma)
+                  : std::pow(daylight, 1.0f / kDisplayGamma) * cfg.ambient;
 }
 
 float ClientToClassicDirectLight(const AuthoredFog& fog, const float* clientDirectLight, bool linear)
@@ -456,6 +473,12 @@ FogParams BuildFogParams(const FrameInputs& in, const Config& cfg, const Authore
     p.maxDistance = std::max(cfg.maxDistance, in.farClip);
     p.horizonStart = in.farClip * 0.85f;
     p.referenceZ = ReferenceZ(in);
+    std::memcpy(p.clientFogColour, fogColor, sizeof(p.clientFogColour));
+    if (cfg.dataMode == 1 && !in.inLiquid)
+    {
+        p.volumeDensity = std::max(cfg.fogVolumes * cfg.density, 0.0f);
+        p.volumeLight = FogVolumeLight(in, cfg, p.linear);
+    }
     p.farLimit = std::clamp(in.fogEnd, 100.0f, in.farClip);
     const MapRegion region = RegionOf(CameraPlace(in));
     p.localLightGain =

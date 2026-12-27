@@ -7,6 +7,7 @@ struct InstallPaths
     std::string log;
     std::string ini;
     std::string fogData;
+    std::string fogVolumes;
     std::string waterData;
     std::string waterFlow;
     std::string waterRegions;
