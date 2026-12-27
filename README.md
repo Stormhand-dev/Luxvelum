@@ -40,7 +40,7 @@ fog lights that flickered or went out:
 - **Storm fog over water**: no more bright lines on grazing water in noisy fog near point lights.
 - **Grain in the fog**: the temporal filter no longer takes the march jitter for a light change, so the dot pattern
   at low quality is filtered away.
-- **Fog in the rain**: where the Forever kit has no storm fog for a light, the clear fog stays when it rains.
+- **Fog in the rain**: where Forever has no storm fog for a light, the clear fog stays when it rains.
 - **Releases**: every push to `reforged-main` publishes the version in `VERSION` as `v<version>` and keeps only the
   newest release:
   [Luxvelum-Win32.zip](https://github.com/Stormhand-dev/Luxvelum/releases/latest/download/Luxvelum-Win32.zip).
@@ -81,9 +81,11 @@ fog lights that flickered or went out:
   fades with distance into the water, which has the colour and density WoW Forever gives it in each zone and at each
   time of day (`UnderwaterDensity`, `UnderwaterBrightness`, `UnderwaterSun`). The surface seen from below moves with
   its waves, a mirror of the water below that darkens at grazing angles. Rain and snow stay above the surface, and the
-  old client's screen blur is left out (`UnderwaterBlur`).
+  old client's screen blur is left out (`UnderwaterBlur`). The screen's edges darken with the depth
+  (`UnderwaterEdges`).
   Players, creatures, pets and mounts that wade or swim drag a V-shaped wake and stir the water as they start and
-  stop (`WaterRipples`), in place of the client's flat splash and wake sprites (`WaterClientSplashes`).
+  stop (`WaterRipples`), in place of the client's flat splash and wake sprites (`WaterClientSplashes`). In the rain,
+  drops draw rings on the water (`WaterRain`).
 - **Multisampling**: the game's Multisampling option is kept where the DLL can copy the multisampled depth
   (`Multisampling`); fog and water edges are resolved per sample.
 - **See-through effects in the fog** (`TransparentFog=1`, on by default): the fog is drawn before particles, spell
@@ -546,11 +548,12 @@ params in slot 1 of each light (slot 3 in a storm) instead of slot 0 (and 2), an
 surface's own absorption is used below it. Those params are in `fogdata.bin`: most lights hold a fog for their water,
 5 to 13 times as dense as their air's near the ground in the zones compared, green in Loch Modan, teal in the Wetlands,
 brown in the Swamp of Sorrows, thin in Dun Morogh, and it follows the time of day. `FogData::Resolve` takes these slots
-with `LightParamsSelection::underWater`, with the light blend of the air. 50 of the 211 lights of the Eastern Kingdoms
-and Kalimdor point at old light params without fog; Forever draws none there, while the DLL gives them the underwater
-fog of their map's own light, so no lake is left without water. The pass walks each ray in six steps, growing with
-distance, through the closed form the fog of reflections uses, with the noise at its mean. The fog settings of the air
-do not apply: `UnderwaterDensity` scales the density, `UnderwaterBrightness` the colour and `UnderwaterSun` the light of
+with `LightParamsSelection::underWater`, with the light blend of the air. 17 of the 211 lights of the Eastern Kingdoms
+and Kalimdor point at old light params without fog (50 before the data of 2026-12-27); Forever draws none there, while
+the DLL gives them the underwater fog of their map's own light, so no lake is left without water. The pass walks each
+ray in six steps, growing with distance, through the closed form the fog of reflections uses, with the noise at its
+mean. The fog settings of the air do not apply: `UnderwaterDensity` scales the density, `UnderwaterBrightness` the
+colour and `UnderwaterSun` the light of
 the sun or moon in it. On maps without such data (the Classic dungeons, custom maps, `DataMode=0`) the pass keeps the
 medium of builds up to v1.5.2, made from the surface material of the camera's liquid: `exp(-absorption · d)` of the
 scene and `(1 − transmittance)` of the scattering colour, lit by the sky and the sun through the surface, at 2.45 times
@@ -569,9 +572,13 @@ was off under water before. The glow composite's blur, a third of the screen whi
 the pass colour the client has just written (only while it holds the client's own 0x54, so a drunk character's stronger
 blur stays; `UnderwaterBlur=1` keeps it): Forever's under-water passes hold no blur. And the client's weather call of
 the under-water branch is skipped, since Forever hides rain and snow below the surface. Forever ships shaders for caustics
-and sun shafts under water, but no setting of its client reaches them, and it darkens the screen's edges by a mask
-texture and up to a hundredth per yard of depth, which the DLL leaves out for want of the texture. The darkening of the
-fog and of the lights with depth in the ocean needs nothing: the 3.3.5 client has it (see Under-water light).
+and sun shafts under water, but no setting of its client reaches them, so they are left out. It darkens the
+screen's edges by a mask texture times a hundredth per yard of depth, up to 100 yd. The medium pass does the same with a
+formula fitted to that mask, `0.266·|(x, y)|³` with x and y rising from 0 to 1 over the outer 55% of each half of the
+screen (at most 0.05 from the mask made symmetric), in linear light: a quarter darker at the middle of an edge and
+three quarters at the corners from 100 yd down, a tenth of that at 10 yd (`UnderwaterEdges`). The
+darkening of the fog and of the lights with depth in the ocean needs nothing: the 3.3.5 client has it (see Under-water
+light).
 
 The surface seen from below comes from the camera's depth under it: `0x7909B9`-`0x7909C2` (`D9 45 F8 D8 25 64 8F CD 00
 D9 1D 90 87 CD 00`) stores the liquid level the client found at the camera minus the camera height (`0xCD8F64`, the z of
@@ -665,7 +672,10 @@ whose world entity reports the liquid surface crossing its body (see Water conta
 level, k)` then `G = lerp(G, R, k)` with `k` fading over the footprint, the level raised with immersion and speed. So a
 standing unit leaves the water still, a unit faster than the ripples drags a V, starting and stopping each release one
 ring, and wading in splashes once. The shading adds Forever's one-map slope (prepass 7552035) of `lerp(G, R, w)`, `w`
-the elapsed fraction of the next step. With `WaterClientSplashes=0`, while ripples can run on shaded water, the DLL
+the elapsed fraction of the next step. While it rains harder than a fifth of its strength (see Weather state), drops
+fall on the map at Forever's rate, 20 on 100×100 yd every 33 ms, about 8 on ours at each step, as dents of 0.3 yd and
+0.25 to 0.5 deep that each send out a ring (`WaterRain` scales their depth); units take their places first. With
+`WaterClientSplashes=0`, while ripples can run on shaded water, the DLL
 holds the client's `waterRipples` value at 0, so its `splash.blp` and `wake.blp` sprites stop, and puts the value
 back when the hold ends.
 
@@ -710,24 +720,63 @@ checks that the fog table's layout hash is still `24290E20`, which keeps the col
 python tools/convert_classic_fog.py <kit folder or zip> --placements data/fogdata.bin data/fogdata.bin
 ```
 
+Since 2026-12-27 the shipped files hold the lights, zone lights, light params, fog layers and grading curves of build
+1.60.1.70862 instead, taken by `tools/convert_forever_fog_bake.py` from a `fogdata.bin` of format 16 that another
+Forever project bakes from the decrypted tables:
+
+```powershell
+python tools/convert_forever_fog_bake.py <newer bake> data/fogdata.bin data/fogdata.bin
+```
+
+It keeps the client lights and band probes `convert_client_lights.py` added, so that tool need not run again. Of 489
+light params both builds hold, 465 are unchanged and 24 differ. More lights point at params with fog: of the 211 lights
+of the Eastern Kingdoms and Kalimdor one still has no storm fog (36 before) and 17 no fog for their water (50 before),
+and about 60 have another fog in clear weather. Two zone lights are new: 3185 in Orgrimmar, and 3188, whose outline
+holds the whole of the Eastern Kingdoms above 100 yd (light 17234, faded in from 0 to 100 yd).
+
 The converter keeps the fog rows the Classic client selects (flag bit 3) at their layer index (0–2). At run
-time the DLL blends the Classic lights around the camera: spheres at full weight inside the falloff start and
-linear to the falloff end, the rest to the zone light whose outline holds the camera (fading in from 50 yd outside
-the outline to 50 yd inside, innermost outline on top), and otherwise to the map's global light. Each light uses the condition slot the
+time the DLL blends the Classic lights around the camera (see Light order). Each light uses the condition slot the
 client uses for its stock lighting: the slot a screen effect forces (the ghost effect forces slot 4, death),
 otherwise clear weather (slot 0) blended toward storm (slot 2) by the client's storm weight. The two time keys
-around the current time are interpolated and layers are paired by their Classic layer index. Storm light params
-without fog keys (31 lights, among them light 42 in the Eastern Plaguelands) keep the clear layers through the
+around the current time are interpolated and layers are paired by their Classic layer index (see Layer fold). Storm
+light params without fog keys (light 57 in Stranglethorn, light 99 in the Deadmines) keep the clear layers through the
 storm instead of fading the fog out with the rain.
 
-Then the Classic transforms apply: density ×0.01, heights relative to the player when flag bit 1 is set, shadow
+**Light order.** The lights lie on top of each other as in Forever and in the 3.3.5 client: the map's own light (placed
+at 0, 0, 0) at the bottom, then up to five zone lights by ascending id, each fading in from 50 yd outside its outline
+to 50 yd inside, then up to ten sphere lights from the farthest to the nearest, at full weight inside their falloff
+start and gone at their falloff end. A light covers those below it by its weight, so its share is its weight times what
+every light above it leaves, and the nearest sphere wins where several hold their full weight. Up to v1.6.0 such
+spheres shared the place by their weights, and nested outlines went to the smallest. Three things differ from Forever,
+each against a jump the owner would walk through: the weights ease in and out (smoothstep) instead of rising in a line;
+where two spheres are about equally near, within 50 yd or a quarter of the smaller one's reach, they trade places
+gradually instead of from one yard to the next; and a sphere whose falloff starts and ends at the same distance fades
+over 25 yd. On 119,129 one-yard steps across the lights of all maps the view changes by more than a tenth in 8, by 0.15
+at most, against 12 and 0.49 in v1.6.0.
+
+**Layer fold.** Forever draws the fog layers of every light that reaches the camera, each at its light's weight. The
+march has room for three, so the layers with the same index are folded into one (`src/fog_layer_fold.cpp`). Until
+v1.6.0 that was the weighted mean of their settings, which is not the fog in between: halfway from a wall of fog 3000 yd
+away to a storm at the camera stood a storm 1500 yd away, and the fog went before it came. The fold now looks for the
+one layer that hides the view as the separate ones together do. Its start is their mean weighed toward the near ones,
+its density and distance curve are a least-squares fit to their summed optical depth at eight distances from 50 to
+3000 yd, its colours are weighed by how much of each layer is seen, and its heights keep the mean of their height
+factors at the camera. Against the separate layers, at places between lights on all maps, the transmittance was off by
+more than a tenth in 18.7% of the samples in clear weather and 25% in half a storm; with the fold it is 0.2% and 0.1%.
+Forever also squares the weight of a layer's density, which leaves three quarters of the fog halfway between two equal
+lights; the DLL leaves that out.
+
+Drifting patches show in a light's layer once it holds over half the weight and fully at all of it,
+`saturate((weight − 0.5)/0.5)`, as in Forever, so a storm's patches come with its second half.
+
+Then the Classic transforms apply: density ×0.01, heights relative to the camera when flag bit 1 is set, shadow
 colour and density for flag bit 0 while the light is below the horizon, `1 + strength·((d − start)/range)^exponent`
 over the `MaxDistance` fog range, and scatter intensities up to 50 in linear light. The sun scattering is scaled
 by the client's direct-light luminance over Classic's, capped at 1, which keeps the fog consistent with the older
 client's darker lighting; this is a compatibility calibration, not a reproduction of the modern renderer.
 
-Flag bits 0 and 1 are blended as shares across the lights, like the other layer values: a layer's heights sit over
-the player by the weighted share of its lights that set bit 1, and over sea level for the rest. Up to v1.4.2 the
+Flag bit 0 is blended as a share across the lights, like the other layer values, and each light's heights are told from
+the camera before they are folded, whether they sit over it (bit 1) or over sea level. Up to v1.4.2 the
 blended layer took the flags of its heaviest light, so where two lights of equal weight disagreed, one step moved the
 ground fog by the terrain height. The owner met it at Algaz Station in Loch Modan on 2026-12-08 (lights 26 and 1,
 terrain 329 yd): the ground fog layers' base flipped between 328.7 and 0.0 yd, the fog thick on one side and gone on
@@ -1291,6 +1340,12 @@ Engine notes behind the code:
   the rain, snow and sand of `0x78CA50` (`0x78AE20`, `0x78BA60`, `0x78C3E0`), takes no arguments and returns nothing
   used. The same function runs above water from `0x4F9175`, which is left alone. The particles that float in the water come
   from `0x77F9D0` (`0x4F91EA`) and stay.
+- Weather state. `0x77F030` loads the weather object from `[0xCD7544]`. Its draw `0x78CA50` returns at once while the
+byte at `+0x194` is 0 (`0x78CA53 80 BE 94 01 00 00 00`) and draws the rain object at `+0x13C` when there is one
+(`0x78CA5C 8B 8E 3C 01 00 00`); snow and sand have their own at `+0x140` and `+0x144`. The weather update stores the
+intensity it eases toward the server's at `+0x8` (`0x7848BA D9 56 08`). The DLL reads the intensity as rain only while
+these four
+  byte runs match, the byte is set and the rain object exists.
 - Current map. The world-transfer loading screen `0x40AD50` (`LoadingScreen.cpp`) stores its map argument in
   `[0xAB63BC]` (`0x40AD56`, `A3 BC 63 AB 00`); `0x40AE0A` and `0x40AECF` set it to −1. In-game logs show map 0 in Elwynn
   Forest. The `farclip` CVar setter `0x780800` reads the map it passes to the clamp from `[0xADFBC4]` (`0x780803`,
@@ -1765,11 +1820,13 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterZoneColors` | 0.5 | Tint by the zone's own water colours 0..1 |
 | `WaterFlow` | 1 | How fast the rivers of Kalimdor and the Eastern Kingdoms flow 0..2; 0 = still rivers, 1 = as in the modern client. Needs `Data\Luxvelum\waterflow.bin` |
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
+| `WaterRain` | 1 | Rings of raindrops on the water while it rains 0..4, on top of `WaterRipples`; 1 = Forever's depth, 0 = none |
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
 | `UnderwaterMedium` | 1 | Under water, draw the water with the colour and density WoW Forever gives it in each zone; 0 = the client's fog under water |
 | `UnderwaterDensity` | 1 | Density of the water under water 0..4; 1 = Forever's |
 | `UnderwaterBrightness` | 1 | Brightness of the water under water 0..4; 1 = Forever's |
 | `UnderwaterSun` | 1 | Light of the sun or moon in the water under water 0..4; 1 = Forever's, 0 = none |
+| `UnderwaterEdges` | 1 | How much the screen's edges darken with the depth under water 0..2; 1 = Forever's, 0 = none |
 | `UnderwaterBlur` | 0 | 1 keeps the old client's screen blur under water |
 | `WaterDebugView` | 0 | 1 wave normals, 2 foam, 3 transmittance, 4 reflection, 5 liquid class, 6 ripple height, 7 river flow: its direction as hue, its speed as brightness |
 

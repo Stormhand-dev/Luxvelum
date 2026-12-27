@@ -173,6 +173,7 @@ add_library(Luxvelum SHARED
     src/client_light_bands.cpp
     src/fog_data.cpp
     src/fog_data_choice.cpp
+    src/fog_layer_fold.cpp
     src/fog_model.cpp
     src/forever_look.cpp
     src/gpu_timing.cpp
@@ -221,7 +222,7 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/water_flow.cpp
                src/water_regions.cpp
                src/water_ripples.cpp src/status_log.cpp src/zone_halo.cpp src/client_light_bands.cpp
-               src/fog_data_choice.cpp src/dxvk_vendor.cpp src/vertex_shader_survey.cpp
+               src/fog_data_choice.cpp src/fog_layer_fold.cpp src/dxvk_vendor.cpp src/vertex_shader_survey.cpp
                src/draw_order_survey.cpp src/character_last.cpp
                src/grass_blade_survey.cpp src/grass_wind.cpp src/world_image.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})

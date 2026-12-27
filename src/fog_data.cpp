@@ -1,5 +1,6 @@
 #include "fog_data.h"
 
+#include "fog_layer_fold.h"
 #include "log.h"
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <utility>
 
 namespace
 {
@@ -27,6 +29,12 @@ constexpr uint32_t kNoSunByDayLayerFlag = 0x40;
 constexpr float kNoiseScaleUnitYards = 100.0f;
 constexpr uint32_t kNoGradingCurve = 0;
 constexpr float kGradingCurveCodeMax = 255.0f;
+constexpr float kMinimumSphereReach = 3.0f;
+constexpr float kSphereFadeYards = 25.0f;
+constexpr float kSphereFadeShareOfReach = 0.5f;
+constexpr float kDistanceTieYards = 50.0f;
+constexpr float kDistanceTieShareOfReach = 0.25f;
+constexpr int kWeathers = 2;
 
 struct Header
 {
@@ -273,6 +281,12 @@ float SquaredDistanceToSegment(float px, float py, float ax, float ay, float bx,
     return dx * dx + dy * dy;
 }
 
+float EasedWeight(float weight)
+{
+    const float w = std::clamp(weight, 0.0f, 1.0f);
+    return w * w * (3.0f - 2.0f * w);
+}
+
 bool CrossesRayToPositiveX(float px, float py, float ax, float ay, float bx, float by)
 {
     return (ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax;
@@ -302,24 +316,47 @@ void FogData::GradingBlend::Result(float* out) const
         out[i] = curve[i] + identityWeight * static_cast<float>(i) / (kGradingCurveEntries - 1);
 }
 
-void FogData::LightBlend::Add(const Light* light, float weight)
+void FogData::LightBlend::Add(const Light* light, float share)
 {
-    if (weight <= 0.0f)
+    if (share <= 0.0f)
         return;
     for (int i = 0; i < count; ++i)
         if (lights[i].light == light)
         {
-            lights[i].weight += weight;
+            lights[i].weight += share;
             return;
         }
     if (count < kMaxBlendedLights)
-        lights[count++] = {light, weight};
+        lights[count++] = {light, share};
 }
 
-void FogData::LightBlend::Scale(float factor)
+void FogData::LightBlend::CoverWith(const Light* light, float weight)
 {
-    for (int i = 0; i < count; ++i)
-        lights[i].weight *= factor;
+    Add(light, weight * uncovered);
+    uncovered *= 1.0f - weight;
+}
+
+void FogData::LightBlend::CoverWithSpheres(const std::vector<Sphere>& spheres)
+{
+    std::vector<float> shares;
+    float total = 0.0f;
+    float open = 1.0f;
+    for (const Sphere& sphere : spheres)
+    {
+        float share = sphere.weight;
+        for (const Sphere& other : spheres)
+            if (&other != &sphere)
+                share *= 1.0f - other.weight * ShareOverSphere(other, sphere);
+        shares.push_back(share);
+        total += share;
+        open *= 1.0f - sphere.weight;
+    }
+    if (total <= 0.0f)
+        return;
+    const float covered = uncovered * (1.0f - open);
+    for (size_t i = 0; i < spheres.size(); ++i)
+        Add(spheres[i].light, shares[i] / total * covered);
+    uncovered -= covered;
 }
 
 bool FogData::Load(const std::string& path)
@@ -333,7 +370,7 @@ bool FogData::Load(const std::string& path)
     m_gradingCurves.clear();
     m_bandProbes.clear();
     m_path = path;
-    m_zonesLargestFirst.clear();
+    m_zonesByIdentity.clear();
     m_mapsWithFog.clear();
     std::FILE* f = std::fopen(path.c_str(), "rb");
     if (!f)
@@ -370,7 +407,7 @@ bool FogData::Load(const std::string& path)
     {
         VF_LOG_ERROR("Classic fog data %s is invalid; derived layers only", path.c_str());
         m_lights.clear();
-        m_zonesLargestFirst.clear();
+        m_zonesByIdentity.clear();
         return false;
     }
     CollectMapsWithFog();
@@ -398,27 +435,18 @@ bool FogData::ValidateRecords() const
 
 bool FogData::BuildZoneOutlines()
 {
-    m_zonesLargestFirst.clear();
+    m_zonesByIdentity.clear();
     for (const ZoneLight& zone : m_zoneLights)
     {
         const Light* light = FindLight(zone.lightId);
         if (!light || zone.pointCount < kMinimumOutlinePoints ||
             !ContainsRange(m_zonePoints.size(), zone.firstPoint, zone.pointCount))
             return false;
-        m_zonesLargestFirst.push_back({&zone, light, EnclosedArea(zone)});
+        m_zonesByIdentity.push_back({&zone, light});
     }
-    std::stable_sort(m_zonesLargestFirst.begin(), m_zonesLargestFirst.end(),
-                     [](const ZoneOutline& a, const ZoneOutline& b) { return a.area > b.area; });
+    std::stable_sort(m_zonesByIdentity.begin(), m_zonesByIdentity.end(),
+                     [](const ZoneOutline& a, const ZoneOutline& b) { return a.zone->id < b.zone->id; });
     return true;
-}
-
-float FogData::EnclosedArea(const ZoneLight& zone) const
-{
-    const ZonePoint* points = &m_zonePoints[zone.firstPoint];
-    double twiceArea = 0.0;
-    for (uint32_t i = 0, j = zone.pointCount - 1; i < zone.pointCount; j = i++)
-        twiceArea += static_cast<double>(points[j].x) * points[i].y - static_cast<double>(points[i].x) * points[j].y;
-    return static_cast<float>(std::fabs(twiceArea) * 0.5);
 }
 
 float FogData::ZoneWeight(const ZoneLight& zone, const float* position) const
@@ -439,25 +467,61 @@ float FogData::ZoneWeight(const ZoneLight& zone, const float* position) const
     const float depthInOutline = inside ? edgeDistance : -edgeDistance;
     const float depthInHeights = std::min(position[2] - zone.zMin, zone.zMax - position[2]);
     const float depth = std::min(depthInOutline, depthInHeights);
-    return std::clamp((depth + kZoneLightEdgeReach) / (2.0f * kZoneLightEdgeReach), 0.0f, 1.0f);
+    return EasedWeight((depth + kZoneLightEdgeReach) / (2.0f * kZoneLightEdgeReach));
 }
 
 bool FogData::IsMapWide(const Light& light)
 {
-    return light.falloffEnd <= 0.0f && light.position[0] == 0.0f && light.position[1] == 0.0f;
+    return light.position[0] == 0.0f && light.position[1] == 0.0f && light.position[2] == 0.0f;
 }
 
-float FogData::SphereWeight(const Light& light, const float* position)
+float FogData::DistanceTo(const Light& light, const float* position)
 {
     const float dx = position[0] - light.position[0];
     const float dy = position[1] - light.position[1];
     const float dz = position[2] - light.position[2];
-    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (distance <= light.falloffStart)
-        return 1.0f;
-    if (distance < light.falloffEnd)
-        return (light.falloffEnd - distance) / (light.falloffEnd - light.falloffStart);
-    return 0.0f;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+float FogData::SphereWeight(const Light& light, float distance)
+{
+    const float shortestFade = std::min(kSphereFadeYards, light.falloffEnd * kSphereFadeShareOfReach);
+    const float fade = std::max(light.falloffEnd - light.falloffStart, shortestFade);
+    return EasedWeight((light.falloffEnd - distance) / fade);
+}
+
+float FogData::ShareOverSphere(const Sphere& sphere, const Sphere& under)
+{
+    const float smallerReach = std::min(sphere.light->falloffEnd, under.light->falloffEnd);
+    const float tie = std::min(kDistanceTieYards, smallerReach * kDistanceTieShareOfReach);
+    return EasedWeight(0.5f + 0.5f * (under.distance - sphere.distance) / tie);
+}
+
+std::vector<FogData::Sphere> FogData::SpheresAround(int mapId, const float* position) const
+{
+    std::vector<Sphere> spheres;
+    for (const Light& light : m_lights)
+    {
+        if (light.mapId != mapId || IsMapWide(light) || light.falloffEnd < kMinimumSphereReach)
+            continue;
+        const float distance = DistanceTo(light, position);
+        const float weight = SphereWeight(light, distance);
+        if (weight > 0.0f)
+            spheres.push_back({&light, distance, weight});
+    }
+    std::stable_sort(spheres.begin(), spheres.end(),
+                     [](const Sphere& a, const Sphere& b) { return a.distance < b.distance; });
+    if (spheres.size() > kMaxSphereLights)
+        spheres.resize(kMaxSphereLights);
+    return spheres;
+}
+
+const FogData::Light* FogData::MapWideLight(int mapId) const
+{
+    for (const Light& light : m_lights)
+        if (light.mapId == mapId && IsMapWide(light))
+            return &light;
+    return nullptr;
 }
 
 const FogData::Light* FogData::FindLight(uint32_t id) const
@@ -552,41 +616,22 @@ FogData::GradingBlend FogData::InterpolateGrading(const Params& params, float ha
     return grading;
 }
 
+bool FogData::HasFogKeys(const Params& params) const
+{
+    const auto firstKey = m_keys.begin() + params.firstKey;
+    return std::any_of(firstKey, firstKey + params.keyCount, [](const Key& key) { return key.layerCount > 0; });
+}
+
 FogData::ConditionFog FogData::ParamsCondition(const Params* params, float halfMinuteOfDay) const
 {
     if (!params)
         return ConditionFog{};
     ConditionFog condition = InterpolateKeys(*params, halfMinuteOfDay);
+    condition.hasFog = HasFogKeys(*params);
     condition.glow = params->glow;
     condition.glowPresence = 1.0f;
     condition.grading = InterpolateGrading(*params, halfMinuteOfDay);
     return condition;
-}
-
-FogData::ConditionFog FogData::BlendConditions(const ConditionFog& a, const ConditionFog& b, float bWeight)
-{
-    ConditionFog blended = {};
-    blended.layerCount = std::max(a.layerCount, b.layerCount);
-    for (int i = 0; i < blended.layerCount; ++i)
-    {
-        LayerBlend blend;
-        blend.Add(a.layers[i], 1.0f - bWeight);
-        blend.Add(b.layers[i], bWeight);
-        blended.layers[i] = blend.Result();
-    }
-    DirectLightBlend direct;
-    direct.Add(a.directLight, a.directLightPresence, 1.0f - bWeight);
-    direct.Add(b.directLight, b.directLightPresence, bWeight);
-    direct.Result(blended.directLight);
-    blended.directLightPresence = direct.Presence();
-    GlowBlend glow;
-    glow.Add(a.glow, a.glowPresence, 1.0f - bWeight);
-    glow.Add(b.glow, b.glowPresence, bWeight);
-    blended.glow = glow.Result();
-    blended.glowPresence = glow.Presence();
-    blended.grading.Add(a.grading, 1.0f - bWeight);
-    blended.grading.Add(b.grading, bWeight);
-    return blended;
 }
 
 AuthoredLayer FogData::Unpack(const Layer& layer)
@@ -637,95 +682,62 @@ AuthoredNoise FogData::UnpackNoise(const Layer& layer)
     return noise;
 }
 
-void FogData::FillMissingLayers(const ConditionFog& source, ConditionFog& fog)
+void FogData::FillMissingFog(const ConditionFog& source, ConditionFog& fog)
 {
-    if (fog.layerCount > 0)
+    if (fog.hasFog)
         return;
+    fog.hasFog = source.hasFog;
     fog.layerCount = source.layerCount;
     std::copy(std::begin(source.layers), std::end(source.layers), std::begin(fog.layers));
 }
 
-FogData::ConditionFog FogData::MapWideFog(int mapId, float halfMinuteOfDay,
-                                          const LightParamsSelection& selection) const
+FogData::WeatherFog FogData::MapWideFog(int mapId, float halfMinuteOfDay, const LightParamsSelection& selection) const
 {
-    for (const Light& light : m_lights)
-        if (light.mapId == mapId && IsMapWide(light))
-            return LightConditionFog(light, halfMinuteOfDay, selection);
-    return {};
+    const Light* mapWide = MapWideLight(mapId);
+    return mapWide ? LightWeatherFog(*mapWide, halfMinuteOfDay, selection) : WeatherFog{};
 }
 
-FogData::ConditionFog FogData::LightConditionFog(const Light& light, float halfMinuteOfDay,
-                                                 const LightParamsSelection& selection) const
+FogData::WeatherFog FogData::LightWeatherFog(const Light& light, float halfMinuteOfDay,
+                                             const LightParamsSelection& selection) const
 {
+    WeatherFog fog = {};
     const int effectSlot = selection.screenEffectSlot;
     if (effectSlot >= 0 && effectSlot < kLightParamsSlots && light.paramsBySlot[effectSlot] != 0)
-        return ParamsCondition(FindParams(light.paramsBySlot[effectSlot]), halfMinuteOfDay);
+    {
+        fog.clear = ParamsCondition(FindParams(light.paramsBySlot[effectSlot]), halfMinuteOfDay);
+        return fog;
+    }
     const int clearSlot = selection.underWater ? kClearUnderWaterSlot : kClearSlot;
     const int stormSlot = selection.underWater ? kStormUnderWaterSlot : kStormSlot;
-    const ConditionFog clearFog = ParamsCondition(FindParams(light.paramsBySlot[clearSlot]), halfMinuteOfDay);
+    fog.clear = ParamsCondition(FindParams(light.paramsBySlot[clearSlot]), halfMinuteOfDay);
     const float storm = std::clamp(selection.stormBlend, 0.0f, 1.0f);
     if (storm <= 0.0f || light.paramsBySlot[stormSlot] == 0)
-        return clearFog;
-    ConditionFog stormFog = ParamsCondition(FindParams(light.paramsBySlot[stormSlot]), halfMinuteOfDay);
-    FillMissingLayers(clearFog, stormFog);
-    return BlendConditions(clearFog, stormFog, storm);
+        return fog;
+    fog.storm = ParamsCondition(FindParams(light.paramsBySlot[stormSlot]), halfMinuteOfDay);
+    fog.stormShare = storm;
+    return fog;
 }
 
 FogData::LightBlend FogData::BlendLights(int mapId, const float* position) const
 {
-    const auto byWeight = [](const Contribution& a, const Contribution& b) { return a.weight < b.weight; };
-    Contribution spheres[kMaxSphereLights] = {};
-    int sphereCount = 0;
-    const Light* mapWide = nullptr;
-    for (const Light& light : m_lights)
+    Contribution zones[kMaxZoneLightNesting] = {};
+    int zoneCount = 0;
+    for (const ZoneOutline& outline : m_zonesByIdentity)
     {
-        if (light.mapId != mapId)
-            continue;
-        if (IsMapWide(light))
-        {
-            if (!mapWide)
-                mapWide = &light;
-            continue;
-        }
-        const float weight = SphereWeight(light, position);
-        if (weight <= 0.0f)
-            continue;
-        if (sphereCount < kMaxSphereLights)
-            spheres[sphereCount++] = {&light, weight};
-        else
-        {
-            auto weakest = std::min_element(spheres, spheres + sphereCount, byWeight);
-            if (weakest->weight < weight)
-                *weakest = {&light, weight};
-        }
-    }
-    float sphereWeight = 0.0f;
-    for (int i = 0; i < sphereCount; ++i)
-        sphereWeight += spheres[i].weight;
-    const float sphereNormalization = sphereWeight > 1.0f ? 1.0f / sphereWeight : 1.0f;
-
-    LightBlend background = {};
-    if (mapWide)
-        background.Add(mapWide, 1.0f);
-    int nesting = 0;
-    for (const ZoneOutline& outline : m_zonesLargestFirst)
-    {
-        if (outline.zone->mapId != mapId || nesting == kMaxZoneLightNesting)
+        if (outline.zone->mapId != mapId || zoneCount == kMaxZoneLightNesting)
             continue;
         const float weight = ZoneWeight(*outline.zone, position);
-        if (weight <= 0.0f)
-            continue;
-        background.Scale(1.0f - weight);
-        background.Add(outline.light, weight);
-        ++nesting;
+        if (weight > 0.0f)
+            zones[zoneCount++] = {outline.light, weight};
     }
-    background.Scale(std::max(1.0f - sphereWeight * sphereNormalization, 0.0f));
 
     LightBlend blend = {};
-    for (int i = 0; i < sphereCount; ++i)
-        blend.Add(spheres[i].light, spheres[i].weight * sphereNormalization);
-    for (int i = 0; i < background.count; ++i)
-        blend.Add(background.lights[i].light, background.lights[i].weight);
+    blend.uncovered = 1.0f;
+    blend.CoverWithSpheres(SpheresAround(mapId, position));
+    for (int i = zoneCount - 1; i >= 0; --i)
+        blend.CoverWith(zones[i].light, zones[i].weight);
+    if (const Light* mapWide = MapWideLight(mapId))
+        blend.CoverWith(mapWide, 1.0f);
     return blend;
 }
 
@@ -746,37 +758,48 @@ bool FogData::Resolve(int mapId, const float* position, float dayFraction, const
                             out.coverage >= kMinimumClassicCoverage;
 
     const float halfMinuteOfDay = std::fmod(std::max(dayFraction, 0.0f), 1.0f) * kHalfMinutesPerDay;
-    LayerBlend layerBlends[kMaxAuthoredLayers];
+    const WeatherFog waterOfTheMap =
+        selection.underWater ? MapWideFog(mapId, halfMinuteOfDay, selection) : WeatherFog{};
+    std::vector<WeatherFog> fogs(blend.count);
+    LayerShare shares[kMaxAuthoredLayers][kWeathers * kMaxBlendedLights];
+    int shareCounts[kMaxAuthoredLayers] = {};
     DirectLightBlend directLight;
     GlowBlend glow;
     GradingBlend grading = {};
-    const ConditionFog waterOfTheMap =
-        selection.underWater ? MapWideFog(mapId, halfMinuteOfDay, selection) : ConditionFog{};
     for (int i = 0; i < blend.count; ++i)
     {
         const Light& light = *blend.lights[i].light;
         const float weight = blend.lights[i].weight / out.coverage;
-        ConditionFog condition = LightConditionFog(light, halfMinuteOfDay, selection);
-        if (selection.underWater)
-            FillMissingLayers(waterOfTheMap, condition);
-        glow.Add(condition.glow, condition.glowPresence, weight);
-        grading.Add(condition.grading, weight);
         out.lightIds[out.lightCount] = light.id;
         out.lightWeights[out.lightCount] = weight;
         ++out.lightCount;
-        if (!classicFog)
-            continue;
-        for (int j = 0; j < condition.layerCount; ++j)
-            layerBlends[j].Add(condition.layers[j], weight);
-        directLight.Add(condition.directLight, condition.directLightPresence, weight);
-        out.sunless += PresentLayersMean(condition.layers, condition.layerCount, &AuthoredLayer::sunless) * weight;
-        out.sunlessByDay +=
-            PresentLayersMean(condition.layers, condition.layerCount, &AuthoredLayer::sunlessByDay) * weight;
-        out.clearSky += PresentLayersMean(condition.layers, condition.layerCount, &AuthoredLayer::clearSky) * weight;
-        out.layerCount = std::max(out.layerCount, condition.layerCount);
+        WeatherFog& fog = fogs[i];
+        fog = LightWeatherFog(light, halfMinuteOfDay, selection);
+        FillMissingFog(waterOfTheMap.clear, fog.clear);
+        FillMissingFog(fog.clear, fog.storm);
+        const std::pair<const ConditionFog*, float> weathers[kWeathers] = {{&fog.clear, 1.0f - fog.stormShare},
+                                                                          {&fog.storm, fog.stormShare}};
+        for (const auto& [condition, weatherShare] : weathers)
+        {
+            const float share = weight * weatherShare;
+            if (share <= 0.0f)
+                continue;
+            glow.Add(condition->glow, condition->glowPresence, share);
+            grading.Add(condition->grading, share);
+            if (!classicFog)
+                continue;
+            directLight.Add(condition->directLight, condition->directLightPresence, share);
+            const AuthoredLayer* layers = condition->layers;
+            out.sunless += PresentLayersMean(layers, condition->layerCount, &AuthoredLayer::sunless) * share;
+            out.sunlessByDay += PresentLayersMean(layers, condition->layerCount, &AuthoredLayer::sunlessByDay) * share;
+            out.clearSky += PresentLayersMean(layers, condition->layerCount, &AuthoredLayer::clearSky) * share;
+            for (int j = 0; j < condition->layerCount; ++j)
+                shares[j][shareCounts[j]++] = {&layers[j], share};
+            out.layerCount = std::max(out.layerCount, condition->layerCount);
+        }
     }
     for (int j = 0; j < out.layerCount; ++j)
-        out.layers[j] = layerBlends[j].Result();
+        out.layers[j] = FoldLayers(shares[j], shareCounts[j], position[2]);
     out.hasClassicDirectLight = directLight.Presence() > 0.0f;
     directLight.Result(out.classicDirectLight);
     out.hasGlow = glow.Presence() > 0.0f;
@@ -791,7 +814,7 @@ bool FogData::HasFogInAnySlot(const Light& light) const
     for (uint32_t id : light.paramsBySlot)
     {
         const Params* params = id != 0 ? FindParams(id) : nullptr;
-        if (params && params->keyCount > 0)
+        if (params && HasFogKeys(*params))
             return true;
     }
     return false;
@@ -841,12 +864,4 @@ uint32_t BlendSetSignature(const AuthoredFog& fog)
         if (CountsInLoggedBlend(fog.lightWeights[i]))
             signature = signature * 31u + fog.lightIds[i];
     return signature;
-}
-
-AuthoredLayer BlendedAuthoredLayer(const AuthoredLayer* layers, const float* weights, int count)
-{
-    LayerBlend blend;
-    for (int i = 0; i < count; ++i)
-        blend.Add(layers[i], weights[i]);
-    return blend.Result();
 }

@@ -192,8 +192,8 @@ float SunlessNow(float sunless, float sunlessByDay, bool lightIsMoon)
     return std::min(sunless + (lightIsMoon ? 0.0f : sunlessByDay), 1.0f);
 }
 
-void AuthoredLayers(const AuthoredFog& fog, const Config& cfg, const FogParams& p, float sunScatter, bool lightIsMoon,
-                    FogLayer* out, LayerNoise* noise)
+void AuthoredLayers(const AuthoredFog& fog, const Config& cfg, const FogParams& p, float cameraZ, float sunScatter,
+                    bool lightIsMoon, FogLayer* out, LayerNoise* noise)
 {
     for (int i = 0; i < kSceneLayers; ++i)
     {
@@ -206,7 +206,7 @@ void AuthoredLayers(const AuthoredFog& fog, const Config& cfg, const FogParams& 
         const AuthoredLayer& a = fog.layers[i];
         noise[i] = AuthoredLayerNoise(a.noise, cfg, p.linear);
         l.densityVariation = 1.0f - noise[i].alpha;
-        const float heightBase = a.relativeHeights * p.referenceZ;
+        const float heightBase = a.relativeHeights * cameraZ;
         l.start = std::clamp(a.start, 0.0f, std::max(p.maxDistance - kFogRangeMargin, 0.0f));
         l.density = a.density * kClassicUnits * cfg.density * ClassicLayerSetting(i, cfg);
         l.g = std::clamp(a.g, -0.99f, 0.99f);
@@ -471,7 +471,8 @@ FogParams BuildFogParams(const FrameInputs& in, const Config& cfg, const Authore
     if (p.authored)
     {
         p.directLightMatch = ClientToClassicDirectLight(*authored, p.lightColor, p.linear);
-        AuthoredLayers(*authored, cfg, p, scatter * p.directLightMatch, in.lightIsMoon, p.layers, p.noise);
+        AuthoredLayers(*authored, cfg, p, in.camPos[2], scatter * p.directLightMatch, in.lightIsMoon, p.layers,
+                       p.noise);
         const float skyShare = std::clamp(RegionSkyColorShare(cfg, region), 0.0f, 1.0f);
         if (skyShare > 0.0f)
             TakeClientFogHue(fogColor, skyShare, p.layers);

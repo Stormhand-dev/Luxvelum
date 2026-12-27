@@ -17,6 +17,7 @@
 #include "fog_data.h"
 #include "fog_data_choice.h"
 #include "game_window_log.h"
+#include "fog_layer_fold.h"
 #include "fog_model.h"
 #include "forever_look.h"
 #include "fullscreen_triangle.h"
@@ -764,14 +765,6 @@ const AuthoredLayer* FarWall(const AuthoredFog& fog)
     return nullptr;
 }
 
-const AuthoredLayer* MidHaze(const AuthoredFog& fog)
-{
-    for (int i = 0; i < fog.layerCount; ++i)
-        if (fog.layers[i].start < 1.0f && std::fabs(fog.layers[i].g - 0.5f) < 0.01f)
-            return &fog.layers[i];
-    return nullptr;
-}
-
 float WeightOf(const AuthoredFog& fog, uint32_t light)
 {
     for (int i = 0; i < fog.lightCount; ++i)
@@ -799,38 +792,54 @@ constexpr uint32_t kStormwindLight = 77;
 constexpr float kDayFraction1800 = 0.75f;
 constexpr float kDayFraction1845 = 2250.0f / 2880.0f;
 
+constexpr float kDayFraction1930 = 2340.0f / 2880.0f;
+const float kBetweenStormwindAndTheSea[3] = {-9000.0f, 990.0f, 0.0f};
+const float kStormwindLightAlone[3] = {-8801.1f, 578.1f, 0.0f};
+const float kSeaOfTheGlobalLight[3] = {-10500.0f, 2500.0f, 0.0f};
+constexpr float kBeyondTheFarWall = 4000.0f;
+
+float FarWallOpticalDepth(const AuthoredFog& fog)
+{
+    const AuthoredLayer* wall = FarWall(fog);
+    return wall ? LevelRayOpticalDepth(*wall, kBeyondTheFarWall) : -1.0f;
+}
+
 void CheckClassicData(const FogData& data)
 {
-    const float harbourAtStormwindLightEdge[3] = {-8565.21f, 993.46f, 104.96f};
     AuthoredFog fog = {};
-    bool ok = data.Resolve(kEasternKingdoms, harbourAtStormwindLightEdge, kDayFraction1800, kClearWeather, fog);
-    float globalWeight = WeightOf(fog, kEasternKingdomsGlobalLight);
-    float stormwindWeight = WeightOf(fog, kStormwindLight);
-    const AuthoredLayer* wall = FarWall(fog);
-    const AuthoredLayer* haze = MidHaze(fog);
-    std::printf("     harbour at 18:00: lights 1:%.3f 77:%.3f, %d layers, far wall density %.4f, haze density %.4f\n",
-                globalWeight, stormwindWeight, fog.layerCount, wall ? wall->density : -1.0f,
-                haze ? haze->density : -1.0f);
+    AuthoredFog global = {};
+    AuthoredFog stormwind = {};
+    const bool ok =
+        data.Resolve(kEasternKingdoms, kBetweenStormwindAndTheSea, kDayFraction1800, kClearWeather, fog) &&
+        data.Resolve(kEasternKingdoms, kSeaOfTheGlobalLight, kDayFraction1800, kClearWeather, global) &&
+        data.Resolve(kEasternKingdoms, kStormwindLightAlone, kDayFraction1800, kClearWeather, stormwind);
+    const float globalWeight = WeightOf(fog, kEasternKingdomsGlobalLight);
+    const float stormwindWeight = WeightOf(fog, kStormwindLight);
+    const float expected =
+        globalWeight * FarWallOpticalDepth(global) + stormwindWeight * FarWallOpticalDepth(stormwind);
+    std::printf("     west of Stormwind at 18:00: lights 1:%.3f 77:%.3f, %d layers, far wall optical depth %.3f "
+                "(expected %.3f)\n",
+                globalWeight, stormwindWeight, fog.layerCount, FarWallOpticalDepth(fog), expected);
     Check(ok && fog.layerCount == 3 && std::fabs(globalWeight + stormwindWeight - 1.0f) < 1e-4f &&
-              stormwindWeight > 0.05f && stormwindWeight < 0.1f,
-          "Classic light blend at the harbour (light 77 falloff edge)");
-    Check(wall && haze && std::fabs(wall->start - 3000.0f) < 0.5f &&
-              std::fabs(wall->density - (globalWeight * 0.6f + stormwindWeight * 1.0f)) < 1e-4f &&
-              std::fabs(haze->density - (globalWeight * 0.12f + stormwindWeight * 0.125f)) < 1e-4f,
+              stormwindWeight > 0.4f && stormwindWeight < 0.6f,
+          "Classic light blend west of Stormwind (light 77 falloff)");
+    Check(FarWall(fog) && std::fabs(FarWall(fog)->start - 3000.0f) < 0.5f &&
+              std::fabs(FarWallOpticalDepth(fog) - expected) < 0.02f * expected,
           "Classic layers blended by light weight at a key time");
 
-    AuthoredFog mid = {};
-    data.Resolve(kEasternKingdoms, harbourAtStormwindLightEdge, kDayFraction1845, kClearWeather, mid);
-    float expected = WeightOf(mid, kEasternKingdomsGlobalLight) * 0.8f + WeightOf(mid, kStormwindLight) * 0.75f;
-    const AuthoredLayer* midWall = FarWall(mid);
-    std::printf("     harbour at 18:45: far wall density %.4f (expected %.4f)\n", midWall ? midWall->density : -1.0f,
-                expected);
-    Check(midWall && std::fabs(midWall->density - expected) < 1e-4f,
+    AuthoredFog between = {};
+    AuthoredFog after = {};
+    const bool keyed =
+        data.Resolve(kEasternKingdoms, kStormwindLightAlone, kDayFraction1845, kClearWeather, between) &&
+        data.Resolve(kEasternKingdoms, kStormwindLightAlone, kDayFraction1930, kClearWeather, after);
+    const float halfway = 0.5f * (FarWall(stormwind)->density + FarWall(after)->density);
+    std::printf("     Stormwind at 18:45: far wall density %.4f (expected %.4f)\n", FarWall(between)->density, halfway);
+    Check(keyed && FarWall(stormwind)->density != FarWall(after)->density &&
+              std::fabs(FarWall(between)->density - halfway) < 1e-4f,
           "Classic keys interpolated between 18:00 and 19:30");
 
     AuthoredFog none = {};
-    Check(!data.Resolve(kMapWithoutClassicLights, harbourAtStormwindLightEdge, kDayFraction1800, kClearWeather,
-                        none),
+    Check(!data.Resolve(kMapWithoutClassicLights, kBetweenStormwindAndTheSea, kDayFraction1800, kClearWeather, none),
           "maps without Classic lights fall back to derived layers");
 }
 
@@ -883,9 +892,9 @@ void CheckOutlandAndNorthrendHaveTheirOwnLights(const FogData& data)
                 outland.lightCount, outland.lightCount ? outland.lightIds[0] : 0u, outland.coverage,
                 outland.layerCount, northrend.lightCount ? northrend.lightIds[0] : 0u,
                 WeightOf(northrend, kNorthrendGlobalClientLight), northrend.layerCount);
-    Check(outlandFog && OnlyClientLights(outland) && outland.lightCount > 1 &&
+    Check(outlandFog && OnlyClientLights(outland) && outland.lightCount > 0 &&
               std::fabs(outland.coverage - 1.0f) < 1e-4f && outland.layerCount > 0,
-          "the Bone Wastes of Terokkar Forest blend their own client lights, converted from the 3.3.5 Light table");
+          "the Bone Wastes of Terokkar Forest take their own client lights, converted from the 3.3.5 Light table");
     Check(northrendFog && OnlyClientLights(northrend) &&
               std::fabs(WeightOf(northrend, kNorthrendGlobalClientLight) - 1.0f) < 1e-4f && northrend.layerCount > 0,
           "Northrend's global client light covers Howling Fjord away from its sphere lights");
@@ -930,8 +939,9 @@ constexpr float kNoon = 0.5f;
 constexpr uint32_t kElwynnZoneLight = 16849;
 constexpr uint32_t kOrgrimmarDragZoneLight = 16845;
 constexpr uint32_t kOrgrimmarZoneLight = 239;
-constexpr int kUnusedLightParamsSlot = 6;
-const float kOpenSeaWestOfElwynn[3] = {-10500.0f, 2500.0f, 50.0f};
+constexpr int kUnusedLightParamsSlot = 7;
+const float kOpenSeaWestOfElwynn[3] = {-10500.0f, 2500.0f, 0.0f};
+const float kEasternPlaguelandsAtTheirLight[3] = {2597.6f, -4303.8f, 80.0f};
 
 bool Near(float a, float b)
 {
@@ -966,16 +976,29 @@ void CheckStormBlendsLayersByClassicIndex(const FogData& data)
                 storm.layers[1].density, storm.layers[2].density, half.layers[0].density, half.layers[1].density,
                 half.layers[2].density, half.layers[1].start);
     Check(resolved && clear.lightCount == 1 && clear.lightIds[0] == kEasternKingdomsGlobalLight &&
-              Near(clear.layers[1].start, 3000.0f) && Near(clear.layers[1].density, 0.3f) &&
+              Near(clear.layers[1].start, 3000.0f) && Near(clear.layers[1].density, 1.0f) &&
               Near(clear.layers[2].density, 0.1f),
           "open sea resolves only the Eastern Kingdoms light");
     Check(storm.layerCount == 3 && storm.layers[0].density == 0.0f && Near(storm.layers[1].start, 500.0f) &&
               Near(storm.layers[1].density, 0.75f) && Near(storm.layers[2].density, 0.3f),
           "a full storm uses the storm layers at their Classic indices");
-    Check(Near(half.layers[0].density, 0.015f) && Near(half.layers[0].g, clear.layers[0].g) &&
-              Near(half.layers[1].start, 1750.0f) && Near(half.layers[1].density, 0.525f) &&
-              Near(half.layers[2].density, 0.2f),
-          "a half storm blends matching layers and thins the clear-only haze");
+    float worst = 0.0f;
+    for (float distance : {100.0f, 400.0f, 1000.0f, 2000.0f})
+    {
+        float separate = 0.0f;
+        float folded = 0.0f;
+        for (int i = 0; i < 3; ++i)
+        {
+            separate += 0.5f * (LevelRayOpticalDepth(clear.layers[i], distance) +
+                                LevelRayOpticalDepth(storm.layers[i], distance));
+            folded += LevelRayOpticalDepth(half.layers[i], distance);
+        }
+        worst = std::max(worst, std::fabs(std::exp(-folded) - std::exp(-separate)));
+    }
+    std::printf("     half storm against half of each weather's fog: transmittance off by at most %.3f\n", worst);
+    Check(Near(half.layers[0].density, 0.015f) && Near(half.layers[0].g, clear.layers[0].g) && worst < 0.02f,
+          "a half storm hides half of what the clear fog hides and half of what the storm fog hides, and thins the "
+          "clear-only haze");
 }
 
 void CheckScreenEffectLightSlot(const FogData& data)
@@ -986,8 +1009,8 @@ void CheckScreenEffectLightSlot(const FogData& data)
     const LightParamsSelection ghostDuringStorm = ScreenEffectSlot(FogData::kDeathSlot, 1.0f);
     const LightParamsSelection unusedSlot = ScreenEffectSlot(kUnusedLightParamsSlot, 0.0f);
     bool resolved = data.Resolve(kEasternKingdoms, kOpenSeaWestOfElwynn, kNoon, ghostDuringStorm, ghost) &&
-                    data.Resolve(kEasternKingdoms, kOpenSeaWestOfElwynn, kNoon, unusedSlot, unused) &&
-                    data.Resolve(kEasternKingdoms, kOpenSeaWestOfElwynn, kNoon, kClearWeather, clear);
+                    data.Resolve(kEasternKingdoms, kEasternPlaguelandsAtTheirLight, kNoon, unusedSlot, unused) &&
+                    data.Resolve(kEasternKingdoms, kEasternPlaguelandsAtTheirLight, kNoon, kClearWeather, clear);
     std::printf("     ghost at noon: densities %.3f %.3f %.3f, start %.0f\n", ghost.layers[0].density,
                 ghost.layers[1].density, ghost.layers[2].density, ghost.layers[2].start);
     Check(resolved && ghost.layerCount == 3 && ghost.layers[0].density == 0.0f && ghost.layers[1].density == 0.0f &&
@@ -1001,10 +1024,10 @@ void CheckScreenEffectLightSlot(const FogData& data)
 void CheckZoneLights(const FogData& data)
 {
     const float elwynnInterior[3] = {-9847.0f, 49.0f, 50.0f};
-    const float elwynnFiftyYardsInsideWestEdge[3] = {-9847.0f, 664.0f, 50.0f};
-    const float elwynnWestEdge[3] = {-9847.0f, 725.0f, 50.0f};
-    const float elwynnFiftyYardsOutsideWestEdge[3] = {-9847.0f, 788.0f, 50.0f};
-    const float orgrimmarDragInsideOrgrimmar[3] = {1847.0f, -4499.0f, 20.0f};
+    const float elwynnFiftyYardsInsideWestEdge[3] = {-9847.0f, 664.0f, 0.0f};
+    const float elwynnWestEdge[3] = {-9847.0f, 725.0f, 0.0f};
+    const float elwynnFiftyYardsOutsideWestEdge[3] = {-9847.0f, 788.0f, 0.0f};
+    const float orgrimmarDragInsideOrgrimmar[3] = {1960.0f, -4460.0f, 20.0f};
     AuthoredFog inside = {};
     AuthoredFog within = {};
     AuthoredFog edge = {};
@@ -1032,7 +1055,8 @@ void CheckZoneLights(const FogData& data)
     Check(withinZoneWeight > 0.9f && outsideZoneWeight < 0.1f,
           "a zone light fades in from 50 yd outside its outline to 50 yd inside, as Forever's does");
     Check(Near(WeightOf(drag, kOrgrimmarDragZoneLight), 1.0f) && WeightOf(drag, kOrgrimmarZoneLight) == 0.0f,
-          "the innermost of nested zone outlines wins");
+          "where zone outlines overlap the one with the higher id covers the others, as in Forever, so the Drag covers "
+          "Orgrimmar");
 }
 
 float SunlitLevelRayOpacity(const FogParams& fog, float camZ, float distance)
@@ -1271,7 +1295,7 @@ void CheckThinClassicFogAtHyjalMidnight(const FogData& data)
           "thin Classic layers keep enough distance fog to hide the far clip");
 }
 
-constexpr uint32_t kFoglessBlastedLandsLight = 19;
+constexpr uint32_t kFoglessStranglethornLight = 57;
 
 float SceneLayersDensity(const FogParams& p)
 {
@@ -1284,31 +1308,31 @@ float SceneLayersDensity(const FogParams& p)
 void CheckFogThinsIntoFoglessClassicLight(const FogData& data)
 {
     const Config cfg = {};
-    const Vec3 foglessBlastedLandsLight19 = {-12041.6f, -2450.3f, 0.0f};
+    const Vec3 foglessStranglethornLight57 = {-11953.1f, -1598.1f, 0.0f};
     const float afterNoon = 0.5212f;
     const Vec3 toSun = {0.106f, 0.106f, 0.989f};
-    const float offsets[] = {0.0f, -455.0f, -465.0f};
+    const float offsets[] = {0.0f, 455.0f, 465.0f};
     FrameInputs frames[3];
     AuthoredFog fogs[3] = {};
     FogParams params[3];
     bool resolved = true;
     for (int i = 0; i < 3; ++i)
     {
-        frames[i] = ContinentFrame(kEasternKingdoms, Add(foglessBlastedLandsLight19, {0, offsets[i], 20.0f}),
+        frames[i] = ContinentFrame(kEasternKingdoms, Add(foglessStranglethornLight57, {offsets[i], 0, 0}),
                                    afterNoon, toSun, false);
         resolved = data.Resolve(kEasternKingdoms, frames[i].camPos, afterNoon, kClearWeather, fogs[i]) && resolved;
         params[i] = BuildFogParams(frames[i], cfg, &fogs[i]);
     }
     const float innerOpacity = SunlitLevelRayOpacity(params[1], frames[1].camPos[2], 450.0f);
     const float outerOpacity = SunlitLevelRayOpacity(params[2], frames[2].camPos[2], 450.0f);
-    std::printf("     light 19 at noon: centre scene density %.6f, distance fog %.6f; light 19 weight %.2f / %.2f, "
+    std::printf("     light 57 at noon: centre scene density %.6f, distance fog %.6f; light 57 weight %.2f / %.2f, "
                 "opacity at 450 yd %.3f / %.3f\n",
                 SceneLayersDensity(params[0]), params[0].layers[kDistanceFogLayer].density,
-                WeightOf(fogs[1], kFoglessBlastedLandsLight), WeightOf(fogs[2], kFoglessBlastedLandsLight),
+                WeightOf(fogs[1], kFoglessStranglethornLight), WeightOf(fogs[2], kFoglessStranglethornLight),
                 innerOpacity, outerOpacity);
     Check(resolved && std::fabs(innerOpacity - outerOpacity) < 0.08f,
           "fog thins continuously into a Classic light without fog");
-    Check(Near(WeightOf(fogs[0], kFoglessBlastedLandsLight), 1.0f) && SceneLayersDensity(params[0]) == 0.0f &&
+    Check(Near(WeightOf(fogs[0], kFoglessStranglethornLight), 1.0f) && SceneLayersDensity(params[0]) == 0.0f &&
               params[0].layers[kDistanceFogLayer].density > 0.0f,
           "inside a Classic light without fog only the distance fog hides the far clip");
 }
@@ -1371,9 +1395,9 @@ void CheckConvertedGroundFogFollowsTheHeightOfItsLight(const FogData& data)
     const bool resolved = data.Resolve(kOutland, boneWastes, kDayFraction1800, kClearWeather, fog);
     const AuthoredLayer& ground = fog.layers[kSceneLayers - 1];
     std::printf("     Bone Wastes at %.0f yd: converted ground fog from %.0f yd up to %.0f yd\n",
-                boneWastes[2], ground.lowerHeight, ground.upperHeight);
+                boneWastes[2], ground.lowerHeight + boneWastes[2], ground.upperHeight + boneWastes[2]);
     Check(resolved && fog.layerCount == kSceneLayers &&
-              ground.upperHeight < boneWastes[2] - groundFogBelowTheGround,
+              ground.upperHeight < -groundFogBelowTheGround,
           "a converted light lifts or lowers the absolute heights of its Classic layers by its height above the "
           "Classic light, so the Bone Wastes' ground fog stays below their ground as the Classic ground fog stays "
           "below its own light");
@@ -1387,15 +1411,17 @@ void CheckConvertedGroundFogFollowsTheHeightOfItsLight(const FogData& data)
     const bool bothResolved =
         data.Resolve(kOutland, netherstormLight, kDayFraction1800, kClearWeather, converted) &&
         data.Resolve(kKalimdor, azsharaLightAtNoHeight, kDayFraction1800, kClearWeather, classic);
+    const float convertedTop = converted.layers[0].upperHeight + netherstormLight[2];
+    const float convertedBottom = converted.layers[0].lowerHeight + netherstormLight[2];
+    const float classicTop = classic.layers[0].upperHeight + azsharaLightAtNoHeight[2];
+    const float classicBottom = classic.layers[0].lowerHeight + azsharaLightAtNoHeight[2];
     std::printf("     Netherstorm light 500 (weight %.2f) haze from %.0f to %.0f yd; its Classic light 238 at Z 0 "
                 "(weight %.2f) from %.0f to %.0f yd\n",
-                WeightOf(converted, netherstormLightId), converted.layers[0].upperHeight,
-                converted.layers[0].lowerHeight, WeightOf(classic, azsharaLightId), classic.layers[0].upperHeight,
-                classic.layers[0].lowerHeight);
+                WeightOf(converted, netherstormLightId), convertedTop, convertedBottom,
+                WeightOf(classic, azsharaLightId), classicTop, classicBottom);
     Check(bothResolved && WeightOf(converted, netherstormLightId) > 0.0f &&
               Near(WeightOf(classic, azsharaLightId), 1.0f) &&
-              converted.layers[0].upperHeight == classic.layers[0].upperHeight &&
-              converted.layers[0].lowerHeight == classic.layers[0].lowerHeight,
+              std::fabs(convertedTop - classicTop) < 0.01f && std::fabs(convertedBottom - classicBottom) < 0.01f,
           "a converted light keeps the absolute heights of its Classic layers when either light has no height (Z 0, "
           "as 234 Classic lights have), so Netherstorm keeps the haze of Azshara's light 238");
 }
@@ -1767,37 +1793,6 @@ void CheckZoneHaloScalesTheScatter()
     Check(a.layers[0].diffuse[0] > 0.0f && Near(b.layers[0].diffuse[0], 0.5f * a.layers[0].diffuse[0]) &&
               c.layers[0].diffuse[0] > 0.0f && Near(d.layers[0].diffuse[0], 0.25f * c.layers[0].diffuse[0]),
           "the zone's sun halo scales the sun's scattering by day and its moon halo the moon's by night");
-}
-
-void CheckLayerHeightsBlendAcrossLights()
-{
-    constexpr uint32_t kSelectedLayer = 0x8;
-    constexpr uint32_t kSelectedLayerWithRelativeHeights = kSelectedLayer | 0x2;
-    constexpr float kGroundFogTop = 50.0f;
-    constexpr float kTerrainHeight = 329.0f;
-    AuthoredLayer layers[2] = {};
-    for (AuthoredLayer& layer : layers)
-    {
-        layer.density = 1.0f;
-        layer.upperHeight = kGroundFogTop;
-    }
-    layers[0].flags = kSelectedLayerWithRelativeHeights;
-    layers[0].relativeHeights = 1.0f;
-    layers[0].shadowed = 1.0f;
-    layers[1].flags = kSelectedLayer;
-    const float before[2] = {0.51f, 0.49f};
-    const float after[2] = {0.49f, 0.51f};
-    const AuthoredLayer a = BlendedAuthoredLayer(layers, before, 2);
-    const AuthoredLayer b = BlendedAuthoredLayer(layers, after, 2);
-    const float topBefore = a.upperHeight + a.relativeHeights * kTerrainHeight;
-    const float topAfter = b.upperHeight + b.relativeHeights * kTerrainHeight;
-    std::printf("     ground fog top over terrain %.0f yd as two lights trade dominance: %.1f -> %.1f yd, shadowed "
-                "%.2f -> %.2f\n",
-                kTerrainHeight, topBefore, topAfter, a.shadowed, b.shadowed);
-    Check(std::abs(topBefore - topAfter) < 0.05f * kTerrainHeight && std::abs(a.shadowed - b.shadowed) < 0.05f,
-          "a fog layer blended from a light with heights over the terrain and a light with heights over sea level "
-          "moves its heights smoothly as the lights' weights cross, instead of jumping by the terrain height when "
-          "the other light becomes the larger one");
 }
 
 void CheckZoneDensityScalesTheFog()
@@ -3318,6 +3313,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 }
 
 #include "authored_fog_checks.h"
+#include "fog_layer_fold_checks.h"
 #include "fog_integration_checks.h"
 #include "local_lights_checks.h"
 #include "local_light_stabiliser_checks.h"
@@ -3625,6 +3621,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     CheckThinClassicFogAtHyjalMidnight(classic);
     CheckFogThinsIntoFoglessClassicLight(classic);
     authored_fog::CheckAuthoredFogExtras(classic);
+    fog_layer_fold_checks::CheckFogLayerFold(classic);
     authored_noise::CheckAuthoredNoise(classic);
     classic_phase::CheckClassicPhase();
     transparent_fog_checks::CheckStockFogFit(classic);
@@ -3680,7 +3677,6 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
         client_light_stay_checks::CheckClientLightStay();
     fog_data_choice_checks::CheckClientIntBandReads();
     fog_data_choice_checks::CheckFogDataChoice();
-    CheckLayerHeightsBlendAcrossLights();
     dxvk_vendor_checks::CheckDxvkVendor();
     vertex_shader_survey_checks::CheckVertexShaderSurvey();
     draw_order_survey_checks::CheckTheOwnCharacterIsFoundInTheDrawOrder();
@@ -3779,7 +3775,6 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     client_light_stay_checks::CheckClientLightStay();
     fog_data_choice_checks::CheckClientIntBandReads();
     fog_data_choice_checks::CheckFogDataChoice();
-    CheckLayerHeightsBlendAcrossLights();
     dxvk_vendor_checks::CheckDxvkVendor();
     vertex_shader_survey_checks::CheckVertexShaderSurvey();
     draw_order_survey_checks::CheckTheOwnCharacterIsFoundInTheDrawOrder();

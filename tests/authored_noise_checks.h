@@ -214,12 +214,14 @@ void CheckModelTakesAuthoredNoise(const FogData& data)
     FrameInputs sea = ContinentFrame(kEasternKingdoms, {kOpenSeaWestOfElwynn[0], kOpenSeaWestOfElwynn[1],
                                                         kOpenSeaWestOfElwynn[2]},
                                      kNoon, {0.2f, 0.2f, 0.95f}, false);
-    sea.lightParams = Storm(0.5f);
-    AuthoredFog halfStorm = {};
-    data.Resolve(kEasternKingdoms, sea.camPos, sea.dayFraction, sea.lightParams, halfStorm);
-    const FogParams half = BuildFogParams(sea, on, &halfStorm);
-    Check(Near(half.noise[2].alpha, 0.5f) && Near(half.layers[2].densityVariation, 0.5f),
-          "a half-weight noise layer keeps half the artistic variation, so neither switches at a blend");
+    sea.lightParams = Storm(0.75f);
+    AuthoredFog risingStorm = {};
+    data.Resolve(kEasternKingdoms, sea.camPos, sea.dayFraction, sea.lightParams, risingStorm);
+    const FogParams rising = BuildFogParams(sea, on, &risingStorm);
+    Check(rising.noise[2].alpha > 0.3f && rising.noise[2].alpha < 0.55f &&
+              Near(rising.layers[2].densityVariation, 1.0f - rising.noise[2].alpha),
+          "a noise layer at part of its strength keeps the rest of the artistic variation, so neither switches at a "
+          "blend");
 
     LayerNoise full = {};
     full.alpha = 1.0f;

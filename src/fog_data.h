@@ -44,8 +44,8 @@ struct AuthoredLayer
 
 constexpr int kMaxAuthoredLayers = 3;
 constexpr float kMinimumClassicCoverage = 0.5f;
-constexpr int kMaxSphereLights = 3;
-constexpr int kMaxZoneLightNesting = 3;
+constexpr int kMaxSphereLights = 10;
+constexpr int kMaxZoneLightNesting = 5;
 constexpr int kMaxBlendedLights = kMaxSphereLights + kMaxZoneLightNesting + 1;
 constexpr int kNoScreenEffectLightSlot = -1;
 constexpr float kZoneLightEdgeReach = 50.0f;
@@ -177,7 +177,12 @@ private:
     {
         const ZoneLight* zone;
         const Light* light;
-        float area;
+    };
+    struct Sphere
+    {
+        const Light* light;
+        float distance;
+        float weight;
     };
     struct Contribution
     {
@@ -188,8 +193,10 @@ private:
     {
         Contribution lights[kMaxBlendedLights];
         int count;
-        void Add(const Light* light, float weight);
-        void Scale(float factor);
+        float uncovered;
+        void Add(const Light* light, float share);
+        void CoverWith(const Light* light, float weight);
+        void CoverWithSpheres(const std::vector<Sphere>& spheres);
     };
     struct GradingBlend
     {
@@ -203,18 +210,28 @@ private:
     {
         AuthoredLayer layers[kMaxAuthoredLayers];
         int layerCount;
+        bool hasFog;
         float directLight[3];
         float directLightPresence;
         float glow;
         float glowPresence;
         GradingBlend grading;
     };
+    struct WeatherFog
+    {
+        ConditionFog clear;
+        ConditionFog storm;
+        float stormShare;
+    };
 
     static bool IsMapWide(const Light& light);
-    static float SphereWeight(const Light& light, const float* position);
+    static float DistanceTo(const Light& light, const float* position);
+    static float SphereWeight(const Light& light, float distance);
+    static float ShareOverSphere(const Sphere& sphere, const Sphere& under);
+    std::vector<Sphere> SpheresAround(int mapId, const float* position) const;
     const Light* FindLight(uint32_t id) const;
+    const Light* MapWideLight(int mapId) const;
     const Params* FindParams(uint32_t id) const;
-    float EnclosedArea(const ZoneLight& zone) const;
     float ZoneWeight(const ZoneLight& zone, const float* position) const;
     bool ValidateRecords() const;
     bool BuildZoneOutlines();
@@ -223,14 +240,14 @@ private:
     LightBlend BlendLights(int mapId, const float* position) const;
     static AuthoredLayer Unpack(const Layer& layer);
     static AuthoredNoise UnpackNoise(const Layer& layer);
-    static ConditionFog BlendConditions(const ConditionFog& a, const ConditionFog& b, float bWeight);
-    static void FillMissingLayers(const ConditionFog& source, ConditionFog& fog);
-    ConditionFog MapWideFog(int mapId, float halfMinuteOfDay, const LightParamsSelection& selection) const;
+    bool HasFogKeys(const Params& params) const;
+    static void FillMissingFog(const ConditionFog& source, ConditionFog& fog);
+    WeatherFog MapWideFog(int mapId, float halfMinuteOfDay, const LightParamsSelection& selection) const;
     ConditionFog InterpolateKeys(const Params& params, float halfMinuteOfDay) const;
     GradingBlend InterpolateGrading(const Params& params, float halfMinuteOfDay) const;
     ConditionFog ParamsCondition(const Params* params, float halfMinuteOfDay) const;
-    ConditionFog LightConditionFog(const Light& light, float halfMinuteOfDay,
-                                   const LightParamsSelection& selection) const;
+    WeatherFog LightWeatherFog(const Light& light, float halfMinuteOfDay,
+                               const LightParamsSelection& selection) const;
 
     std::vector<Light> m_lights;
     std::vector<Params> m_params;
@@ -241,7 +258,7 @@ private:
     std::vector<GradingCurve> m_gradingCurves;
     std::vector<FogBandProbe> m_bandProbes;
     std::string m_path;
-    std::vector<ZoneOutline> m_zonesLargestFirst;
+    std::vector<ZoneOutline> m_zonesByIdentity;
     std::vector<int32_t> m_mapsWithFog;
 };
 
@@ -252,5 +269,4 @@ bool ReadFogBandProbes(const std::string& path, std::vector<FogBandProbe>& probe
 
 constexpr float kMinLoggedLightWeight = 0.005f;
 bool CountsInLoggedBlend(float weight);
-AuthoredLayer BlendedAuthoredLayer(const AuthoredLayer* layers, const float* weights, int count);
 uint32_t BlendSetSignature(const AuthoredFog& fog);
