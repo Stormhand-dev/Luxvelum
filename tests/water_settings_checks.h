@@ -1,8 +1,6 @@
 #pragma once
 
-#include "underwater_edges.h"
 #include "water_classify.h"
-#include "water_rain.h"
 
 namespace water_settings_checks
 {
