@@ -11,9 +11,7 @@ namespace
 {
 constexpr uint32_t kVertexShader3 = 0xFFFE0300u;
 constexpr uint32_t kTexcoordUsage = 5;
-constexpr uint32_t kViewPositionTexcoord = 7;
-constexpr uint32_t kShadowedViewPositionTexcoord = 3;
-constexpr uint32_t kVertexOutputs = 12;
+constexpr uint32_t kVertexOutputs = 11;
 constexpr uint32_t kPixelInputs = 10;
 constexpr uint32_t kPixelTemporaries = 32;
 constexpr uint32_t kLightingTemporaries = 5;
@@ -22,13 +20,14 @@ constexpr uint32_t kSunDirection = 24;
 constexpr uint32_t kBlackConstant = 252;
 constexpr uint32_t kClientLightColours[] = {29, 32, 35, 237, 240, 243, 246, 249};
 constexpr uint32_t kWholeMask = 0xFu << 16;
+constexpr uint32_t kPositionMask = 0x7u << 16;
 constexpr uint32_t kPlainSwizzle = 0xE4u << 16;
 constexpr uint32_t kSwizzleMask = 0xFFu << 16;
 constexpr uint32_t kModifierMask = 0xFu << 24;
 constexpr float kLightingDefinition[4] = {0.5f, 1.0f, 0.0f, 0.0f};
 constexpr float kBlack[4] = {};
 
-constexpr const char* kNormalOfTheSurface = "    mov rC, vC\n"
+constexpr const char* kNormalOfTheSurface = "    mov rC.mC, vC\n"
                                             "    mov rK, c219.y\n"
                                             "    dp3 rN.w, vF.yzww, vF.yzww\n"
                                             "    rsq rN.w, rN.w\n"
@@ -84,7 +83,17 @@ std::vector<uint32_t> Definition(uint32_t constant, const float (&values)[4])
 
 std::vector<uint32_t> TexcoordDeclaration(uint32_t type, uint32_t number, uint32_t index)
 {
-    return {0x0200001Fu, 0x80000000u | kTexcoordUsage | (index << 16), ShaderRegisterBits(type, number) | (0x7u << 16)};
+    return {0x0200001Fu, 0x80000000u | kTexcoordUsage | (index << 16),
+            ShaderRegisterBits(type, number) | kPositionMask};
+}
+
+std::string MaskedComponents(uint32_t parameter)
+{
+    std::string components;
+    for (int i = 0; i < 4; ++i)
+        if (parameter & (1u << (16 + i)))
+            components += "xyzw"[i];
+    return components;
 }
 
 bool Declares(const ShaderInstruction& instruction)
@@ -116,6 +125,9 @@ struct TerrainVertexSurvey
     size_t fogDeclarationAt = 0;
     bool fogs = false;
     bool plainNormal = false;
+    uint32_t shadowedSurfaceOutput = 0;
+    bool declaresShadowedSurface = false;
+    bool writesShadowedSurface = false;
     bool takenTexcoord = false;
     bool usesBlackConstant = false;
 };
@@ -131,7 +143,13 @@ TerrainVertexSurvey SurveyVertexShader(const uint32_t* code, const std::vector<S
             const uint32_t number = ShaderRegisterOf(code[instruction.at + 2]).number;
             survey.outputs = std::max(survey.outputs, number + 1);
             survey.takenTexcoord = survey.takenTexcoord || (usage.usage == kTexcoordUsage &&
-                                                            usage.index == kViewPositionTexcoord);
+                                                            usage.index == kAddedSurfaceTexcoord);
+            if (usage.usage == kTexcoordUsage && usage.index == kShadowedSurfaceTexcoord &&
+                (code[instruction.at + 2] & kWholeMask) == kPositionMask)
+            {
+                survey.declaresShadowedSurface = true;
+                survey.shadowedSurfaceOutput = number;
+            }
             if (usage.usage == kFogUsage)
             {
                 survey.fogs = true;
@@ -153,6 +171,9 @@ TerrainVertexSurvey SurveyVertexShader(const uint32_t* code, const std::vector<S
             survey.positionAt = instruction.at;
             survey.position = written.number;
         }
+        if (survey.declaresShadowedSurface && survey.positionSteps > 0 && instruction.opcode == kMov &&
+            written.type == kOutput && written.number == survey.shadowedSurfaceOutput)
+            survey.writesShadowedSurface = Reads(code, instruction, kTemp, survey.position);
         if (instruction.opcode == kDp3 && Reads(code, instruction, kConst, kSunDirection))
         {
             const uint32_t source = ShaderRegisterOf(code[instruction.at + 2]).type == kTemp
@@ -174,7 +195,8 @@ const char* VertexRefusal(const uint32_t* code, const TerrainVertexSurvey& surve
         return "not a vs_3_0 shader";
     if (survey.positionSteps != 1 || survey.sunSteps != 1 || !survey.plainNormal || !survey.fogs)
         return "not built like the client's terrain shader";
-    if (survey.takenTexcoord || survey.outputs >= kVertexOutputs || survey.usesBlackConstant)
+    if (survey.usesBlackConstant ||
+        (!survey.writesShadowedSurface && (survey.takenTexcoord || survey.outputs >= kVertexOutputs)))
         return "leaves no room for the surface";
     return nullptr;
 }
@@ -193,18 +215,18 @@ struct TerrainPixelSurvey
     uint32_t temporaries = 0;
     uint32_t inputs = 0;
     uint32_t colourInput = 0;
+    std::string colourComponents;
     uint32_t fogInput = 0;
-    uint32_t positionInput = 0;
     size_t fogDeclarationAt = 0;
     size_t bodyAt = 0;
     bool readsColour = false;
     bool readsFog = false;
-    bool readsPosition = false;
     bool takenTexcoord = false;
     bool usesLightConstants = false;
 };
 
-TerrainPixelSurvey SurveyPixelShader(const uint32_t* code, const std::vector<ShaderInstruction>& instructions)
+TerrainPixelSurvey SurveyPixelShader(const uint32_t* code, const std::vector<ShaderInstruction>& instructions,
+                                     uint32_t surfaceTexcoord)
 {
     TerrainPixelSurvey survey;
     for (const ShaderInstruction& instruction : instructions)
@@ -218,6 +240,7 @@ TerrainPixelSurvey SurveyPixelShader(const uint32_t* code, const std::vector<Sha
             {
                 survey.readsColour = true;
                 survey.colourInput = number;
+                survey.colourComponents = MaskedComponents(code[instruction.at + 2]);
             }
             if (usage.usage == kFogUsage)
             {
@@ -225,13 +248,8 @@ TerrainPixelSurvey SurveyPixelShader(const uint32_t* code, const std::vector<Sha
                 survey.fogInput = number;
                 survey.fogDeclarationAt = instruction.at;
             }
-            if (usage.usage == kTexcoordUsage && usage.index == kShadowedViewPositionTexcoord)
-            {
-                survey.readsPosition = true;
-                survey.positionInput = number;
-            }
             survey.takenTexcoord = survey.takenTexcoord || (usage.usage == kTexcoordUsage &&
-                                                            usage.index == kViewPositionTexcoord);
+                                                            usage.index == surfaceTexcoord);
         }
         if (!Declares(instruction) && survey.bodyAt == 0)
             survey.bodyAt = instruction.at;
@@ -252,20 +270,21 @@ const char* PixelRefusal(const uint32_t* code, const TerrainPixelSurvey& survey)
         return "not a ps_3_0 shader";
     if (!survey.readsColour || !survey.readsFog || survey.bodyAt == 0)
         return "takes no light or fog from the vertex shader";
-    if (survey.takenTexcoord || (!survey.readsPosition && survey.inputs >= kPixelInputs) ||
-        survey.usesLightConstants || survey.temporaries + kLightingTemporaries > kPixelTemporaries)
+    if (survey.takenTexcoord || survey.inputs >= kPixelInputs || survey.usesLightConstants ||
+        survey.temporaries + kLightingTemporaries > kPixelTemporaries)
         return "leaves no room for the lights";
     return nullptr;
 }
 
-std::string LightingSource(const TerrainPixelSurvey& survey, uint32_t positionInput, int lights)
+std::string LightingSource(const TerrainPixelSurvey& survey, int lights)
 {
     const uint32_t first = survey.temporaries;
     const Names registers = {
         {"rC", RegisterName('r', first)},     {"rN", RegisterName('r', first + 1)},
         {"rS", RegisterName('r', first + 2)}, {"rL", RegisterName('r', first + 3)},
         {"rK", RegisterName('r', first + 4)}, {"vC", RegisterName('v', survey.colourInput)},
-        {"vF", RegisterName('v', survey.fogInput)}, {"vP", RegisterName('v', positionInput)},
+        {"vF", RegisterName('v', survey.fogInput)}, {"vP", RegisterName('v', survey.inputs)},
+        {"mC", survey.colourComponents},
     };
     std::string source = kNormalOfTheSurface;
     for (int light = 0; light < lights; ++light)
@@ -296,14 +315,17 @@ TerrainShader WithSurfaceForLights(const uint32_t* code, uint32_t bytes)
         return {{}, refusal};
     const std::vector<uint32_t> position = AssembleShaderBody(
         "mov " + RegisterName('o', survey.outputs) + ".xyz, " + RegisterName('r', survey.position));
+    const bool addsSurface = !survey.writesShadowedSurface;
     const std::vector<uint32_t> normal = AssembleShaderBody(
         "mov " + RegisterName('o', survey.fogOutput) + ".yzw, " + RegisterName('r', survey.normal) + ".xxyz");
     if (position.empty() || normal.empty())
         return {{}, "the surface could not be written"};
     TerrainShader lit;
+    lit.surfaceTexcoord = addsSurface ? kAddedSurfaceTexcoord : kShadowedSurfaceTexcoord;
     lit.tokens.push_back(code[0]);
     Append(lit.tokens, Definition(kBlackConstant, kBlack));
-    Append(lit.tokens, TexcoordDeclaration(kOutput, survey.outputs, kViewPositionTexcoord));
+    if (addsSurface)
+        Append(lit.tokens, TexcoordDeclaration(kOutput, survey.outputs, kAddedSurfaceTexcoord));
     for (const ShaderInstruction& instruction : instructions)
     {
         if (instruction.at == survey.sunAt)
@@ -313,32 +335,31 @@ TerrainShader WithSurfaceForLights(const uint32_t* code, uint32_t bytes)
             lit.tokens.push_back(Declares(instruction) ? code[at] : WithoutClientLight(code[at]));
         if (instruction.at == survey.fogDeclarationAt)
             lit.tokens.back() |= kWholeMask;
-        if (instruction.at == survey.positionAt)
+        if (addsSurface && instruction.at == survey.positionAt)
             Append(lit.tokens, position);
     }
     lit.tokens.push_back(kShaderEndToken);
     return lit;
 }
 
-TerrainShader WithTerrainLights(const uint32_t* code, uint32_t bytes, int lights)
+TerrainShader WithTerrainLights(const uint32_t* code, uint32_t bytes, uint32_t surfaceTexcoord, int lights)
 {
     const size_t count = bytes / sizeof(uint32_t);
     if (!code || count < 2)
         return {{}, "it has no tokens"};
     const std::vector<ShaderInstruction> instructions = ShaderInstructions(code, count);
-    const TerrainPixelSurvey survey = SurveyPixelShader(code, instructions);
+    const TerrainPixelSurvey survey = SurveyPixelShader(code, instructions, surfaceTexcoord);
     if (const char* refusal = PixelRefusal(code, survey))
         return {{}, refusal};
-    const uint32_t positionInput = survey.readsPosition ? survey.positionInput : survey.inputs;
     const std::vector<uint32_t> lighting =
-        AssembleShaderBody(LightingSource(survey, positionInput, std::clamp(lights, 1, kMaxTerrainLights)));
+        AssembleShaderBody(LightingSource(survey, std::clamp(lights, 1, kMaxTerrainLights)));
     if (lighting.empty())
         return {{}, "the lights could not be written"};
     TerrainShader lit;
+    lit.surfaceTexcoord = surfaceTexcoord;
     lit.tokens.push_back(code[0]);
     Append(lit.tokens, Definition(kTerrainLightDefinition, kLightingDefinition));
-    if (!survey.readsPosition)
-        Append(lit.tokens, TexcoordDeclaration(kInput, positionInput, kViewPositionTexcoord));
+    Append(lit.tokens, TexcoordDeclaration(kInput, survey.inputs, surfaceTexcoord));
     for (const ShaderInstruction& instruction : instructions)
     {
         if (instruction.at == survey.bodyAt)

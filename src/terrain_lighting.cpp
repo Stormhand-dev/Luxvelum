@@ -46,8 +46,15 @@ void TerrainLighting::Forget(IDirect3DVertexShader9* recreated)
     const auto found = m_vertexShaders.find(recreated);
     if (found == m_vertexShaders.end())
         return;
-    ReleaseShader(found->second);
+    ReleaseShader(found->second.shader);
     m_vertexShaders.erase(found);
+}
+
+void TerrainLighting::ReleaseAll(LitPixelShadersBySurface& shaders)
+{
+    for (LitPixelShaders* lit : {&shaders.added, &shaders.shadowed})
+        for (IDirect3DPixelShader9*& shader : lit->byStep)
+            ReleaseShader(shader);
 }
 
 void TerrainLighting::Forget(IDirect3DPixelShader9* recreated)
@@ -55,19 +62,17 @@ void TerrainLighting::Forget(IDirect3DPixelShader9* recreated)
     const auto found = m_pixelShaders.find(recreated);
     if (found == m_pixelShaders.end())
         return;
-    for (IDirect3DPixelShader9*& shader : found->second.byStep)
-        ReleaseShader(shader);
+    ReleaseAll(found->second);
     m_pixelShaders.erase(found);
 }
 
 void TerrainLighting::Release()
 {
-    for (auto& shader : m_vertexShaders)
-        ReleaseShader(shader.second);
+    for (auto& surface : m_vertexShaders)
+        ReleaseShader(surface.second.shader);
     m_vertexShaders.clear();
     for (auto& shaders : m_pixelShaders)
-        for (IDirect3DPixelShader9*& shader : shaders.second.byStep)
-            ReleaseShader(shader);
+        ReleaseAll(shaders.second);
     m_pixelShaders.clear();
 }
 
@@ -80,28 +85,31 @@ void TerrainLighting::NoteRefusal(const char* shader, const std::vector<uint32_t
     LogShaderTokens("terrain lights: that shader", tokens);
 }
 
-IDirect3DVertexShader9* TerrainLighting::VertexShaderFor(IDirect3DDevice9* dev, IDirect3DVertexShader9* client)
+TerrainLighting::SurfaceVertexShader TerrainLighting::VertexShaderFor(IDirect3DDevice9* dev,
+                                                                      IDirect3DVertexShader9* client)
 {
     const auto found = m_vertexShaders.find(client);
     if (found != m_vertexShaders.end())
         return found->second;
     const std::vector<uint32_t> tokens = TokensOf(client);
-    IDirect3DVertexShader9* shader = nullptr;
+    SurfaceVertexShader surface;
     if (IsTerrainVertexShader(tokens.data(), BytesOf(tokens)))
     {
         const TerrainShader lit = WithSurfaceForLights(tokens.data(), BytesOf(tokens));
+        surface.surfaceTexcoord = lit.surfaceTexcoord;
         if (lit.tokens.empty() ||
-            FAILED(dev->CreateVertexShader(reinterpret_cast<const DWORD*>(lit.tokens.data()), &shader)))
+            FAILED(dev->CreateVertexShader(reinterpret_cast<const DWORD*>(lit.tokens.data()), &surface.shader)))
             NoteRefusal("vertex", tokens, lit.tokens.empty() ? lit.refused : "the device refused it");
     }
-    m_vertexShaders[client] = shader;
-    return shader;
+    m_vertexShaders[client] = surface;
+    return surface;
 }
 
 IDirect3DPixelShader9* TerrainLighting::PixelShaderFor(IDirect3DDevice9* dev, IDirect3DPixelShader9* client,
-                                                       int lights)
+                                                       uint32_t surfaceTexcoord, int lights)
 {
-    LitPixelShaders& shaders = m_pixelShaders[client];
+    LitPixelShadersBySurface& bySurface = m_pixelShaders[client];
+    LitPixelShaders& shaders = surfaceTexcoord == kShadowedSurfaceTexcoord ? bySurface.shadowed : bySurface.added;
     if (shaders.refused)
         return nullptr;
     const int step = TerrainLightStep(lights);
@@ -111,7 +119,7 @@ IDirect3DPixelShader9* TerrainLighting::PixelShaderFor(IDirect3DDevice9* dev, ID
     if (shaders.byStep[index])
         return shaders.byStep[index];
     const std::vector<uint32_t> tokens = TokensOf(client);
-    const TerrainShader lit = WithTerrainLights(tokens.data(), BytesOf(tokens), step);
+    const TerrainShader lit = WithTerrainLights(tokens.data(), BytesOf(tokens), surfaceTexcoord, step);
     shaders.refused = lit.tokens.empty() ||
                       FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(lit.tokens.data()),
                                                     &shaders.byStep[index]));
@@ -127,11 +135,12 @@ bool TerrainLighting::Begin(IDirect3DDevice9* dev)
     IDirect3DVertexShader9* clientVertexShader = nullptr;
     if (FAILED(dev->GetVertexShader(&clientVertexShader)) || !clientVertexShader)
         return false;
-    IDirect3DVertexShader9* const surface = VertexShaderFor(dev, clientVertexShader);
+    const SurfaceVertexShader surface = VertexShaderFor(dev, clientVertexShader);
     IDirect3DPixelShader9* clientPixelShader = nullptr;
-    const bool shaded = surface && SUCCEEDED(dev->GetPixelShader(&clientPixelShader)) && clientPixelShader;
+    const bool shaded = surface.shader && SUCCEEDED(dev->GetPixelShader(&clientPixelShader)) && clientPixelShader;
     IDirect3DPixelShader9* const lit =
-        shaded ? PixelShaderFor(dev, clientPixelShader, std::max(g_chunkLights.count, 1)) : nullptr;
+        shaded ? PixelShaderFor(dev, clientPixelShader, surface.surfaceTexcoord, std::max(g_chunkLights.count, 1))
+               : nullptr;
     if (!lit)
     {
         ReleaseShader(clientPixelShader);
@@ -140,7 +149,7 @@ bool TerrainLighting::Begin(IDirect3DDevice9* dev)
     }
     m_clientVertexShader = clientVertexShader;
     m_clientPixelShader = clientPixelShader;
-    dev->SetVertexShader(surface);
+    dev->SetVertexShader(surface.shader);
     if (g_chunkLights.count > 0)
     {
         dev->SetPixelShader(lit);

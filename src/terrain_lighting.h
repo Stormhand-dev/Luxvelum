@@ -1,5 +1,6 @@
 #pragma once
 
+#include "terrain_light_shader.h"
 #include "terrain_lights.h"
 
 #include <d3d9.h>
@@ -26,18 +27,32 @@ public:
     void Release();
 
 private:
+    struct SurfaceVertexShader
+    {
+        IDirect3DVertexShader9* shader = nullptr;
+        uint32_t surfaceTexcoord = kAddedSurfaceTexcoord;
+    };
+
     struct LitPixelShaders
     {
         IDirect3DPixelShader9* byStep[std::size(kTerrainLightSteps)] = {};
         bool refused = false;
     };
 
-    IDirect3DVertexShader9* VertexShaderFor(IDirect3DDevice9* dev, IDirect3DVertexShader9* client);
-    IDirect3DPixelShader9* PixelShaderFor(IDirect3DDevice9* dev, IDirect3DPixelShader9* client, int lights);
+    struct LitPixelShadersBySurface
+    {
+        LitPixelShaders added;
+        LitPixelShaders shadowed;
+    };
+
+    static void ReleaseAll(LitPixelShadersBySurface& shaders);
+    SurfaceVertexShader VertexShaderFor(IDirect3DDevice9* dev, IDirect3DVertexShader9* client);
+    IDirect3DPixelShader9* PixelShaderFor(IDirect3DDevice9* dev, IDirect3DPixelShader9* client,
+                                          uint32_t surfaceTexcoord, int lights);
     void NoteRefusal(const char* shader, const std::vector<uint32_t>& tokens, const std::string& reason);
 
-    std::unordered_map<IDirect3DVertexShader9*, IDirect3DVertexShader9*> m_vertexShaders;
-    std::unordered_map<IDirect3DPixelShader9*, LitPixelShaders> m_pixelShaders;
+    std::unordered_map<IDirect3DVertexShader9*, SurfaceVertexShader> m_vertexShaders;
+    std::unordered_map<IDirect3DPixelShader9*, LitPixelShadersBySurface> m_pixelShaders;
     std::unordered_set<std::string> m_loggedRefusals;
     IDirect3DVertexShader9* m_clientVertexShader = nullptr;
     IDirect3DPixelShader9* m_clientPixelShader = nullptr;

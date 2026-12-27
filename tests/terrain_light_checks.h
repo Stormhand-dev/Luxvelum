@@ -10,6 +10,8 @@ using shader_interpreter::Value;
 constexpr uint32_t kPositionUsage = 0;
 constexpr uint32_t kNormalUsage = 3;
 constexpr uint32_t kTexcoordUsage = 5;
+constexpr uint32_t kThirdTexcoordOutput = 3;
+constexpr uint32_t kLastClientOutput = 10;
 constexpr float kTorchAttenuation[3] = {0.0f, 0.7f, 0.03f};
 
 uint32_t Bytes(const std::vector<uint32_t>& tokens)
@@ -17,43 +19,68 @@ uint32_t Bytes(const std::vector<uint32_t>& tokens)
     return static_cast<uint32_t>(tokens.size() * sizeof(uint32_t));
 }
 
-std::vector<uint32_t> ClientTerrainVertexShader()
+enum class SurfaceTexcoord
 {
+    LayerUv,
+    ViewPosition,
+};
+
+std::vector<uint32_t> ClientTerrainVertexShader(SurfaceTexcoord third)
+{
+    const bool shadowed = third == SurfaceTexcoord::ViewPosition;
     std::vector<uint32_t> head = {kVertexShader30Version};
     Declare(head, kPositionUsage, 0, kInput, 0, 0xF);
     Declare(head, kNormalUsage, 0, kInput, 1, 0xF);
     Declare(head, kPositionUsage, 0, kOutput, 0, 0xF);
     Declare(head, kColourUsage, 0, kOutput, 1, 0xF);
     Declare(head, kFogUsage, 0, kOutput, 2, 0x1);
-    return Ended(head, "mul r0, c1, v0.y\n"
-                       "mad r0, v0.x, c0, r0\n"
-                       "mad r0, v0.z, c2, r0\n"
-                       "add r0, r0, c3\n"
-                       "mov o0, r0\n"
-                       "mad r1.x, r0.z, c12.x, c12.y\n"
-                       "mov o2.x, r1.x\n"
-                       "mul r1.xyz, c1, v1.y\n"
-                       "mad r1.xyz, v1.x, c0, r1\n"
-                       "mad r1.xyz, v1.z, c2, r1\n"
-                       "dp3_sat r1.x, c24, r1\n"
-                       "mov r2.xyz, c26\n"
-                       "mad r1.xyz, r2, r1.x, c25\n"
-                       "add r1.xyz, r1, c29\n"
-                       "add r1.xyz, r1, c249\n"
-                       "mul o1.xyz, r1, c8.z\n"
-                       "mov o1.w, c8.y\n");
+    Declare(head, kTexcoordUsage, 3, kOutput, kThirdTexcoordOutput, shadowed ? 0x7 : 0x3);
+    if (shadowed)
+        for (uint32_t output = kThirdTexcoordOutput + 1; output <= kLastClientOutput; ++output)
+            Declare(head, kTexcoordUsage, output, kOutput, output, 0xF);
+    const std::string position = "mul r0, c1, v0.y\n"
+                                 "mad r0, v0.x, c0, r0\n"
+                                 "mad r0, v0.z, c2, r0\n"
+                                 "add r0, r0, c3\n"
+                                 "mov o0, r0\n";
+    const std::string texcoord = shadowed ? "mov o3.xyz, r0\n" : "mov o3.xy, v0\n";
+    const std::string light = "mad r1.x, r0.z, c12.x, c12.y\n"
+                              "mov o2.x, r1.x\n"
+                              "mul r1.xyz, c1, v1.y\n"
+                              "mad r1.xyz, v1.x, c0, r1\n"
+                              "mad r1.xyz, v1.z, c2, r1\n"
+                              "dp3_sat r1.x, c24, r1\n"
+                              "mov r2.xyz, c26\n"
+                              "mad r1.xyz, r2, r1.x, c25\n"
+                              "add r1.xyz, r1, c29\n"
+                              "add r1.xyz, r1, c249\n"
+                              "mul o1.xyz, r1, c8.z\n"
+                              "mov o1.w, c8.y\n";
+    return Ended(head, position + texcoord + light);
 }
 
 std::vector<uint32_t> ClientTerrainPixelShader()
 {
     std::vector<uint32_t> head = {kPixelShader30Version};
-    Declare(head, kColourUsage, 0, kInput, 0, 0xF);
-    Declare(head, kTexcoordUsage, 0, kInput, 1, 0x3);
+    Declare(head, kColourUsage, 0, kInput, 0, 0x7);
+    Declare(head, kTexcoordUsage, 3, kInput, 1, 0x3);
     Declare(head, kFogUsage, 0, kInput, 2, 0x1);
-    return Ended(head, "mul r0, v0, c5\n"
+    return Ended(head, "mul r0.xyz, v0, c5\n"
                        "add r1.xyz, r0, -c2\n"
-                       "mad r0.xyz, r1, v2.x, c2\n"
-                       "mov oC0, r0\n");
+                       "mad oC0.xyz, r1, v2.x, c2\n"
+                       "mov oC0.w, v1.x\n");
+}
+
+std::vector<uint32_t> ClientShadowedTerrainPixelShader()
+{
+    std::vector<uint32_t> head = {kPixelShader30Version};
+    Declare(head, kColourUsage, 0, kInput, 0, 0x7);
+    Declare(head, kTexcoordUsage, 4, kInput, 1, 0x3);
+    Declare(head, kFogUsage, 0, kInput, 2, 0x1);
+    return Ended(head, "mul r0.xyz, v0, c5\n"
+                       "add r1.xyz, r0, -c2\n"
+                       "mad oC0.xyz, r1, v2.x, c2\n"
+                       "mov oC0.w, v1.x\n");
 }
 
 void SetRow(Machine& machine, int row, float x, float y, float z, float w)
@@ -84,23 +111,33 @@ Machine TerrainVertex(const std::vector<uint32_t>& shader, float clientTorch)
     return machine;
 }
 
-void CheckTheVertexShaderHandsOverTheSurface()
+bool HandsOverTheSurface(SurfaceTexcoord third, uint32_t expectedTexcoord, uint32_t output)
 {
-    const std::vector<uint32_t> client = ClientTerrainVertexShader();
+    const std::vector<uint32_t> client = ClientTerrainVertexShader(third);
     const TerrainShader surface = WithSurfaceForLights(client.data(), Bytes(client));
     const Machine stock = TerrainVertex(client, 0.0f);
     const Machine lit = TerrainVertex(surface.tokens, 0.4f);
-    const float* position = lit.outputs[3].v;
+    const float* position = lit.outputs[output].v;
     const float* fogAndNormal = lit.outputs[2].v;
-    bool sameColour = true;
+    bool same = true;
     for (int i = 0; i < 4; ++i)
-        sameColour = sameColour && Near(stock.outputs[1].v[i], lit.outputs[1].v[i]);
-    Check(IsTerrainVertexShader(client.data(), Bytes(client)) && lit.unknown.empty() &&
-              Near(position[0], stock.outputs[0].v[0]) && Near(position[1], stock.outputs[0].v[1]) &&
-              Near(position[2], stock.outputs[0].v[2]) && Near(fogAndNormal[0], stock.outputs[2].v[0]) &&
-              Near(fogAndNormal[1], -0.6f) && Near(fogAndNormal[2], 0.8f) && Near(fogAndNormal[3], 0.0f),
-          "the terrain's vertex shader hands its view position and normal to the pixel shader");
-    Check(sameColour, "and leaves the client's own torches out of the vertex light, with sun and ambient unchanged");
+        same = same && Near(stock.outputs[1].v[i], lit.outputs[1].v[i]);
+    for (int i = 0; i < 2; ++i)
+        same = same && Near(stock.outputs[kThirdTexcoordOutput].v[i], lit.outputs[kThirdTexcoordOutput].v[i]);
+    return same && surface.surfaceTexcoord == expectedTexcoord &&
+           IsTerrainVertexShader(client.data(), Bytes(client)) && lit.unknown.empty() &&
+           Near(position[0], stock.outputs[0].v[0]) && Near(position[1], stock.outputs[0].v[1]) &&
+           Near(position[2], stock.outputs[0].v[2]) && Near(fogAndNormal[0], stock.outputs[2].v[0]) &&
+           Near(fogAndNormal[1], -0.6f) && Near(fogAndNormal[2], 0.8f) && Near(fogAndNormal[3], 0.0f);
+}
+
+void CheckTheVertexShaderHandsOverTheSurface()
+{
+    Check(HandsOverTheSurface(SurfaceTexcoord::LayerUv, kAddedSurfaceTexcoord, kThirdTexcoordOutput + 1),
+          "the terrain's vertex shader hands its view position and normal to the pixel shader, without the client's "
+          "own torches and with sun and ambient unchanged");
+    Check(HandsOverTheSurface(SurfaceTexcoord::ViewPosition, kShadowedSurfaceTexcoord, kThirdTexcoordOutput),
+          "the one for shadows, whose outputs are all taken, already hands over its position");
 }
 
 struct Ground
@@ -128,6 +165,8 @@ float ReferenceTorchLight(const TerrainLight& torch, const Ground& ground)
     return std::clamp(facing / distance, 0.0f, 1.0f) * window * window / weakening;
 }
 
+constexpr float kLayerUv[2] = {0.37f, 0.81f};
+
 Value DrawnGround(const std::vector<uint32_t>& shader, const Ground& ground, const TerrainChunkLights* lights)
 {
     Machine machine;
@@ -137,7 +176,7 @@ Value DrawnGround(const std::vector<uint32_t>& shader, const Ground& ground, con
         machine.inputs[2].v[i + 1] = 2.0f * ground.normal[i];
         machine.inputs[3].v[i] = ground.position[i];
     }
-    machine.inputs[0].v[3] = 1.0f;
+    std::memcpy(machine.inputs[1].v, kLayerUv, sizeof(kLayerUv));
     machine.inputs[2].v[0] = 0.75f;
     SetRow(machine, 5, 1.6f, 1.2f, 0.8f, 1.0f);
     SetRow(machine, 2, 0.2f, 0.3f, 0.4f, 0.0f);
@@ -150,7 +189,7 @@ Value DrawnGround(const std::vector<uint32_t>& shader, const Ground& ground, con
 void CheckThePixelShaderAddsTheTorches()
 {
     const std::vector<uint32_t> client = ClientTerrainPixelShader();
-    const TerrainShader lit = WithTerrainLights(client.data(), Bytes(client), 4);
+    const TerrainShader lit = WithTerrainLights(client.data(), Bytes(client), kAddedSurfaceTexcoord, 4);
     TerrainChunkLights torches;
     torches.count = 2;
     torches.lights[0] = {{2.0f, 3.0f, 11.0f}, 1.0f / 900.0f, {1.2f, 0.8f, 0.3f}, 0.0f, {0.0f, 0.7f, 0.03f}, 0.0f};
@@ -191,22 +230,30 @@ void CheckOtherShadersStayAsTheyAre()
     Declare(crowded, kColourUsage, 0, kInput, 0, 0xF);
     Declare(crowded, kFogUsage, 0, kInput, 9, 0x1);
     crowded = Ended(crowded, "mul r0, v0, v9.x\nmov oC0, r0\n");
+    const std::vector<uint32_t> layered = ClientTerrainPixelShader();
     Check(!IsTerrainVertexShader(model.data(), Bytes(model)) &&
               WithSurfaceForLights(model.data(), Bytes(model)).tokens.empty() &&
-              WithTerrainLights(unlit.data(), Bytes(unlit), 4).tokens.empty() &&
-              WithTerrainLights(crowded.data(), Bytes(crowded), 4).tokens.empty(),
+              WithTerrainLights(unlit.data(), Bytes(unlit), kAddedSurfaceTexcoord, 4).tokens.empty() &&
+              WithTerrainLights(crowded.data(), Bytes(crowded), kAddedSurfaceTexcoord, 4).tokens.empty() &&
+              WithTerrainLights(layered.data(), Bytes(layered), kShadowedSurfaceTexcoord, 4).tokens.empty(),
           "shaders that are not the terrain's, or have no room left, stay as they are");
+}
+
+bool PairAcceptedByMicrosoft(SurfaceTexcoord third, const std::vector<uint32_t>& pixel)
+{
+    const std::vector<uint32_t> vertex = ClientTerrainVertexShader(third);
+    const TerrainShader surface = WithSurfaceForLights(vertex.data(), Bytes(vertex));
+    const TerrainShader lit =
+        WithTerrainLights(pixel.data(), Bytes(pixel), surface.surfaceTexcoord, kMaxTerrainLights);
+    return shader_interpreter::AcceptedByMicrosoft(surface.tokens) &&
+           shader_interpreter::AcceptedByMicrosoft(lit.tokens);
 }
 
 void CheckTheTerrainShadersAreValid()
 {
-    const std::vector<uint32_t> vertex = ClientTerrainVertexShader();
-    const std::vector<uint32_t> pixel = ClientTerrainPixelShader();
-    const TerrainShader surface = WithSurfaceForLights(vertex.data(), Bytes(vertex));
-    const TerrainShader lit = WithTerrainLights(pixel.data(), Bytes(pixel), kMaxTerrainLights);
-    Check(shader_interpreter::AcceptedByMicrosoft(surface.tokens) &&
-              shader_interpreter::AcceptedByMicrosoft(lit.tokens),
-          "Microsoft's shader validator accepts the terrain's shaders with all twelve lights");
+    Check(PairAcceptedByMicrosoft(SurfaceTexcoord::LayerUv, ClientTerrainPixelShader()) &&
+              PairAcceptedByMicrosoft(SurfaceTexcoord::ViewPosition, ClientShadowedTerrainPixelShader()),
+          "Microsoft's shader validator accepts the terrain's shaders with twelve lights, with shadows and without");
 }
 
 LocalPointLight Torch(float x, float y, float z, float brightness = 1.6f)

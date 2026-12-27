@@ -1192,25 +1192,31 @@ surface with `k²(3 − 2k)`: the opacity for blends by alpha, the colour toward
 tint and toward grey for a doubled tint. Afterwards the client's shader and c30 return. A pixel shader without the fog
 input, a vertex shader that does not read c30, or an unblended draw stays as it is, and the log names each reason once.
 Particles drawn before the early composite, such as those under water, keep their hard edges. The splice is checked by
-interpreting it against the client's formula and by Microsoft's shader validator.
+interpreting it against the client's formula, and Microsoft's shader validator accepts it on all 448 variants of the
+stock client's model pixel shaders (`Combiners_*.bls`).
 
 ### Torches on the ground
 
 The client lights the terrain at its vertices, 4 yd apart, by the three point lights nearest to a map chunk of 33 yd;
 the patch "more lights" of St0ny's AIO WoW EXE Patcher raises that to eight (c28..c36 and c236..c250). Two chunks that
 choose different lights meet in a hard edge, as at Light's Hope Chapel. `TerrainLighting` replaces both shaders of a
-terrain draw. The vertex shader, all 128 variants of which have the same two steps (the view position after
-`add rP, rP, c3`, the normal in `dp3 rX, c24, rN`), hands position and normal on in `texcoord7` and in the free
-components of the fog output, and its light colours read as black. The pixel shader takes the vertex colour, adds up to
-twelve lights by the client's formula, `sat(N·L) · colour / (a0 + a1·d + a2·d²)`, halved like the vertex colour, and
-stops at the client's brightest. Each light fades to nothing at its reach, `(1 − (d/reach)⁴)²`, where the client's light
-would fall to 1/24, at most 45 yd. Lights within 2.5 yd of each other and alike count as one, as Project Reforged's
-torches come in pairs. The lights are read once a frame from the client's light table, and each chunk takes the
-strongest twelve for its bounding sphere. In a check with a torch on a chunk border the client's choice steps by 0.65 of
-full light, this one by nothing. Buildings and models keep the client's lighting.
+terrain draw. The vertex shader hands the normal on in the free components of the fog output and the view position in
+`texcoord7`, and its light colours read as black. The pixel shader takes the vertex colour, adds up to twelve lights
+by the client's formula, `sat(N·L) · colour / (a0 + a1·d + a2·d²)`, halved like the vertex colour, and stops at the
+client's brightest. Each light fades to nothing at its reach, `(1 − (d/reach)⁴)²`, where the client's light would fall
+to 1/24, at most 45 yd. Lights within 2.5 yd of each other and alike count as one, as Project Reforged's torches come
+in pairs. The lights are read once a frame from the client's light table, and each chunk takes the strongest twelve
+for its bounding sphere. In a check with a torch on a chunk border the client's choice steps by 0.65 of full light,
+this one by nothing. Buildings and models keep the client's lighting.
 
-The pixel shaders of the terrain were not read when this was written: the splice relies on their colour, fog and
-`texcoord3` inputs and refuses anything else, with the tokens in the log.
+The client's shaders set the layout (the vs_3_0 and ps_3_0 `Terrain*.bls` of the stock client and of St0ny's patch,
+which the owner sent on 2026-12-27). All 128 vertex variants have the same two steps, the view position after `add rP,
+rP, c3` and the normal in `dp3 rX, c24, rN`. The 64 for shadows use all eleven outputs but already write the view
+position to `texcoord3`, which none of the shadow pixel shaders reads; in the other 64 `texcoord3` holds the
+coordinates of a texture layer, so the pixel shader takes the position from the texcoord its vertex shader names. The
+pixel shaders read the vertex light as `v0.xyz` and double it. Microsoft's validator accepts the spliced form of all
+128 vertex and all 292 pixel shaders with fog, with four and with twelve lights. A shader built otherwise is refused,
+with its tokens in the log.
 
 ## Engine inputs
 
