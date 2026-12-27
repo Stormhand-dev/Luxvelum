@@ -248,10 +248,10 @@ void CheckPlaguelandsNoiseIsSmallAndSlow(const FogData& data)
         speeds[octave] = std::hypot(noise.velocity[octave][0], noise.velocity[octave][1], noise.velocity[octave][2]);
     std::printf("     Eastern Plaguelands ground fog in clear weather: tiles %.0f/%.0f yd, drift %.1f/%.1f yd/s\n",
                 noise.tileYards[0], noise.tileYards[1], speeds[0], speeds[1]);
-    Check(resolved && noise.presence == 1.0f && Near(noise.tileYards[0], 50.0f) && Near(noise.tileYards[1], 100.0f) &&
-              std::fabs(speeds[0] - 4.24f) < 0.01f && std::fabs(speeds[1] - 1.41f) < 0.01f,
+    Check(resolved && noise.presence == 1.0f && Near(noise.tileYards[0], 100.0f) && Near(noise.tileYards[1], 200.0f) &&
+              std::fabs(speeds[0] - 11.31f) < 0.01f && std::fabs(speeds[1] - 14.14f) < 0.01f,
           "column 27 is the noise's speed and column 28 its tile, as Forever packs them: the Plaguelands' ground fog "
-          "drifts slowly in patches of tens of yards");
+          "drifts in patches of a hundred yards");
 }
 
 double PositiveFraction(double value)
@@ -330,6 +330,7 @@ double HyjalStormBlendPath(const FogData& data, double clearSeconds, float* tile
     AuthoredNoiseScroll scroll;
     double coordinates[kAuthoredNoiseOctaves][3] = {};
     double path[kAuthoredNoiseOctaves][3] = {};
+    bool patchesWereVisible = false;
     for (int step = -1; step <= kWeatherBlendSteps; ++step)
     {
         const float storm = static_cast<float>(std::max(step, 0)) / kWeatherBlendSteps;
@@ -339,6 +340,7 @@ double HyjalStormBlendPath(const FogData& data, double clearSeconds, float* tile
         scroll.Advance(params, hyjal.camPos, step < 0 ? clearSeconds : kWeatherBlendStepSeconds);
         LayerNoiseRegisters registers[kSceneLayers];
         scroll.Registers(params, registers);
+        const bool patchesVisible = params.noise[0].alpha > 0.0f;
         for (int octave = 0; octave < kAuthoredNoiseOctaves; ++octave)
         {
             const float* uploaded = registers[0].octaveOffsetAndInverseTile[octave];
@@ -346,11 +348,12 @@ double HyjalStormBlendPath(const FogData& data, double clearSeconds, float* tile
             for (int axis = 0; axis < 3; ++axis)
             {
                 const double coordinate = UploadedTileCoordinate(uploaded, pointNearCamera, axis);
-                if (step >= 0)
+                if (step >= 0 && patchesWereVisible && patchesVisible)
                     path[octave][axis] += CircularDistance(coordinates[octave][axis], coordinate);
                 coordinates[octave][axis] = coordinate;
             }
         }
+        patchesWereVisible = patchesVisible;
     }
     double longest = 0.0;
     for (const auto& octave : path)
@@ -371,8 +374,8 @@ void CheckStormKeepsTheScrollAcrossTileBlends(const FogData& data)
     Check(tiles[0] != tiles[2] || tiles[1] != tiles[3], "Hyjal's clear and storm haze noise differ in tile size");
     Check(afterASecond < kMaxBlendPathTiles && std::fabs(afterAnHour - afterASecond) < kPathGrowthTolerance &&
               std::fabs(afterThreeHours - afterASecond) < kPathGrowthTolerance,
-          "a weather blend between noise tiles moves the pattern near the camera by a bounded amount that does not "
-          "grow with the time the noise has scrolled");
+          "a weather blend between noise tiles moves the visible pattern near the camera by a bounded amount that does "
+          "not grow with the time the noise has scrolled");
 }
 
 using VolumeTexel = BYTE (*)(UINT, UINT, UINT);

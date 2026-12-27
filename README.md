@@ -932,9 +932,9 @@ is the same without the probes, and the loader rejects any other format. The lay
 speed, by which its direction is multiplied to give yd/s, and c28[i] its tile in hundreds of yards; c24 is carried raw
 and unused. c27 and c28 were read the other way round, as CoAVolFog had them, until v1.5.2. The modern client's layer
 packer has `velocity = direction·F027` and `scale = 1/(100·F028)`, and the values agree: the swap made storm patches up
-to thousands of yards wide, while read rightly the Eastern Plaguelands' ground fog has tiles of 50 and 100 yd drifting
-at 4.2 and 1.4 yd/s. The packer also folds the noise amount as `(w − 0.5)/0.5` of the layer's weight for the three
-heaviest layers, where the blend here keeps the share of the weight that carries noise.
+to thousands of yards wide, while read rightly the Eastern Plaguelands' ground fog has tiles of 100 and 200 yd drifting
+at 11 and 14 yd/s (50 and 100 yd at 4.2 and 1.4 yd/s in build 70009). The packer also folds the noise amount as
+`(w − 0.5)/0.5` of the layer's weight, which the blend here follows (see Layer fold).
 `LightData.ColorGradingFileDataID` names
 a 32³ LUT; every LUT placed lights reach applies one curve alike to R, G and B, so the file keeps 32 codes per LUT and
 the converter fails otherwise (`DarkerColorGradingFileDataID` is left out). The curve is interpolated between the
