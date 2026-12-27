@@ -15,6 +15,7 @@
 #include "ps_vw_shade_mid.h"
 #include "ps_vw_underwater.h"
 #include "vs_fullscreen.h"
+#include "underwater_edges.h"
 #include "water_foam_strength.h"
 #include "water_glint.h"
 
@@ -1437,8 +1438,10 @@ bool WaterRenderer::SimulateRipples(IDirect3DDevice9* dev, double seconds)
     m_rippleMapId = m_in.mapId;
     m_contacts.Update(m_water.contacts, seconds);
     m_summaryContacts = std::max(m_summaryContacts, m_contacts.Contacts());
+    m_summaryRain = std::max(m_summaryRain, m_water.rainIntensity);
+    const float rain = RainRingStrength(m_water.rainIntensity, m_cfg.waterRain);
     const bool supported = m_ripples.Supported(dev);
-    if (!m_ripples.Running() && !m_contacts.Emitting())
+    if (!m_ripples.Running() && !m_contacts.Emitting() && rain <= 0.0f)
     {
         m_ripplesAvailable = m_ripplesAvailable && supported;
         return false;
@@ -1463,8 +1466,10 @@ bool WaterRenderer::SimulateRipples(IDirect3DDevice9* dev, double seconds)
     WaterRippleDisturbance disturbances[kMaxWaterRippleDisturbances];
     for (int step = 0; step < schedule.steps; ++step)
     {
-        const uint32_t count =
+        uint32_t count =
             m_contacts.TakeDisturbances(schedule.stepSeconds[step], disturbances, kMaxWaterRippleDisturbances);
+        count += m_rain.TakeDrops(rain, centre, texels * kWaterRippleTexelYards, disturbances + count,
+                                  kMaxWaterRippleDisturbances - count);
         m_ripples.Step(dev, centre, disturbances, count);
     }
     m_summaryRippleTexels = std::max(m_summaryRippleTexels, texels);
@@ -1835,6 +1840,7 @@ void WaterRenderer::DrawUnderwaterMedium(IDirect3DDevice9* dev, IDirect3DSurface
     ShadingConstants constants;
     FillClassConstants(constants, preset, waterClass, WaterSeconds());
     constants.reflectionFog = m_reflectionFog;
+    constants.glintShadow.x = UnderwaterEdgeShade(m_in.liquidDepthBelow, m_cfg.underwaterEdges);
     constants.glintShadow.z = zoneFog ? 1.0f : std::max(m_cfg.underwaterBrightness, 0.0f) * kLiquidMaterialLight;
     constants.glintShadow.w = std::max(m_in.liquidDepthBelow, 0.0f);
     constants.rippleFade.w = std::max(m_cfg.underwaterSun, 0.0f) * kLiquidMaterialSun;
@@ -2025,11 +2031,13 @@ void WaterRenderer::LogSummaryWhenDue(IDirect3DDevice9* dev)
         std::snprintf(waves, sizeof(waves), "%d (%d tiles)", m_summaryWaveResolution, m_summaryWaveTiles);
     char ripples[kSummaryTextSize] = "off";
     if (m_summaryRippleTexels > 0)
-        std::snprintf(ripples, sizeof(ripples), "%d at %.3f yd, %.0f Hz, up to %u contacts, %u steps dropped",
-                      m_summaryRippleTexels, kWaterRippleTexelYards, kWaterRippleStepsPerSecond, m_summaryContacts,
+        std::snprintf(ripples, sizeof(ripples),
+                      "%d at %.3f yd, %.0f Hz, up to %u contacts, rain %.2f, %u steps dropped", m_summaryRippleTexels,
+                      kWaterRippleTexelYards, kWaterRippleStepsPerSecond, m_summaryContacts, m_summaryRain,
                       m_summaryDroppedSteps);
     else if (m_cfg.waterRipples > 0.0f)
-        std::snprintf(ripples, sizeof(ripples), "idle, up to %u contacts", m_summaryContacts);
+        std::snprintf(ripples, sizeof(ripples), "idle, up to %u contacts, rain %.2f", m_summaryContacts,
+                      m_summaryRain);
     char types[kSummaryTextSize] = "";
     const std::vector<WaterPreset>& presets = GlobalWaterData().Presets();
     for (size_t region = 0; region < presets.size() && region < kMaxRegionPresets; ++region)
@@ -2050,6 +2058,7 @@ void WaterRenderer::LogSummaryWhenDue(IDirect3DDevice9* dev)
     m_summaryWaveTiles = 0;
     m_summaryRippleTexels = 0;
     m_summaryContacts = 0;
+    m_summaryRain = 0.0f;
     m_summaryDroppedSteps = 0;
 }
 

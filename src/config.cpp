@@ -138,9 +138,11 @@ const FloatSetting kWaterFloatSettings[] = {
     {"WaterZoneColors", &Config::waterZoneColors, 0.0f, 1.0f},
     {"WaterFlow", &Config::waterFlow, 0.0f, 2.0f},
     {"WaterRipples", &Config::waterRipples, 0.0f, 2.0f},
+    {"WaterRain", &Config::waterRain, 0.0f, 4.0f},
     {"UnderwaterDensity", &Config::underwaterDensity, 0.0f, 4.0f},
     {"UnderwaterBrightness", &Config::underwaterBrightness, 0.0f, 4.0f},
     {"UnderwaterSun", &Config::underwaterSun, 0.0f, 4.0f},
+    {"UnderwaterEdges", &Config::underwaterEdges, 0.0f, 2.0f},
 };
 
 const BoolSetting kBoolSettings[] = {

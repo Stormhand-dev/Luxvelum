@@ -9,6 +9,7 @@
 #include "water_data.h"
 #include "water_fft.h"
 #include "water_flow.h"
+#include "water_rain.h"
 #include "water_regions.h"
 #include "water_ripples.h"
 #include "water_types.h"
@@ -304,9 +305,11 @@ private:
     int m_summaryWaveTiles = 0;
     int m_summaryRippleTexels = 0;
     uint32_t m_summaryContacts = 0;
+    float m_summaryRain = 0.0f;
     uint32_t m_summaryDroppedSteps = 0;
     double m_lastSeconds = -1.0;
     WaterRipples m_ripples;
+    WaterRain m_rain;
     WaterContactTracker m_contacts;
     Float4 m_rippleWindow = {};
     Float4 m_rippleShape = {};

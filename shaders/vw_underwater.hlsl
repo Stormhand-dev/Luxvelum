@@ -16,6 +16,8 @@ static const float kGrazingUndersideShade = 0.25;
 static const float kUndersideShadeRise = 0.5;
 static const int kZoneFogSteps = 6;
 static const float kOpaqueWater = 1e-3;
+static const float kEdgeStart = 0.45;
+static const float kEdgeShade = 0.266;
 
 float UnderwaterLight()
 {
@@ -30,6 +32,19 @@ float DepthBelowSurface()
 float UnderwaterSun()
 {
     return cRippleFade.w;
+}
+
+float EdgeShadeAtDepth()
+{
+    return cGlintShadow.x;
+}
+
+float SceneLeftByTheEdges(float2 uv)
+{
+    float2 fromCentre = abs(uv * 2 - 1);
+    float2 edge = saturate((fromCentre - kEdgeStart) / (1 - kEdgeStart));
+    float outward = length(edge);
+    return 1 - saturate(kEdgeShade * outward * outward * outward * EdgeShadeAtDepth());
 }
 
 float3 SunInWater()
@@ -168,5 +183,6 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
         colour = ThroughWater(SurfaceFromBelow(pixel, worldRay, V, surfaceViewZ), V, surfaceViewZ * rayLength);
     else
         colour = ThroughWater(SceneAt(uv), V, viewZ * rayLength);
+    colour *= SceneLeftByTheEdges(uv);
     return float4(DitheredForDisplay(LinearToGamma(colour), pixel), 1);
 }

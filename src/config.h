@@ -112,11 +112,13 @@ struct Config
     float waterZoneColors = 0.5f;
     float waterFlow = 1.0f;
     float waterRipples = 0.5f;
+    float waterRain = 1.0f;
     bool waterClientSplashes = false;
     bool underwaterMedium = true;
     float underwaterDensity = 1.0f;
     float underwaterBrightness = 1.0f;
     float underwaterSun = 1.0f;
+    float underwaterEdges = 1.0f;
     bool underwaterBlur = false;
     int waterDebugView = 0;
 };

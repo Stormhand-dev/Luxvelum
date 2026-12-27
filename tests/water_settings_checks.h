@@ -1,6 +1,8 @@
 #pragma once
 
+#include "underwater_edges.h"
 #include "water_classify.h"
+#include "water_rain.h"
 
 namespace water_settings_checks
 {
@@ -87,10 +89,11 @@ bool SameWaterSettings(const Config& a, const Config& b)
            a.waterMoonGlint == b.waterMoonGlint && a.waterGlintWidth == b.waterGlintWidth &&
            a.waterClarity == b.waterClarity &&
            a.waterZoneColors == b.waterZoneColors && a.waterFlow == b.waterFlow && a.waterRipples == b.waterRipples &&
-           a.waterClientSplashes == b.waterClientSplashes && a.waterDebugView == b.waterDebugView &&
+           a.waterRain == b.waterRain && a.waterClientSplashes == b.waterClientSplashes &&
+           a.waterDebugView == b.waterDebugView &&
            a.underwaterMedium == b.underwaterMedium && a.underwaterDensity == b.underwaterDensity &&
            a.underwaterBrightness == b.underwaterBrightness && a.underwaterBlur == b.underwaterBlur &&
-           a.underwaterSun == b.underwaterSun;
+           a.underwaterSun == b.underwaterSun && a.underwaterEdges == b.underwaterEdges;
 }
 
 Config ShippedWaterTuning()
@@ -108,8 +111,10 @@ Config ShippedWaterTuning()
     tuned.waterZoneColors = 1.0f;
     tuned.waterRipples = 0.5f;
     tuned.underwaterDensity = 1.0f;
-    tuned.underwaterBrightness = 1.5f;
-    tuned.underwaterSun = 1.5f;
+    tuned.waterRain = 1.0f;
+    tuned.underwaterBrightness = 1.0f;
+    tuned.underwaterSun = 1.0f;
+    tuned.underwaterEdges = 1.0f;
     return tuned;
 }
 
@@ -157,6 +162,56 @@ void CheckSeaAndRiversFoamApart()
           "WaterFoam sets the sea's foam alone, and WaterRiverFoam that of rivers, lakes and indoor water");
 }
 
+void CheckEdgesDarkenWithTheDepth()
+{
+    const float shallow = UnderwaterEdgeShade(10.0f, 1.0f);
+    const float deep = UnderwaterEdgeShade(400.0f, 1.0f);
+    Check(UnderwaterEdgeShade(0.0f, 1.0f) == 0.0f && std::fabs(shallow - 0.1f) < 1e-5f && deep == 1.0f &&
+              UnderwaterEdgeShade(400.0f, 0.0f) == 0.0f && UnderwaterEdgeShade(-5.0f, 1.0f) == 0.0f,
+          "the screen's edges darken with the depth under water, fully from 100 yd down, and not at UnderwaterEdges=0");
+}
+
+bool FallsOnTheMap(const WaterRippleDisturbance& drop, float extent, const float centre[2])
+{
+    return std::fabs(drop.to[0] - centre[0]) <= 0.5f * extent && std::fabs(drop.to[1] - centre[1]) <= 0.5f * extent &&
+           drop.radius == kRainDropRadius && drop.amplitude < 0.0f && !drop.held;
+}
+
+void CheckRainFallsOnTheRippleMap()
+{
+    constexpr uint32_t kRoom = 48;
+    constexpr int kSteps = 300;
+    const float centre[2] = {-9000.0f, 400.0f};
+    const float extent = kWaterRippleTexels * kWaterRippleTexelYards;
+    WaterRain rain;
+    WaterRippleDisturbance drops[kRoom];
+    float fallen = 0.0f;
+    float usable = 0.0f;
+    float quadrant = 0.0f;
+    for (int step = 0; step < kSteps; ++step)
+    {
+        const uint32_t count = rain.TakeDrops(RainRingStrength(0.6f, 1.0f), centre, extent, drops, kRoom);
+        fallen += static_cast<float>(count);
+        for (uint32_t i = 0; i < count; ++i)
+            usable += FallsOnTheMap(drops[i], extent, centre) ? 1.0f : 0.0f;
+        for (uint32_t i = 0; i < count; ++i)
+            quadrant += drops[i].to[0] > centre[0] && drops[i].to[1] > centre[1] ? 1.0f : 0.0f;
+    }
+    const float expected = kRainDropsPerSquareYardStep * extent * extent * kSteps;
+    std::printf("     rain on the ripple map: %.1f drops a step over %.0f yd (expected %.1f), %.0f%% in one quarter\n",
+                fallen / kSteps, extent, expected / kSteps, 100.0f * quadrant / fallen);
+    Check(std::fabs(fallen - expected) < 2.0f && usable == fallen && quadrant > 0.2f * fallen &&
+              quadrant < 0.3f * fallen,
+          "in the rain drops fall evenly over the ripple map at Forever's rate, each a small dent that sends out a "
+          "ring");
+    Check(RainRingStrength(0.0f, 1.0f) == 0.0f && RainRingStrength(0.15f, 1.0f) == 0.0f &&
+              RainRingStrength(0.6f, 0.0f) == 0.0f && RainRingStrength(0.6f, 2.0f) == 2.0f &&
+              rain.TakeDrops(0.0f, centre, extent, drops, kRoom) == 0 &&
+              rain.TakeDrops(1.0f, centre, extent, drops, 3) == 3,
+          "without rain, in a drizzle below a fifth of its strength or with WaterRain=0 no drop falls, and the units' "
+          "own ripples keep their places");
+}
+
 void CheckShippedWaterSettings(const std::wstring& shippedIni)
 {
     ConfigStore store;
@@ -176,8 +231,9 @@ void CheckShippedWaterSettings(const std::wstring& shippedIni)
                                         "WaterSpecular=1.5", "WaterMoonGlint=4.8", "WaterClarity=1",
                                         "WaterZoneColors=1", "WaterFlow=1",      "WaterRipples=0.5",
                                         "WaterClientSplashes=0",
-                                        "UnderwaterMedium=1", "UnderwaterDensity=1", "UnderwaterBrightness=1.5",
-                                        "UnderwaterSun=1.5", "UnderwaterBlur=0",
+                                        "UnderwaterMedium=1", "UnderwaterDensity=1", "UnderwaterBrightness=1",
+                                        "UnderwaterSun=1", "UnderwaterEdges=1", "UnderwaterBlur=0",
+                                        "WaterRain=1",
                                         "WaterDebugView=0"};
     int found = 0;
     for (const char* shipped : shippedLines)
@@ -539,6 +595,8 @@ void CheckWaterSettings(const std::wstring& outDir, const std::wstring& shippedI
     CheckOverlayKeyReloadLogged(outDir, shippedIni);
     CheckWaterOnlyEditsKeepFogHistory();
     CheckSeaAndRiversFoamApart();
+    CheckEdgesDarkenWithTheDepth();
+    CheckRainFallsOnTheRippleMap();
     CheckShippedWaterSettings(shippedIni);
     CheckMoonGlintStrength();
     CheckGlintTakesTheDiscColour();

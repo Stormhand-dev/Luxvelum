@@ -587,6 +587,18 @@ bool AllCodeBytesMatch(const CodeBytes (&codes)[N], const char* what)
     return true;
 }
 
+constexpr uintptr_t kWeather = 0x00CD7544;
+constexpr uintptr_t kWeatherIntensity = 0x8;
+constexpr uintptr_t kWeatherRain = 0x13C;
+constexpr uintptr_t kWeatherDrawn = 0x194;
+
+const CodeBytes kWeatherLayout[] = {
+    {"weather object load", 0x0077F030, 6, {0x8B, 0x0D, 0x44, 0x75, 0xCD, 0x00}},
+    {"weather drawn check", 0x0078CA53, 7, {0x80, 0xBE, 0x94, 0x01, 0x00, 0x00, 0x00}},
+    {"weather rain load", 0x0078CA5C, 6, {0x8B, 0x8E, 0x3C, 0x01, 0x00, 0x00}},
+    {"weather intensity store", 0x007848BA, 3, {0xD9, 0x56, 0x08}},
+};
+
 enum class LayoutCheck
 {
     Unchecked,
@@ -602,6 +614,34 @@ bool LightRecordLayoutMatches()
         g_lightRecordLayout = AllCodeBytesMatch(kLightRecordStores, "water light colours") ? LayoutCheck::Matches
                                                                                              : LayoutCheck::Differs;
     return g_lightRecordLayout == LayoutCheck::Matches;
+}
+
+LayoutCheck g_weatherLayout = LayoutCheck::Unchecked;
+
+bool WeatherLayoutMatches()
+{
+    if (g_weatherLayout == LayoutCheck::Unchecked)
+        g_weatherLayout =
+            AllCodeBytesMatch(kWeatherLayout, "rain rings on the water") ? LayoutCheck::Matches : LayoutCheck::Differs;
+    return g_weatherLayout == LayoutCheck::Matches;
+}
+
+float ReadRainIntensity()
+{
+    if (!WeatherLayoutMatches())
+        return 0.0f;
+    __try
+    {
+        const uintptr_t weather = Read<uintptr_t>(kWeather);
+        if (!weather || !Read<uint8_t>(weather + kWeatherDrawn) || !Read<uintptr_t>(weather + kWeatherRain))
+            return 0.0f;
+        const float intensity = Read<float>(weather + kWeatherIntensity);
+        return std::isfinite(intensity) ? intensity : 0.0f;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return 0.0f;
+    }
 }
 
 bool SlotHolds(uintptr_t slot, uintptr_t expected)
@@ -1193,6 +1233,7 @@ bool BuildFrameInputs(FrameInputs& out, bool withPointLights, const PointLightUp
 bool BuildWaterInputs(WaterInputs& out)
 {
     out = {};
+    out.rainIntensity = ReadRainIntensity();
     return LightRecordLayoutMatches() && ReadWaterColors(out);
 }
 

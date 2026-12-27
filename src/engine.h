@@ -51,6 +51,7 @@ struct WaterInputs
     uint32_t oceanColors[kWaterColorPair];
     bool stockFogApplies;
     WaterContactFrame contacts;
+    float rainIntensity;
 };
 
 namespace engine

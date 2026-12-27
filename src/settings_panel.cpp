@@ -566,6 +566,9 @@ bool DrawWater(Config& c)
     changed |= Slider("Sun under water", c.underwaterSun, 0.0f, 4.0f, "%.2f",
                       "How strongly the sun or moon lights the water around you, on top of Brightness under water. "
                       "1 = as in the modern client, 0 = no glow");
+    changed |= Slider("Dark edges under water", c.underwaterEdges, 0.0f, 2.0f, "%.2f",
+                      "How much the edges of the screen darken the deeper you dive. 1 = as in the modern client, "
+                      "0 = none");
     changed |= Toggle("Client's blur under water", c.underwaterBlur,
                       "Keep the blur the old client lays over the screen while the camera is under water; the modern "
                       "client has none");
@@ -578,6 +581,9 @@ bool DrawWater(Config& c)
     changed |= Slider("Ripples", c.waterRipples, 0.0f, 2.0f, "%.2f",
                       "Wakes of players, creatures, pets and mounts in the water: a thin V behind a unit that runs or "
                       "swims, one ring as it starts or stops, a calm surface while it stands. 0.5 = default, 0 = none");
+    changed |= Slider("Rain on the water", c.waterRain, 0.0f, 4.0f, "%.2f",
+                      "Rings where raindrops fall on the water while it rains, on top of Ripples. 1 = as in the "
+                      "modern client, 0 = none");
     changed |= Toggle("Client splashes", c.waterClientSplashes,
                       "Keep the client's own flat splash and wake sprites while the ripples run; off hides them for "
                       "every unit, also those beyond the ripples' reach");
