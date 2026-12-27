@@ -970,10 +970,11 @@ placed light.
 
 Format 6 adds the light params with a picture or water of their own (since 2026-12-27, by the same tool from the same
 bake): `LightParams` fields 18 and 19, saturation and contrast in the units of Forever's sliders, and the water colours
-(see Places with their own water). In the Eastern Kingdoms and Kalimdor 88 lights raise the contrast in clear weather, by 2 to 25: Duskwood 25, Stormwind, Westfall, Tirisfal and Silverpine 20, the open world 15. Forever applies
-`1 + 0.005·contrast` as a power around 18% grey in linear light before its tone curve, and a storm does not change it.
-The DLL multiplies the power curve of the world image pass by it, around mid grey in display space (18% grey lies at
-0.46 there), and moves the colours from their luminance by `1 + 0.01·saturation` (`ZoneContrast`). The exposure of four
+(see Places with their own water). In the Eastern Kingdoms and Kalimdor 88 lights raise the contrast in clear weather,
+by 2 to 25: Duskwood 25, Stormwind, Westfall, Tirisfal and Silverpine 20, the open world 15. Forever applies `1 +
+0.005·contrast` as a power around 18% grey in linear light before its tone curve, and a storm does not change it. The
+DLL multiplies the power curve of the world image pass by it, around mid grey in display space (18% grey lies at 0.46
+there), and moves the colours from their luminance by `1 + 0.01·saturation` (`ZoneContrast`). The exposure of four
 lights and the colour filter of two belong to Forever's tone curve and are left out, and so is Forever's fade of the
 picture over the first 25 yd inside buildings.
 

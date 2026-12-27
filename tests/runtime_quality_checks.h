@@ -195,12 +195,12 @@ constexpr size_t kFogFixtureFirstLayerOffset = 4;
 constexpr size_t kFogFixtureLayerCountOffset = 2;
 constexpr size_t kFogFixtureGradingCurveOffset = 12;
 constexpr uint32_t kFogFixtureEarlierFormat = 3;
-constexpr uint32_t kFogFixtureFormatWithoutBandProbes = 4;
-constexpr size_t kFogFixtureBandProbeCountBytes = 4;
+constexpr uint32_t kFogFixtureFormatWithoutLooks = 5;
+constexpr size_t kFogFixtureCountBytes = sizeof(uint32_t);
 
 size_t FogFixtureHeaderBytes(const FogFixtureHeader& header)
 {
-    return sizeof(header) + (header.version == kFogFixtureFormatWithoutBandProbes ? 0 : kFogFixtureBandProbeCountBytes);
+    return sizeof(header) + (header.version == kFogFixtureFormatWithoutLooks ? 1 : 2) * kFogFixtureCountBytes;
 }
 
 template <typename T>
@@ -294,7 +294,7 @@ void CheckFogDataBounds(const std::wstring& outDir, const std::string& dataPath)
     const size_t logStart = ReadText(g_harnessLog).size();
     CheckRejectedFogFixture(fixture, bytes, "fogdata rejects the earlier format 3");
     const std::string logged = ReadText(g_harnessLog).substr(logStart);
-    Check(logged.find("is format 3, but this build reads formats 4 and 5; regenerate it") != std::string::npos,
+    Check(logged.find("is format 3, but this build reads formats 5 and 6; regenerate it") != std::string::npos,
           "a rejected fogdata format names both formats and the converter in the log");
     DeleteFileW(fixture.c_str());
 }
