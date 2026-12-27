@@ -4,8 +4,9 @@ Atmospheric Immersion for Project Reforged — WoW 3.3.5.
 
 Luxvelum is a fork of [CoAVolFog](https://github.com/jealous-sound/coa-vfog): volumetric fog and modern water for the
 Ascension/CoA 3.3.5a (build 12340) Direct3D 9 client. It installs as `Luxvelum.dll` next to `Wow.exe`, its settings
-`WTF\Luxvelum.ini` and its data `Data\Luxvelum\fogdata.bin`, `Data\Luxvelum\waterdata.bin`,
-`Data\Luxvelum\waterflow.bin`, `Data\Luxvelum\watertypes.bin` and `Data\Luxvelum\zones.ini`, and writes
+`WTF\Luxvelum.ini` and its data `Data\Luxvelum\fogdata.bin`, `Data\Luxvelum\fogvolumes.bin`,
+`Data\Luxvelum\waterdata.bin`, `Data\Luxvelum\waterflow.bin`, `Data\Luxvelum\watertypes.bin` and
+`Data\Luxvelum\zones.ini`, and writes
 `Logs\Luxvelum.log` (`CoAVolFog.*` before TEST Build-24-11, `Luxveil.*` in TEST Build-24-11 and 24-12, all next to
 `Wow.exe` in earlier packages); without a `WTF\Luxvelum.ini` it takes over an existing `Luxvelum.ini` next to `Wow.exe`,
 else `Luxveil.ini` or `CoAVolFog.ini`.
@@ -64,6 +65,12 @@ fog lights that flickered or went out:
   Every light scatters with one shared phase (`LocalLightPhase`), and one brighter than 1 keeps its intensity.
 - **Interior transitions**: the camera's native WMO blend reduces outdoor layers and sunlight while preserving
   the interior's native fog colour and range.
+- **Local fog banks** (`FogVolumes`, on by default): the 295 ellipsoids of fog the modern client keeps in single
+  places of the old world, such as the mist over the Loch and the smoke of the Burning Steppes (see Local fog banks).
+- **Soft particles** (`SoftParticles`, on by default): smoke, fire and other blended particles thin out over the last
+  half yard before a surface instead of cutting a hard line into it (see Soft particles).
+- **Torches on the ground** (`TerrainLights`, on by default): point lights light the terrain at every pixel instead of
+  at its vertices, with up to twelve lights on a map chunk (see Torches on the ground).
 - **Authored noise** (on in the shipped INI, off when the key is missing): drifting fog banks where the Classic
   layers carry the modern client's noise, mostly in storms (`ClassicNoise`).
 - **Density variation**: a two-octave field anchored in world space modulates the scene layers around their
@@ -1005,6 +1012,44 @@ takes an id between `+0x10` (lowest) and `+0x0C` (highest) and reads the record 
 `[+0x20 + (id − lowest)·4]`; a record is the file's: id, key count, 16 times, 16 colours at `+0x48`. The fog code calls
 it at `0x007EBF5D` with `ecx = 0x00AF49BC` and the id `params·18 − 17 + band`, the converter's numbering.
 
+### Local fog banks
+
+The modern client keeps fog of single places in `<map>_fogs.wdt`: `VFOG`, `VFEX` and `VFE2` records matched by an id,
+195 for the Eastern Kingdoms, 94 for Kalimdor and 7 for Alterac Valley in the 70862 build. All are ellipsoids. A
+colleague's port of that build, which he shared on 2026-12-26, holds the files and the meaning of their fields.
+`tools/convert_forever_fog_volumes.py` packs the 295 that have a size into `data/fogvolumes.bin`:
+
+```powershell
+python tools/convert_forever_fog_volumes.py <folder or zip> data/fogvolumes.bin
+```
+
+A volume's density per yard is `density · edge · height · near · far · noise`. With `p` the position in its turned
+box, −0.5..0.5 a side: `edge = sat(depth inside the ellipsoid / (largest side · fade / 2))^e`, `height = (1 −
+sat(((p.z + 1)/2 − low)/(high − low)))^h`, `near` and `far` fade it by the distance to the camera, and `noise` is the
+global fog's gradient noise in two octaves through the same contrast curve, with its own pivot and contrast. Its
+colour adds to the fog as emission; 34 volumes take a share of the light's colour 55, which `fogdata.bin` does not
+hold, and 17 the sky's fog colour, so both take the client's fog colour here. The sun-lit part of the colour, field
+57, is black in 98 % of the modern client's keys and left out.
+
+**Grids.** The march's 16 to 32 steps cannot hold dozens of volumes, so `FogVolumeBaker` adds them up in three grids of
+64 × 64 × 32 cells around the camera, 8, 18 and 40 yd a cell, the coarser ones averaged over up to 64 points a cell.
+They share one fp16 volume texture, rgb the emission and alpha the density. The first bake is whole (15 ms on one core
+for the 24 volumes of Hyjal, 4 ms in the Burning Steppes); later ones take 0.25 ms a frame behind the grids in use, once
+the camera has moved 4 yd or the client's fog colour has changed. The grids move by whole cells, so a volume keeps its
+values where it stands. Each step of the march reads them up to four times, 16 yd apart, from the finest grid that
+suits that spacing. Against the exact integral, a ray through the smoke column of the Barrens gives 0.70 to 0.73 of
+opacity instead of 0.74, one through Alterac Valley's mist 0.15 as it should.
+
+**Noise.** The nearest volume's noise drifts over all of them, since the grids cannot hold moving noise; each volume's
+density carries the mean of its own noise, and the noise is divided by the mean of the one drawn. It fades out and in
+over a second when another volume becomes the nearest.
+
+**Light.** The modern client keeps the colour of these volumes by day and night. With Project Reforged's darker nights
+that would glow, so the emission is scaled by the light of the hour: the client's ambient light plus half its direct
+light, in linear light, over 0.36 (a bright noon), 0.12 at least. This is a choice, not a recovered rule. Indoors the
+volumes thin as the outdoor fog does; under water and with `DataMode=0` there are none. See-through models and the
+reflections in the water do not see them.
+
 ## Forever water data
 
 `tools/convert_forever_water.py` converts the WoW Forever water kit (a folder or its zip: decoded `LiquidType`,
@@ -1132,6 +1177,37 @@ placement are checked offline; the look is not compared with a capture of Foreve
   would otherwise block the next `Reset`.
 - **Overlay.** When a fog device is created, the device window's procedure is chained so the settings window
   sees input first, and the wrapper's `Present` draws the window over the finished frame.
+
+### Soft particles
+
+The client draws its particles with vertex shaders that write the fog factor from vertex constant c30 (see M2 fog
+setter) and pixel shaders that blend with it. For each blended particle draw after the early composite, `SoftParticles`
+puts `(−1/16384, 1, 1, 0)` into c30, so the fog factor carries the view depth, and binds the client's own pixel shader
+with two blocks spliced into its tokens. The first works the client's fog factor out from the real c30; the second
+compares the depth with the scene's, the copy the fog has just taken, and fades the last `SoftParticles` yards before a
+surface with `k²(3 − 2k)`: the opacity for blends by alpha, the colour toward black for added light, toward white for a
+tint and toward grey for a doubled tint. Afterwards the client's shader and c30 return. A pixel shader without the fog
+input, a vertex shader that does not read c30, or an unblended draw stays as it is, and the log names each reason once.
+Particles drawn before the early composite, such as those under water, keep their hard edges. The splice is checked by
+interpreting it against the client's formula and by Microsoft's shader validator.
+
+### Torches on the ground
+
+The client lights the terrain at its vertices, 4 yd apart, by the three point lights nearest to a map chunk of 33 yd;
+the patch "more lights" of St0ny's AIO WoW EXE Patcher raises that to eight (c28..c36 and c236..c250). Two chunks that
+choose different lights meet in a hard edge, as at Light's Hope Chapel. `TerrainLighting` replaces both shaders of a
+terrain draw. The vertex shader, all 128 variants of which have the same two steps (the view position after
+`add rP, rP, c3`, the normal in `dp3 rX, c24, rN`), hands position and normal on in `texcoord7` and in the free
+components of the fog output, and its light colours read as black. The pixel shader takes the vertex colour, adds up to
+twelve lights by the client's formula, `sat(N·L) · colour / (a0 + a1·d + a2·d²)`, halved like the vertex colour, and
+stops at the client's brightest. Each light fades to nothing at its reach, `(1 − (d/reach)⁴)²`, where the client's light
+would fall to 1/24, at most 45 yd. Lights within 2.5 yd of each other and alike count as one, as Project Reforged's
+torches come in pairs. The lights are read once a frame from the client's light table, and each chunk takes the
+strongest twelve for its bounding sphere. In a check with a torch on a chunk border the client's choice steps by 0.65 of
+full light, this one by nothing. Buildings and models keep the client's lighting.
+
+The pixel shaders of the terrain were not read when this was written: the splice relies on their colour, fog and
+`texcoord3` inputs and refuses anything else, with the tokens in the log.
 
 ## Engine inputs
 
@@ -1328,6 +1404,17 @@ Engine notes behind the code:
   E9`) and the exponent (`0x87328C D9 45 10`). The client's M2 and WMO shaders fog by planar view depth, `oFog =
   min(pow(max(c30.x·z + c30.y, 0), c30.z), 1)`, blending `lerp(c2, colour, fog)`. c2.w is the alpha-test reference,
   so the DLL changes the colour only through the setter's argument; each WMO render resets its fog cache.
+- Particle draws. `0x97A580` (`55 8B EC 83 EC 50 83 3D 30 D5 B2 00 00`, `ret 0x10`) sets the buffers and draws one
+  emitter's particles; its two calls are `0x8210EB E8 90 94 15 00` in the M2 scene's particle element (after the batch
+  fog at `0x8210CD`) and `0x97E8A8 E8 D3 BC FF FF`. The DLL marks the draws made inside it. The vertex shaders
+  `CDiffuse_T1` it uses fog by c30 in all 90 variants.
+- Terrain shader set-up. `0x7D0050` (cdecl: render chunk, layers, specular) clears a light list for the chunk's sphere
+  at `+0x24` (`0x7D0072 8D 56 24`), fills it from the light table, writes three lights to c28..c36 at `0xD25260`
+  (positions minus the origin at `0xCD8F5C`, `0x7D00EC D8 25 5C 8F CD 00`; the first one's w is 1 when there is one),
+  picks the shader and uploads c0..c36 from `0xD250A0` (`0x7D02A0 6A 25 68 A0 50 D2 00`). c0..c2 turn world into view,
+  c3 moves it, c24 is the sun's direction. It is called at `0x7D2167`, `0x7D235C`, `0x7D25E7`, `0x7D2781`, `0x7D2F61`
+  and `0x7D3305`. The owner's exe carries the "more lights" patch, whose jump at `0x7D0292` uploads five more lights
+  to c236..c250.
 - Weather fog. `0x78AE20` draws weather either with its own grey fog and a vertex fade (`0x78A7C7`) or with the Gx
   fog set to 0x80808080 from 70 yd (`0x7893B5`) to 75 yd (`0x7893C6`); no weather draw reads the zone fog.
 - Extensions.dll. Ascension's Extensions.dll (TimeDateStamp `0x6ABAD5C2`, read statically) detours the glare pass
@@ -1600,9 +1687,10 @@ cmake --build build --config Release
 ```
 
 Outputs in `build/Release`: `Luxvelum.dll`, the optional `version.dll` loader and `vfog_harness.exe`, laid out like a
-client folder with `Luxvelum.ini` copied into `WTF` and `fogdata.bin`, `waterdata.bin`, `waterflow.bin`,
-`watertypes.bin` and `zones.ini` into `Data\Luxvelum` on every build, also of `--target Luxvelum` alone and when only
-the INI or a data file has changed. The DLL the harness loads reads them there and writes `Logs\Luxvelum.log`.
+client folder with `Luxvelum.ini` copied into `WTF` and `fogdata.bin`, `fogvolumes.bin`, `waterdata.bin`,
+`waterflow.bin`, `watertypes.bin` and `zones.ini` into `Data\Luxvelum` on every build, also of `--target Luxvelum`
+alone and when only the INI or a data file has changed. The DLL the harness loads reads them there and writes
+`Logs\Luxvelum.log`.
 
 ### Download a CI build
 
@@ -1612,11 +1700,12 @@ push to `main` (including merged pull requests), on pull requests targeting `mai
 merged into `main`; select a branch to rebuild that revision.
 
 Open a successful run and download its `Luxvelum-Win32-<commit>` artifact under **Artifacts**. GitHub supplies a ZIP
-containing `Luxvelum.dll`, `WTF/Luxvelum.ini`, `Data/Luxvelum/fogdata.bin`, `Data/Luxvelum/waterdata.bin`,
-`Data/Luxvelum/waterflow.bin`, `Data/Luxvelum/watertypes.bin`, `Data/Luxvelum/zones.ini`, the README, licenses and a
-`BUILD.txt` identifying the commit and validation. Artifacts are kept for 30 days; rerun the workflow to rebuild an
-expired download. Pull-request artifacts are builds of GitHub's proposed merge revision. The optional `version.dll`
-loader comes with the licence as a second artifact, `Luxvelum-version-dll-Win32-<commit>`.
+containing `Luxvelum.dll`, `WTF/Luxvelum.ini`, `Data/Luxvelum/fogdata.bin`, `Data/Luxvelum/fogvolumes.bin`,
+`Data/Luxvelum/waterdata.bin`, `Data/Luxvelum/waterflow.bin`, `Data/Luxvelum/watertypes.bin`,
+`Data/Luxvelum/zones.ini`, the README, licenses and a `BUILD.txt` identifying the commit and validation. Artifacts are
+kept for 30 days; rerun the workflow to rebuild an expired download. Pull-request artifacts are builds of GitHub's
+proposed merge revision. The optional `version.dll` loader comes with the licence as a second artifact,
+`Luxvelum-version-dll-Win32-<commit>`.
 
 On a push to the release branch `reforged-main`, and on a manual run of that branch, a second job publishes the same
 files as a GitHub release `v<version>` titled `Luxvelum v<version> (reforged-main <commit>)`, `<version>` being the
@@ -1703,33 +1792,34 @@ It also times the harbour in a full storm and the colour grading pass; `--sample
 ## Install
 
 Patch `Wow.exe` with the Luxvelum loader of St0ny's AIO WoW EXE Patcher. Close the client, then unzip the package into
-the client folder: `Luxvelum.dll` goes next to `Wow.exe`, `fogdata.bin`, `waterdata.bin`, `waterflow.bin`,
-`watertypes.bin` and `zones.ini` into `Data\Luxvelum` and `Luxvelum.ini` into `WTF`, in the client's own folders for its
-data and settings; a player's own `WTF\Luxvelum-zones.ini` is not in the package and stays. Without the patch, unzip
-`Luxvelum-version-dll-Win32.zip` next to `Wow.exe` as well: its `version.dll` loads `Luxvelum.dll`, and a patched
-`Wow.exe` does not need it. Remove `Luxvelum.dll` to uninstall, with the `version.dll` loader too, which keeps the
-client from starting on its own; the patched `Wow.exe` then starts without it. The DLL writes `Luxvelum.log` into the
-client's `Logs` folder and makes `Logs` and `WTF` when they are missing; where it cannot, the log and the settings stay
-next to `Luxvelum.dll`. A `fogdata.bin` or `waterdata.bin` missing from `Data\Luxvelum` is still read from next to
-`Luxvelum.dll`, where earlier packages put it. The start-up line `Luxvelum loaded from` names the settings and data
-files in use. Deleting the `WTF` folder to reset the client deletes Luxvelum's settings too: the next start takes over
-an earlier INI still next to `Wow.exe` again, as below, or else runs on the built-in defaults until `WTF\Luxvelum.ini`
-is unzipped from the package again. A client started from the same folder while another holds the log writes the first
-free one of `Luxvelum-2.log` to `Luxvelum-8.log` beside it instead, and its first line names that file and the client's
-process id. A slot held by a running client is left as it is; a free one is reused and overwritten, so the clients of
-one folder share at most eight log files. A ninth client running beside eight others writes no log. Delete the
-`version.dll` of a CoAVolFog or Luxveil package: it keeps the client from starting once its old DLL is gone. The
-`version.dll` of an earlier Luxvelum package loads this `Luxvelum.dll` too; Build-1 and TEST Build-2-1 to 2-3 shipped
-none, and their `Luxvelum.dll` lacked the `vf_loader_anchor` export it needs. To keep the settings of an earlier
-install, leave out `WTF\Luxvelum.ini`: on its next start the DLL then copies the `Luxvelum.ini` next to `Wow.exe` of an
-earlier package, also one with the `[LuxVelum]` section of the builds spelt `LuxVelum`, or without it `Luxveil.ini`, or
-`CoAVolFog.ini`, into `WTF\Luxvelum.ini` with its section renamed and logs which file it took; an existing
-`WTF\Luxvelum.ini` is never replaced, and the earlier file stays as it was. A file saved as UTF-8 or Unicode (UTF-16)
-and a section header followed by more text are taken over too; a file without its section is skipped with a log line,
-and the next one is tried. The `Luxvelum.ini`, `Luxvelum.log`, `fogdata.bin` and `waterdata.bin` of an earlier package
-next to `Wow.exe`, and the old `Luxveil.dll`, `Luxveil.ini`, `Luxveil.log`, `CoAVolFog.dll`, `CoAVolFog.ini` and
-`CoAVolFog.log`, are then no longer used and can be deleted; delete the earlier INI once the log names it as taken over,
-so that a later reset of `WTF` does not bring it back.
+the client folder: `Luxvelum.dll` goes next to `Wow.exe`, `fogdata.bin`, `fogvolumes.bin`, `waterdata.bin`,
+`waterflow.bin`, `watertypes.bin` and `zones.ini` into `Data\Luxvelum` and `Luxvelum.ini` into `WTF`, in the client's
+own folders for its data and settings; a player's own `WTF\Luxvelum-zones.ini` is not in the package and stays.
+Without the patch, unzip `Luxvelum-version-dll-Win32.zip` next to `Wow.exe` as well: its `version.dll` loads
+`Luxvelum.dll`, and a patched `Wow.exe` does not need it. Remove `Luxvelum.dll` to uninstall, with the `version.dll`
+loader too, which keeps the client from starting on its own; the patched `Wow.exe` then starts without it. The DLL
+writes `Luxvelum.log` into the client's `Logs` folder and makes `Logs` and `WTF` when they are missing; where it
+cannot, the log and the settings stay next to `Luxvelum.dll`. A `fogdata.bin` or `waterdata.bin` missing from
+`Data\Luxvelum` is still read from next to `Luxvelum.dll`, where earlier packages put it. The start-up line `Luxvelum
+loaded from` names the settings and data files in use. Deleting the `WTF` folder to reset the client deletes
+Luxvelum's settings too: the next start takes over an earlier INI still next to `Wow.exe` again, as below, or else
+runs on the built-in defaults until `WTF\Luxvelum.ini` is unzipped from the package again. A client started from the
+same folder while another holds the log writes the first free one of `Luxvelum-2.log` to `Luxvelum-8.log` beside it
+instead, and its first line names that file and the client's process id. A slot held by a running client is left as it
+is; a free one is reused and overwritten, so the clients of one folder share at most eight log files. A ninth client
+running beside eight others writes no log. Delete the `version.dll` of a CoAVolFog or Luxveil package: it keeps the
+client from starting once its old DLL is gone. The `version.dll` of an earlier Luxvelum package loads this
+`Luxvelum.dll` too; Build-1 and TEST Build-2-1 to 2-3 shipped none, and their `Luxvelum.dll` lacked the
+`vf_loader_anchor` export it needs. To keep the settings of an earlier install, leave out `WTF\Luxvelum.ini`: on its
+next start the DLL then copies the `Luxvelum.ini` next to `Wow.exe` of an earlier package, also one with the
+`[LuxVelum]` section of the builds spelt `LuxVelum`, or without it `Luxveil.ini`, or `CoAVolFog.ini`, into
+`WTF\Luxvelum.ini` with its section renamed and logs which file it took; an existing `WTF\Luxvelum.ini` is never
+replaced, and the earlier file stays as it was. A file saved as UTF-8 or Unicode (UTF-16) and a section header
+followed by more text are taken over too; a file without its section is skipped with a log line, and the next one is
+tried. The `Luxvelum.ini`, `Luxvelum.log`, `fogdata.bin` and `waterdata.bin` of an earlier package next to `Wow.exe`,
+and the old `Luxveil.dll`, `Luxveil.ini`, `Luxveil.log`, `CoAVolFog.dll`, `CoAVolFog.ini` and `CoAVolFog.log`, are
+then no longer used and can be deleted; delete the earlier INI once the log names it as taken over, so that a later
+reset of `WTF` does not bring it back.
 
 ## Steam Deck and Linux (Proton)
 
@@ -1807,8 +1897,10 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `NoiseScale` | 0.025 | Inverse feature size of the variation |
 | `NoiseWindSpeed` | 0.5 | Drift of the variation along world +X in yd/s |
 | `ClassicNoise` | 0 | The modern client's authored noise on the Classic layers that carry it (mostly storms); 0 = off |
+| `FogVolumes` | 1 | Local fog banks of the modern client, 0..4; 0 = none. Needs `Data\Luxvelum\fogvolumes.bin` |
 | `StockFog` | 1 | 1 replaces the stock fog with the distance fog, 0 keeps it |
 | `TransparentFog` | 1 | 1 fogs see-through effects at their own distance, 0 at the scene behind (see Transparent fog) |
+| `SoftParticles` | 0.5 | Yards before a surface over which blended particles thin out, 0..10; 0 = hard edges |
 | `DataMode` | 1 | 1 Classic layers where available, 0 derived layers everywhere |
 | `AzerothDensity`, `OutlandDensity`, `NorthrendDensity`, `TBCStartDensity` | 1, 0.15, 0.15, 1 | Density per region, on top of `Density` |
 | `AzerothLocalLights`, `OutlandLocalLights`, `NorthrendLocalLights`, `TBCStartLocalLights` | 1, 8, 8, 2.5 | Lamp intensity and reach, 0..128 |
@@ -1820,6 +1912,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `ClassicExposure` | 1 | Brightness of the Classic layers (1 = as authored) |
 | `ClassicPhase` | 0 | Classic sun and moon scattering: 0 phase peaks at 1 toward the light, 1 energy-normalised |
 | `LocalLights`, `LocalLightIntensity` | 1, 1 | Scatter up to eight world point lights in view; intensity 0..8 |
+| `TerrainLights` | 1 | 1 lights the ground by torches at every pixel, 0 leaves it to the client's vertices |
 | `LocalLightPhase` | 0.3 | Henyey–Greenstein g of every point light in the fog, −0.9..0.9 (a calibration) |
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
@@ -1954,6 +2047,7 @@ from Classic.
 - The noise volume follows Forever's lattice, not its texels, and `ClassicPhase`'s normalisation is inferred;
   `ClassicPhase` stays 0: the tester's settings set 1, but the shipped INI keeps 0, as 1 burnt the harbour's sunset
   halo to white.
+- The local fog banks, soft particles and the torches on the ground are harness-checked only.
 - Switching Luxvelum off and on (`ToggleKey`) is harness-checked only. Switched off, the game is drawn by the client
   but on Luxvelum's device setup, with the far clip of `FarClipMax` and `LightStay`, so it can differ from a start
   without Luxvelum where those matter (a game that asked for multisampling Luxvelum could not keep, for example).

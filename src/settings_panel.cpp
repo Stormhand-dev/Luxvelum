@@ -346,6 +346,10 @@ bool DrawLight(Config& c)
     changed |= Toggle("Linear light", c.colorSpace,
                       "Scatter and blend in linear light like the modern client, with a soft highlight roll-off. "
                       "Off: gamma");
+    changed |= Toggle("Torches light the ground smoothly", c.terrainLights,
+                      "Torches and other point lights light the ground at every pixel, up to twelve on a piece of "
+                      "ground, without the hard edges the client's own light leaves in camps and towns. Off: the "
+                      "client's own light");
     changed |= Toggle("Local lights", c.localLights, "Scatter point lights in view from the world into the fog");
     changed |= Slider("Local light intensity", c.localLightIntensity, 0.0f, kLocalLightSliderMax, "%.2f",
                       "Brightness of the point lights in the fog");
@@ -490,6 +494,9 @@ bool DrawWorld(Config& c)
                       "around them, and past its end distant glows vanish. Off, the fallback if distant effects look "
                       "wrongly fogged: the fog is drawn once after the world, before the names, and they take the "
                       "fog of the scene behind them");
+    changed |= Slider("Soft particles", c.softParticles, 0.0f, 5.0f, "%.2f yd",
+                      "Smoke, fire and other blended particles thin out over this distance before a surface instead "
+                      "of cutting a hard line into it. 0 = hard edges as in the stock client");
     changed |= Toggle("Water writes depth", c.liquidDepth,
                       "Let water surfaces write depth so water is fogged by its own distance; always on while Modern "
                       "water is drawn");

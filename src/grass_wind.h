@@ -24,7 +24,6 @@ struct GrassWindTuning
 
 void GrassWindConstants(const GrassWindFrame& frame, const GrassWindTuning& tuning,
                         float out[kGrassConstantCount][4]);
-std::vector<uint32_t> AssembleShaderBody(const std::string& source);
 struct SwayingGrassShader
 {
     std::vector<uint32_t> tokens;

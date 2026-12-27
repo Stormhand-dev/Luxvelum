@@ -81,6 +81,18 @@ constexpr uintptr_t kGlarePassTarget = 0x007F0870;
 constexpr uintptr_t kM2UnfoggedBatchSite = 0x0081FD29;
 constexpr uintptr_t kM2FogUploadTarget = 0x00873390;
 
+constexpr uintptr_t kTerrainShaderSites[] = {0x007D2167, 0x007D235C, 0x007D25E7,
+                                             0x007D2781, 0x007D2F61, 0x007D3305};
+constexpr uintptr_t kTerrainShaderTarget = 0x007D0050;
+constexpr uintptr_t kTerrainShaderConstants = 0x00D250A0;
+constexpr uintptr_t kTerrainFirstLight = 0x00D25260;
+constexpr uintptr_t kTerrainShaderOrigin = 0x00CD8F5C;
+constexpr uintptr_t kTerrainChunkSphere = 0x24;
+
+constexpr uintptr_t kSceneParticleDrawSite = 0x008210EB;
+constexpr uintptr_t kEmitterParticleDrawSite = 0x0097E8A8;
+constexpr uintptr_t kParticleDrawTarget = 0x0097A580;
+
 constexpr uintptr_t kWaterPassSite = 0x00790AA2;
 constexpr uintptr_t kWaterPassTarget = 0x008A2240;
 constexpr uintptr_t kWaterMaterialRenderSlot = 0x00A5954C;

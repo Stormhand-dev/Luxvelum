@@ -42,6 +42,8 @@ struct Config
     float farFog = 1.0f;
     int stockFog = 1;
     bool transparentFog = true;
+    float softParticles = 0.5f;
+    bool terrainLights = true;
     int dataMode = 1;
     float azerothDensity = 1.0f;
     float outlandDensity = 0.15f;

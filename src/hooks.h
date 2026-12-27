@@ -22,6 +22,8 @@ GetProcAddressSlotHolds ClassifyGetProcAddressSlot(uintptr_t value);
 bool InstallEngineHooks();
 void EnableForeverLookOnHookedClient();
 bool InstallTransparentFogHooks();
+void InstallParticleHooks();
+void InstallTerrainLightHooks();
 void InstallCharacterLastHooks();
 void InstallUnderwaterWeatherHook();
 

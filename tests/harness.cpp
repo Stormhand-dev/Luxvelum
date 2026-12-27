@@ -13,6 +13,10 @@
 #include "vertex_shader_survey.h"
 #include "grass_blade_survey.h"
 #include "grass_wind.h"
+#include "shader_tokens.h"
+#include "soft_particle_shader.h"
+#include "terrain_light_shader.h"
+#include "terrain_lights.h"
 #include "engine.h"
 #include "fog_data.h"
 #include "fog_data_choice.h"
@@ -3331,6 +3335,9 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "vertex_shader_survey_checks.h"
 #include "draw_order_survey_checks.h"
 #include "grass_wind_checks.h"
+#include "shader_interpreter.h"
+#include "soft_particle_checks.h"
+#include "terrain_light_checks.h"
 #include "client_glue_checks.h"
 #include "client_map_checks.h"
 #include "camera_focus_checks.h"
@@ -3692,6 +3699,8 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
     draw_order_survey_checks::CheckPlantsAreMovedBehindTheGround();
     grass_wind_checks::CheckGrassWind();
+    soft_particle_checks::CheckSoftParticles();
+    terrain_light_checks::CheckTerrainLights();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
         client_glue_checks::CheckLoginAndLoadingScreensFollowTheClientState();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
@@ -3790,6 +3799,8 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
     draw_order_survey_checks::CheckPlantsAreMovedBehindTheGround();
     grass_wind_checks::CheckGrassWind();
+    soft_particle_checks::CheckSoftParticles();
+    terrain_light_checks::CheckTerrainLights();
     client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
     client_glue_checks::CheckLoginAndLoadingScreensFollowTheClientState();
     camera_focus_checks::CheckTheFocusFollowsTheClientStores();

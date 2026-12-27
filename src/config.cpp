@@ -121,6 +121,7 @@ const FloatSetting kFloatSettings[] = {
     {"NoiseScale", &Config::noiseScale, 0.001f, 1.0f},
     {"NoiseWindSpeed", &Config::noiseWindSpeed, 0.0f, 10.0f},
     {"GodRays", &Config::godRays, 0.0f, 8.0f},
+    {"SoftParticles", &Config::softParticles, 0.0f, 10.0f},
     {"FarClipMax", &Config::farClipMax, 0.0f, kEngineFarClipMax},
     {"MaxDistance", &Config::maxDistance, 200.0f, 5000.0f},
     {"Temporal", &Config::temporal, 0.0f, 0.97f},
@@ -156,7 +157,7 @@ const BoolSetting kBoolSettings[] = {
     {"Water", &Config::water},                       {"Multisampling", &Config::multisampling},
     {"DxvkAmdVendor", &Config::dxvkAmdVendor},       {"ClassicNoise", &Config::classicNoise},
     {"TransparentFog", &Config::transparentFog},     {"GrassWind", &Config::grassWind},
-    {"GrassParting", &Config::grassParting},
+    {"GrassParting", &Config::grassParting},         {"TerrainLights", &Config::terrainLights},
 };
 
 const BoolSetting kWaterBoolSettings[] = {

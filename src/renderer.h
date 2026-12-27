@@ -9,6 +9,7 @@
 #include "gpu_timing.h"
 #include "light_on_screen.h"
 #include "msaa_depth.h"
+#include "soft_particles.h"
 #include "transparent_fog.h"
 
 #include <d3d9.h>
@@ -33,6 +34,7 @@ public:
     bool ReadyToRender(IDirect3DDevice9* dev, const SceneDepth& depth, const D3DVIEWPORT9& vp);
 
     const StockFogFit& LastStockFogFit() const { return m_stockFogFit; }
+    const SoftParticleScene& LastSoftParticleScene() const { return m_softParticleScene; }
     const char* LastSkipReason() const { return m_skip; }
     bool AdaptiveLightingHistory() const { return m_adaptiveLightingHistory; }
     bool HistoryValid() const { return m_historyValid; }
@@ -82,6 +84,9 @@ private:
     bool SnapshotForGodRays(IDirect3DDevice9* dev, const SceneDepth& depth, IDirect3DSurface9* target,
                             const D3DSURFACE_DESC& depthDesc);
     bool RaySourceBeforeTheCharacterFits(const D3DVIEWPORT9& vp) const;
+    bool EnsureSoftParticleDepth(IDirect3DDevice9* dev, const D3DSURFACE_DESC& depthDesc);
+    void KeepDepthForSoftParticles(IDirect3DDevice9* dev, const SceneDepth& depth, const D3DSURFACE_DESC& depthDesc,
+                                   const SoftParticleDepth& mapping);
     void DrawGodRayMask(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const GodRayFrame& rays);
     bool DrawGodRaysOverScene(IDirect3DDevice9* dev, const SceneDepth& depth, IDirect3DSurface9* target,
                               const D3DSURFACE_DESC& depthDesc, const GodRayFrame& rays);
@@ -171,6 +176,10 @@ private:
     UINT m_rayDepthSnapshotW = 0;
     UINT m_rayDepthSnapshotH = 0;
     bool m_raySourceBeforeTheCharacter = false;
+    IDirect3DTexture9* m_softParticleDepth = nullptr;
+    UINT m_softParticleDepthW = 0;
+    UINT m_softParticleDepthH = 0;
+    SoftParticleScene m_softParticleScene;
     D3DVIEWPORT9 m_raySourceBeforeTheCharacterViewport = {};
     IDirect3DTexture9* m_sceneCopy = nullptr;
     IDirect3DTexture9* m_localLightData = nullptr;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 constexpr uint32_t kMaxLocalPointLights = 8;
 constexpr uint32_t kLocalLightCandidatePool = 24;
@@ -107,6 +108,7 @@ LocalLightCapture CapturePointLightTable(uintptr_t sceneSlot, const LocalLightCa
 LocalLightCapture CaptureLightInputsFrom(const LightCaptureSources& sources, const LocalLightCamera& camera,
                                          bool withPointLights, const PointLightUpload& upload,
                                          LocalLightInputs& out);
+bool ReadEnabledPointLights(std::vector<LocalPointLight>& lights);
 bool CaptureLocalLightInputs(const LocalLightCamera& camera, bool withPointLights, const PointLightUpload& upload,
                              LocalLightInputs& out);
 }

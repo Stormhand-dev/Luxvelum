@@ -12,6 +12,7 @@
 #include "log.h"
 #include "luxvelum_switch.h"
 #include "overlay.h"
+#include "terrain_lighting.h"
 #include "transparent_fog.h"
 #include "water_classify.h"
 #include "water_renderer.h"
@@ -25,6 +26,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <vector>
 
 namespace
 {
@@ -51,6 +53,7 @@ constexpr const char* kSwitchedOff = "Luxvelum is switched off";
 constexpr DWORD kTransparentFogStatsIntervalMs = 60000;
 constexpr size_t kGlarePassEntryTextSize = 64;
 constexpr double kPercent = 100.0;
+constexpr unsigned kTerrainLightHoldFrames = 8;
 
 uintptr_t g_worldRenderTarget = engine::kWorldRenderTarget;
 uintptr_t g_opaqueM2PassTarget = engine::kOpaqueM2PassTarget;
@@ -397,6 +400,56 @@ void RestorePushedStockFog()
     g_stockFogPushed = false;
 }
 
+struct TerrainLightField
+{
+    bool hooked = false;
+    bool failed = false;
+    bool lit = false;
+    unsigned framesUnread = kTerrainLightHoldFrames;
+    std::vector<LocalPointLight> captured;
+    std::vector<TerrainPointLight> lights;
+};
+
+TerrainLightField g_terrainLights;
+
+void GatherTerrainLights()
+{
+    ClearTerrainChunkLights();
+    const Config& cfg = GlobalConfig().Get();
+    g_terrainLights.lit = g_terrainLights.hooked && !g_terrainLights.failed && cfg.enable && cfg.terrainLights &&
+                          !LuxvelumSwitchedOff();
+    if (!g_terrainLights.lit)
+        return;
+    const bool read = engine::ReadEnabledPointLights(g_terrainLights.captured);
+    if (read)
+        g_terrainLights.lights = TerrainPointLightsOf(g_terrainLights.captured);
+    g_terrainLights.framesUnread = read ? 0 : std::min(g_terrainLights.framesUnread + 1, kTerrainLightHoldFrames);
+    g_terrainLights.lit = g_terrainLights.framesUnread < kTerrainLightHoldFrames;
+}
+
+template <typename Value>
+void CopyFromClient(Value& value, uintptr_t address)
+{
+    std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof(value));
+}
+
+void LightTerrainChunk(uintptr_t renderChunk)
+{
+    ClearTerrainChunkLights();
+    if (!g_terrainLights.lit)
+        return;
+    TerrainChunk chunk;
+    TerrainView view;
+    float clientLight[4];
+    CopyFromClient(chunk, renderChunk + engine::kTerrainChunkSphere);
+    CopyFromClient(view.origin, engine::kTerrainShaderOrigin);
+    CopyFromClient(view.rotation, engine::kTerrainShaderConstants);
+    CopyFromClient(clientLight, engine::kTerrainFirstLight);
+    const TerrainChunkLights lights = LightsOnChunk(g_terrainLights.lights, chunk, view);
+    if (lights.count > 0 || clientLight[3] > 0.0f)
+        SetTerrainChunkLights(lights);
+}
+
 bool TransparentFogStatsCounted()
 {
     return g_transparentFogHooksInstalled && LogEnabled(LogLevel::Debug) && !LuxvelumSwitchedOff();
@@ -412,6 +465,7 @@ void ObserveM2BatchFog()
 void DisarmTransparentFog()
 {
     g_transparentFog.armed = false;
+    StopSoftParticles(g_worldClient->device());
     ObserveM2BatchFog();
 }
 
@@ -445,6 +499,7 @@ void OnFrameBegin()
     ForgetGodRaySourceBeforeTheCharacter(g_worldClient->device());
     StartWaterFrame(g_worldClient->device());
     ResetTransparentFogFrame();
+    GatherTerrainLights();
     if (FogDrawsInPlaceOfStockFog())
         PushStockFogOutOfRange();
 }
@@ -495,6 +550,9 @@ void LogTransparentFogStats(const TransparentFogStats& s)
                  Share(s.higherExponents, batches), batches ? s.lowestExponent : 0.0f,
                  batches ? s.highestExponent : 0.0f, s.glareDrawnEarly, s.glareCallsPassed, s.glareCallsSkipped,
                  static_cast<unsigned>(engine::kGlarePassTarget), GlarePassEntryText(), s.worldTextBeforeGlare);
+    const SoftParticleStats particles = TakeSoftParticleStats(g_worldClient->device());
+    VF_LOG_DEBUG("  soft particles: %u draws faded, %u left hard%s%s", particles.faded, particles.hard,
+                 particles.hard ? ", last because " : "", particles.hardReason);
 }
 
 void LogTransparentFogStatsWhenDue()
@@ -1804,8 +1862,32 @@ extern "C" void __cdecl vf_draw_opaque_list(void* state, uint32_t pass, const vo
     DrawOpaqueList(state, pass, elements, indices, count, list);
 }
 
+int TerrainLightGuardFilter(unsigned code)
+{
+    VF_LOG_ERROR("exception 0x%08X in the terrain light hook; the ground keeps the client's torch light", code);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+using TerrainShaderFn = void(__cdecl*)(uintptr_t renderChunk, int layers, int specular);
+
+static void __cdecl TerrainShaderThunk(uintptr_t renderChunk, int layers, int specular)
+{
+    reinterpret_cast<TerrainShaderFn>(engine::kTerrainShaderTarget)(renderChunk, layers, specular);
+    __try
+    {
+        LightTerrainChunk(renderChunk);
+    }
+    __except (TerrainLightGuardFilter(GetExceptionCode()))
+    {
+        g_terrainLights.failed = true;
+        g_terrainLights.lit = false;
+        ClearTerrainChunkLights();
+    }
+}
+
 extern "C" void __cdecl vf_on_opaque_begin()
 {
+    ClearTerrainChunkLights();
     g_drawingWorldModels = true;
 }
 
@@ -1966,6 +2048,18 @@ static void __cdecl GlarePassThunk()
     {
         g_failed = true;
     }
+}
+
+using ParticleDrawFn = void(__fastcall*)(void* emitter, void* unusedEdx, void* vertices, uint32_t format,
+                                         uint32_t vertexCount, uint32_t indexCount);
+
+static void __fastcall ParticleDrawThunk(void* emitter, void* unusedEdx, void* vertices, uint32_t format,
+                                         uint32_t vertexCount, uint32_t indexCount)
+{
+    SetDrawingParticles(true);
+    reinterpret_cast<ParticleDrawFn>(engine::kParticleDrawTarget)(emitter, unusedEdx, vertices, format, vertexCount,
+                                                                  indexCount);
+    SetDrawingParticles(false);
 }
 
 const void* RetargetM2BatchFogThunk(uintptr_t target)
@@ -2331,6 +2425,39 @@ bool InstallTransparentFogHooks()
                 g_objectFogPlacement ? "at their own position" : "by one line for the screen");
     InstallUnfoggedM2BatchHook();
     return true;
+}
+
+void InstallParticleHooks()
+{
+    const CallSite sites[] = {
+        {engine::kSceneParticleDrawSite, engine::kParticleDrawTarget, &ParticleDrawThunk},
+        {engine::kEmitterParticleDrawSite, engine::kParticleDrawTarget, &ParticleDrawThunk},
+    };
+    if (!SitesHoldTheClientCalls(sites, "particle draw") || !PatchCallSites(sites))
+    {
+        VF_LOG_ERROR("particle hooks not installed; particles keep their hard edges");
+        return;
+    }
+    VF_LOG_INFO("particle hooks installed at 0x%08X and 0x%08X (SoftParticles=%.2f)",
+                static_cast<unsigned>(engine::kSceneParticleDrawSite),
+                static_cast<unsigned>(engine::kEmitterParticleDrawSite), GlobalConfig().Get().softParticles);
+}
+
+void InstallTerrainLightHooks()
+{
+    CallSite sites[std::size(engine::kTerrainShaderSites)];
+    for (size_t i = 0; i < std::size(sites); ++i)
+        sites[i] = {engine::kTerrainShaderSites[i], engine::kTerrainShaderTarget,
+                    reinterpret_cast<const void*>(&TerrainShaderThunk)};
+    if (!SitesHoldTheClientCalls(sites, "terrain shader") || !PatchCallSites(sites))
+    {
+        VF_LOG_ERROR("terrain light hooks not installed; the ground keeps the client's torch light");
+        return;
+    }
+    g_terrainLights.hooked = true;
+    VF_LOG_INFO("terrain light hooks installed at %u calls of 0x%08X (TerrainLights=%d)",
+                static_cast<unsigned>(std::size(sites)), static_cast<unsigned>(engine::kTerrainShaderTarget),
+                GlobalConfig().Get().terrainLights ? 1 : 0);
 }
 
 FogFrameStatus LastFogFrameStatus()

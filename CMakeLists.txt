@@ -192,7 +192,13 @@ add_library(Luxvelum SHARED
     src/overlay.cpp
     src/renderer.cpp
     src/settings_panel.cpp
+    src/shader_tokens.cpp
+    src/soft_particle_shader.cpp
+    src/soft_particles.cpp
     src/status_log.cpp
+    src/terrain_light_shader.cpp
+    src/terrain_lighting.cpp
+    src/terrain_lights.cpp
     src/transparent_fog.cpp
     src/water_contacts.cpp
     src/water_data.cpp
@@ -230,7 +236,9 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/water_ripples.cpp src/status_log.cpp src/zone_halo.cpp src/client_light_bands.cpp
                src/fog_data_choice.cpp src/fog_layer_fold.cpp src/dxvk_vendor.cpp src/vertex_shader_survey.cpp
                src/draw_order_survey.cpp src/character_last.cpp
-               src/grass_blade_survey.cpp src/grass_wind.cpp src/world_image.cpp)
+               src/grass_blade_survey.cpp src/grass_wind.cpp src/shader_tokens.cpp
+               src/soft_particle_shader.cpp src/terrain_light_shader.cpp src/terrain_lights.cpp
+               src/world_image.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})
 target_compile_definitions(vfog_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(vfog_harness PRIVATE Luxvelum user32 ole32 windowscodecs)

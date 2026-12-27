@@ -16,4 +16,11 @@
   have the water colours of WoW Forever. New setting: Places' own water.
 - **Contrast by zone.** Zones such as Stormwind, Westfall, Duskwood and Tirisfal have the stronger contrast of WoW
   Forever. New setting: Contrast by zone.
+- **Mist, smoke and clouds in their places.** Nearly 300 places of the Eastern Kingdoms, Kalimdor and Alterac Valley
+  have fog of their own, as in WoW Forever: mist over Loch Modan and Silverpine, red smoke in the Burning Steppes,
+  clouds on the high mountains. New setting: Local fog banks.
+- **Torches light the ground smoothly.** The light of torches and campfires no longer ends in hard squares on the
+  ground. New setting: Torches light the ground smoothly.
+- **Soft particles.** Smoke, fire and spell effects fade where they touch the ground or a wall instead of ending in a
+  hard line. New setting: Soft particles.
 - **Better waves.** The crests and troughs of rough water have different colours, and steep waves reflect the horizon.

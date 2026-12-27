@@ -10,6 +10,7 @@
 #include "msaa_depth.h"
 #include "overlay.h"
 #include "renderer.h"
+#include "terrain_lighting.h"
 #include "vertex_shader_survey.h"
 #include "water_renderer.h"
 
@@ -147,6 +148,8 @@ public:
     bool Render(const FrameInputs& in, const Config& cfg, FogPass pass, const char** skip);
     bool RenderGodRaysAfterWorld(const char** skip);
     bool TakeGodRaySourceBeforeTheCharacter(const char** skip);
+    void StopSoftParticles() { m_softParticles.Disarm(); }
+    SoftParticleStats TakeSoftParticleStats() { return m_softParticles.TakeStats(); }
     void ForgetGodRaySourceBeforeTheCharacter() { m_renderer.ForgetGodRaySourceBeforeTheCharacter(); }
     bool ReadyToRender(const D3DVIEWPORT9& vp, const char** skip);
     const StockFogFit& LastStockFogFit() const { return m_renderer.LastStockFogFit(); }
@@ -430,7 +433,14 @@ public:
         FollowBoundGrassShader();
         if (m_grassBound && m_grassSampled)
             BindGrassWeights(GrassWeightTextureForDraw(m_real, t, base, start, count));
-        return m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
+        const bool lit = TerrainChunkLit() && m_terrainLighting.Begin(m_real);
+        const bool softened = !lit && m_softParticles.Begin(m_real);
+        const HRESULT drawn = m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
+        if (softened)
+            m_softParticles.End(m_real);
+        if (lit)
+            m_terrainLighting.End(m_real);
+        return drawn;
     }
     HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(D3DPRIMITIVETYPE t, UINT count, const void* data, UINT stride) override
     {
@@ -474,6 +484,11 @@ public:
         const bool sways = SUCCEEDED(hr);
         if (!sways)
             hr = m_real->CreateVertexShader(code, out);
+        if (SUCCEEDED(hr) && out)
+        {
+            m_softParticles.Forget(*out);
+            m_terrainLighting.Forget(*out);
+        }
         if (SUCCEEDED(hr))
             SurveyCreatedVertexShader(reinterpret_cast<const uint32_t*>(code), out ? *out : nullptr);
         if (sways && out && *out)
@@ -543,7 +558,13 @@ public:
     HRESULT STDMETHODCALLTYPE GetIndices(IDirect3DIndexBuffer9** b) override { return m_real->GetIndices(b); }
     HRESULT STDMETHODCALLTYPE CreatePixelShader(const DWORD* code, IDirect3DPixelShader9** out) override
     {
-        return m_real->CreatePixelShader(code, out);
+        const HRESULT hr = m_real->CreatePixelShader(code, out);
+        if (SUCCEEDED(hr) && out)
+        {
+            m_softParticles.Forget(*out);
+            m_terrainLighting.Forget(*out);
+        }
+        return hr;
     }
     HRESULT STDMETHODCALLTYPE SetPixelShader(IDirect3DPixelShader9* s) override { return m_real->SetPixelShader(s); }
     HRESULT STDMETHODCALLTYPE GetPixelShader(IDirect3DPixelShader9** out) override
@@ -719,6 +740,8 @@ private:
     DepthCopy m_depthCopy;
     MultisamplingStatus m_multisampling;
     Renderer m_renderer;
+    SoftParticles m_softParticles;
+    TerrainLighting m_terrainLighting;
     WaterRenderer m_water;
     GradingRenderer m_grading;
     std::unordered_map<IDirect3DVertexShader9*, bool> m_grassShaders;
@@ -1108,6 +1131,8 @@ FogDevice::~FogDevice()
     AbortWater();
     m_grading.ReleaseAll();
     m_water.ReleaseAll();
+    m_softParticles.Release();
+    m_terrainLighting.Release();
     m_renderer.ReleaseAll();
     ReleaseDepth();
     ReleaseGrassWeightTextures();
@@ -1117,6 +1142,7 @@ FogDevice::~FogDevice()
 
 void FogDevice::ReleaseDepth()
 {
+    m_softParticles.Disarm();
     m_depthCopy.Detach();
     ReleaseReference(m_clientDepth);
     ReleaseReference(m_depthSurface);
@@ -1321,7 +1347,10 @@ HRESULT FogDevice::ResetUnchanged(D3DPRESENT_PARAMETERS* pp, const D3DPRESENT_PA
 
 bool FogDevice::Render(const FrameInputs& in, const Config& cfg, FogPass pass, const char** skip)
 {
+    m_softParticles.Disarm();
     bool ok = FogActive() && m_renderer.Render(m_real, Depth(), in, cfg, pass);
+    if (ok && pass == FogPass::BeforeTransparents)
+        m_softParticles.Arm(m_renderer.LastSoftParticleScene(), cfg.softParticles);
     if (skip)
         *skip = FogActive() ? m_renderer.LastSkipReason() : "fog inactive";
     return ok;
@@ -1574,6 +1603,17 @@ void ForgetGodRaySourceBeforeTheCharacter(FogDevice* device)
 {
     if (device)
         device->ForgetGodRaySourceBeforeTheCharacter();
+}
+
+void StopSoftParticles(FogDevice* device)
+{
+    if (device)
+        device->StopSoftParticles();
+}
+
+SoftParticleStats TakeSoftParticleStats(FogDevice* device)
+{
+    return device ? device->TakeSoftParticleStats() : SoftParticleStats{};
 }
 
 void StartWaterFrame(FogDevice* device)

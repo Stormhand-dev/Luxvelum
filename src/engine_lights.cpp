@@ -16,6 +16,7 @@ constexpr uintptr_t kScenePointLightBuckets = 0x24;
 constexpr uint32_t kPointLightBucketCount = 4096;
 constexpr uint32_t kMaxPointLightBucketNodes = 512;
 constexpr uint32_t kMaxPointLightNodes = 8192;
+constexpr size_t kMaxEnabledPointLights = 512;
 constexpr uint32_t kNativePointLightType = 1;
 constexpr float kMaxWorldCoordinate = 1000000.0f;
 constexpr float kMaxLightComponent = 10000.0f;
@@ -240,8 +241,8 @@ LocalPointLight CapturedLight(const NativePointLight& native, uintptr_t address)
     return light;
 }
 
-LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const LocalLightCamera& camera,
-                                           const PointLightUpload& upload, LocalLightInputs& out)
+template <typename Visitor>
+LocalLightCapture WalkPointLightsUnsafe(uintptr_t sceneSlot, Visitor&& visit)
 {
     const uintptr_t scene = Read<uintptr_t>(sceneSlot);
     if (!scene)
@@ -268,12 +269,7 @@ LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const LocalLight
             const NativePointLight native = Read<NativePointLight>(address);
             if (!LinkedIntoTable(native, scene, previousLink))
                 return LocalLightCapture::DamagedTable;
-            if (native.type != kNativePointLightType)
-                ++out.skippedNonPoint;
-            else if (!native.enabled)
-                ++out.skippedDisabled;
-            else
-                engine::SelectLocalPointLightInView(out, CapturedLight(native, address), camera, upload);
+            visit(native, address);
             previousLink = address + offsetof(NativePointLight, next);
             address = native.next;
         }
@@ -281,6 +277,42 @@ LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const LocalLight
     const bool unchanged =
         Read<uintptr_t>(sceneSlot) == scene && Read<uintptr_t>(scene + kScenePointLightBuckets) == buckets;
     return unchanged ? LocalLightCapture::Captured : LocalLightCapture::TableChanged;
+}
+
+LocalLightCapture CapturePointLightsUnsafe(uintptr_t sceneSlot, const LocalLightCamera& camera,
+                                           const PointLightUpload& upload, LocalLightInputs& out)
+{
+    return WalkPointLightsUnsafe(sceneSlot, [&](const NativePointLight& native, uintptr_t address) {
+        if (native.type != kNativePointLightType)
+            ++out.skippedNonPoint;
+        else if (!native.enabled)
+            ++out.skippedDisabled;
+        else
+            engine::SelectLocalPointLightInView(out, CapturedLight(native, address), camera, upload);
+    });
+}
+
+LocalLightCapture ReadEnabledPointLightsUnsafe(uintptr_t sceneSlot, std::vector<LocalPointLight>& lights)
+{
+    return WalkPointLightsUnsafe(sceneSlot, [&](const NativePointLight& native, uintptr_t address) {
+        if (native.type == kNativePointLightType && native.enabled && lights.size() < kMaxEnabledPointLights &&
+            ValidVector(native.position, -kMaxWorldCoordinate, kMaxWorldCoordinate) &&
+            ValidVector(native.color, 0.0f, kMaxLightComponent) &&
+            ValidVector(native.attenuation, 0.0f, kMaxAttenuationCoefficient))
+            lights.push_back(CapturedLight(native, address));
+    });
+}
+
+LocalLightCapture ReadEnabledPointLightsGuarded(uintptr_t sceneSlot, std::vector<LocalPointLight>& lights)
+{
+    __try
+    {
+        return ReadEnabledPointLightsUnsafe(sceneSlot, lights);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return LocalLightCapture::ReadFault;
+    }
 }
 
 bool CaptureInteriorUnsafe(const CameraInteriorWords& words, LocalLightInputs& out)
@@ -653,12 +685,24 @@ LocalLightCapture CaptureLightInputsFrom(const LightCaptureSources& sources, con
     return result;
 }
 
+bool LightLayoutSupported()
+{
+    static const bool supported = SupportedLayout();
+    return supported;
+}
+
+bool ReadEnabledPointLights(std::vector<LocalPointLight>& lights)
+{
+    lights.clear();
+    return LightLayoutSupported() &&
+           ReadEnabledPointLightsGuarded(kWorldM2Scene, lights) == LocalLightCapture::Captured;
+}
+
 bool CaptureLocalLightInputs(const LocalLightCamera& camera, bool withPointLights, const PointLightUpload& upload,
                              LocalLightInputs& out)
 {
     out = {};
-    static const bool supported = SupportedLayout();
-    if (!supported)
+    if (!LightLayoutSupported())
         out.capture = LocalLightCapture::UnsupportedClient;
     else if (!ValidVector(camera.position, -kMaxWorldCoordinate, kMaxWorldCoordinate))
         out.capture = LocalLightCapture::CameraOutOfRange;

@@ -107,6 +107,8 @@ constexpr size_t kCaptureRejectionText = 80;
 constexpr size_t kLightPoolText = 192;
 constexpr size_t kMergedLightsText = 32;
 constexpr DWORD kClientRenderTargets = 4;
+constexpr DWORD kAllColourChannels =
+    D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE | D3DCOLORWRITEENABLE_ALPHA;
 
 const D3DRENDERSTATETYPE kRenderStates[] = {
     D3DRS_ZENABLE,          D3DRS_ZWRITEENABLE,  D3DRS_ALPHATESTENABLE,   D3DRS_ALPHABLENDENABLE,
@@ -547,6 +549,9 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_rayDepthSnapshot);
     m_rayDepthSnapshotW = m_rayDepthSnapshotH = 0;
     m_raySourceBeforeTheCharacter = false;
+    SafeRelease(m_softParticleDepth);
+    m_softParticleDepthW = m_softParticleDepthH = 0;
+    m_softParticleScene = {};
     SafeRelease(m_sceneCopy);
     SafeRelease(m_localLightData);
     SafeRelease(m_densityNoise);
@@ -1574,6 +1579,41 @@ bool Renderer::TakeGodRaySourceBeforeTheCharacter(IDirect3DDevice9* dev, const S
     return taken;
 }
 
+bool Renderer::EnsureSoftParticleDepth(IDirect3DDevice9* dev, const D3DSURFACE_DESC& depthDesc)
+{
+    if (m_softParticleDepth && m_softParticleDepthW == depthDesc.Width && m_softParticleDepthH == depthDesc.Height)
+        return true;
+    SafeRelease(m_softParticleDepth);
+    m_softParticleDepthW = m_softParticleDepthH = 0;
+    if (!CreateTarget(dev, depthDesc.Width, depthDesc.Height, D3DFMT_R32F, &m_softParticleDepth))
+        return false;
+    m_softParticleDepthW = depthDesc.Width;
+    m_softParticleDepthH = depthDesc.Height;
+    return true;
+}
+
+void Renderer::KeepDepthForSoftParticles(IDirect3DDevice9* dev, const SceneDepth& depth,
+                                         const D3DSURFACE_DESC& depthDesc, const SoftParticleDepth& mapping)
+{
+    IDirect3DTexture9* sceneDepth = depth.texture;
+    if (!depth.Multisampled())
+    {
+        if (!EnsureSoftParticleDepth(dev, depthDesc))
+            return;
+        SetTarget(dev, m_softParticleDepth);
+        dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+        dev->SetRenderState(D3DRS_COLORWRITEENABLE, kAllColourChannels);
+        dev->SetPixelShader(m_depthSnapshot);
+        const Float4 texel = {mapping.texel[0], mapping.texel[1], 0.0f, 0.0f};
+        dev->SetPixelShaderConstantF(0, &texel.x, 1);
+        BindTexture(dev, 0, depth.texture, false);
+        DrawFullscreenTriangle(dev);
+        sceneDepth = m_softParticleDepth;
+    }
+    m_softParticleScene = {sceneDepth, mapping};
+}
+
 bool Renderer::RaySourceBeforeTheCharacterFits(const D3DVIEWPORT9& vp) const
 {
     const D3DVIEWPORT9& taken = m_raySourceBeforeTheCharacterViewport;
@@ -1923,6 +1963,11 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     }
     else
         m_gpuTimer.End();
+    m_softParticleScene = {};
+    if (pass == FogPass::BeforeTransparents && cfg.softParticles > 0.0f && m_depthSnapshot)
+        KeepDepthForSoftParticles(dev, depth, depthDesc,
+                                  {{1.0f / depthDesc.Width, 1.0f / depthDesc.Height},
+                                   worldDepth.atInfinity, worldDepth.perInverseViewDepth, worldDepth.deepest});
     if (pass == FogPass::BeforeTransparents)
         m_stockFogFit = FitStockFog(fog, in, {composite[0].x, composite[2].w, pointLightCount, cfg.localLightPhase});
     if (m_stockFogFitLogDue)

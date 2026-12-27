@@ -4,6 +4,7 @@
 #include "engine.h"
 #include "grading_renderer.h"
 #include "msaa_depth.h"
+#include "soft_particles.h"
 #include "transparent_fog.h"
 #include "water_types.h"
 
@@ -34,6 +35,8 @@ bool FogReadyToRender(FogDevice* device, const D3DVIEWPORT9& vp, const char** sk
 bool RenderGodRaysAfterWorld(FogDevice* device, const char** skipReason);
 bool TakeGodRaySourceBeforeTheCharacter(FogDevice* device, const char** skipReason);
 void ForgetGodRaySourceBeforeTheCharacter(FogDevice* device);
+void StopSoftParticles(FogDevice* device);
+SoftParticleStats TakeSoftParticleStats(FogDevice* device);
 void StartWaterFrame(FogDevice* device);
 bool WaterWantsGroundDepth(FogDevice* device);
 bool KeepWaterGroundDepth(FogDevice* device);

@@ -18,13 +18,11 @@
 #include "grass_wind.h"
 
 #include "log.h"
+#include "shader_tokens.h"
 #include "vertex_shader_survey.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <map>
@@ -34,14 +32,8 @@ namespace
 constexpr const char* kInjectionAnchor = "add r0, r0, c3";
 constexpr uint32_t kUnitConstant = 13;
 constexpr uint32_t kBladeTexcoord = 3;
-constexpr uint32_t kDclUsageMask = 0x1Fu;
-constexpr unsigned kDclUsageIndexShift = 16;
-constexpr uint32_t kDclUsageIndexMask = 0xFu;
-constexpr size_t kLoggedTokensPerLine = 16;
 constexpr uint32_t kBlendWeightUsage = 1;
 constexpr uint32_t kBlendIndicesUsage = 2;
-constexpr uint32_t kFnvOffset = 2166136261u;
-constexpr uint32_t kFnvPrime = 16777619u;
 constexpr float kTwoPi = 6.2831853f;
 constexpr float kDegrees = kTwoPi / 360.0f;
 constexpr float kRepulsionEpsilon = 1.0e-3f;
@@ -51,77 +43,6 @@ constexpr float kBladeHashY = 1.311f;
 constexpr float kCrossWaveSpeedRatio = 1.37f;
 constexpr float kMinWavelength = 0.1f;
 constexpr float kMinShape = 0.01f;
-
-constexpr uint32_t kEndToken = 0x0000FFFFu;
-constexpr uint32_t kOpcodeMask = 0xFFFFu;
-constexpr uint32_t kCommentOpcode = 0xFFFEu;
-constexpr unsigned kCommentLengthShift = 16;
-constexpr uint32_t kCommentLengthMask = 0x7FFFu;
-constexpr unsigned kInstructionLengthShift = 24;
-constexpr uint32_t kInstructionLengthMask = 0x0Fu;
-constexpr uint32_t kParameterBit = 0x80000000u;
-constexpr uint32_t kRegisterNumberMask = 0x7FFu;
-constexpr unsigned kRegisterTypeLowShift = 28;
-constexpr uint32_t kRegisterTypeLowMask = 0x7u;
-constexpr unsigned kRegisterTypeHighShift = 8;
-constexpr uint32_t kRegisterTypeHighMask = 0x18u;
-constexpr unsigned kWriteMaskShift = 16;
-constexpr uint32_t kFullWriteMask = 0xFu;
-constexpr uint32_t kSaturate = 1u << 20;
-constexpr unsigned kSwizzleShift = 16;
-constexpr unsigned kSwizzleComponentBits = 2;
-constexpr uint32_t kNegate = 1u << 24;
-constexpr int kComponents = 4;
-constexpr const char* kComponentNames = "xyzw";
-constexpr const char* kSaturateSuffix = "_sat";
-
-enum Opcode : uint32_t
-{
-    kMov = 0x01,
-    kAdd = 0x02,
-    kMad = 0x04,
-    kMul = 0x05,
-    kRcp = 0x06,
-    kRsq = 0x07,
-    kDp3 = 0x08,
-    kSlt = 0x0C,
-    kTexLdl = 0x5F,
-    kFrc = 0x13,
-    kDcl = 0x1F,
-    kSinCos = 0x25,
-    kDefB = 0x2F,
-    kDefI = 0x50,
-    kDef = 0x51,
-};
-
-enum RegisterType : uint32_t
-{
-    kTemp = 0,
-    kInput = 1,
-    kConst = 2,
-    kSampler = 10,
-};
-
-struct Mnemonic
-{
-    const char* name;
-    Opcode opcode;
-    int sources;
-};
-
-constexpr Mnemonic kMnemonics[] = {
-    {"mov", kMov, 1}, {"add", kAdd, 2}, {"mad", kMad, 3}, {"mul", kMul, 2},      {"rcp", kRcp, 1},
-    {"rsq", kRsq, 1}, {"dp3", kDp3, 2}, {"slt", kSlt, 2}, {"frc", kFrc, 1}, {"sincos", kSinCos, 1},
-    {"texldl", kTexLdl, 2},
-};
-
-struct RegisterLetter
-{
-    char letter;
-    RegisterType type;
-};
-
-constexpr RegisterLetter kRegisterLetters[] = {{'r', kTemp}, {'v', kInput}, {'c', kConst}, {'s', kSampler}};
 
 constexpr float kWindHeadingDegrees = 45.0f;
 constexpr float kWindSpeed = 3.0f;
@@ -206,193 +127,16 @@ const char* const kMotionSway = "    mul r5.z, r5.z, r5.z\n"
                                   "    mad r3.xyz, c1, r2.y, r3.xyz\n"
                                   "    add r0.xyz, r0, r3\n";
 
-struct Instruction
-{
-    size_t at;
-    uint32_t opcode;
-    uint32_t length;
-};
-
-struct Register
-{
-    uint32_t type;
-    uint32_t number;
-};
-
-std::string Trimmed(const std::string& text)
-{
-    const size_t first = text.find_first_not_of(" \t\r");
-    if (first == std::string::npos)
-        return {};
-    return text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
-}
-
-std::vector<std::string> Split(const std::string& text, char separator)
-{
-    std::vector<std::string> parts;
-    size_t start = 0;
-    for (size_t at = text.find(separator); at != std::string::npos; at = text.find(separator, start))
-    {
-        parts.push_back(Trimmed(text.substr(start, at - start)));
-        start = at + 1;
-    }
-    parts.push_back(Trimmed(text.substr(start)));
-    return parts;
-}
-
-uint32_t RegisterBits(RegisterType type, uint32_t number)
-{
-    return kParameterBit | ((type & kRegisterTypeLowMask) << kRegisterTypeLowShift) |
-           ((type & kRegisterTypeHighMask) << kRegisterTypeHighShift) | (number & kRegisterNumberMask);
-}
-
-Register RegisterOf(uint32_t parameter)
-{
-    const uint32_t type = ((parameter >> kRegisterTypeLowShift) & kRegisterTypeLowMask) |
-                          ((parameter >> kRegisterTypeHighShift) & kRegisterTypeHighMask);
-    return {type, parameter & kRegisterNumberMask};
-}
-
-bool ParseRegister(const std::string& text, uint32_t& bits, std::string& components)
-{
-    const size_t dot = text.find('.');
-    const std::string name = text.substr(0, dot);
-    components = dot == std::string::npos ? std::string() : text.substr(dot + 1);
-    if (name.size() < 2 || components.size() > kComponents ||
-        !std::all_of(name.begin() + 1, name.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
-        return false;
-    for (const RegisterLetter& letter : kRegisterLetters)
-        if (letter.letter == name[0])
-        {
-            bits = RegisterBits(letter.type, static_cast<uint32_t>(std::strtoul(name.c_str() + 1, nullptr, 10)));
-            return true;
-        }
-    return false;
-}
-
-bool ComponentIndex(char name, uint32_t& index)
-{
-    const char* found = std::strchr(kComponentNames, name);
-    if (!name || !found)
-        return false;
-    index = static_cast<uint32_t>(found - kComponentNames);
-    return true;
-}
-
-bool EncodeDestination(const std::string& text, bool saturate, uint32_t& token)
-{
-    std::string components;
-    if (!ParseRegister(text, token, components))
-        return false;
-    uint32_t mask = components.empty() ? kFullWriteMask : 0;
-    for (char name : components)
-    {
-        uint32_t index = 0;
-        if (!ComponentIndex(name, index))
-            return false;
-        mask |= 1u << index;
-    }
-    token |= (mask << kWriteMaskShift) | (saturate ? kSaturate : 0);
-    return true;
-}
-
-bool EncodeSource(const std::string& text, uint32_t& token)
-{
-    const bool negated = !text.empty() && text[0] == '-';
-    std::string components;
-    if (!ParseRegister(negated ? text.substr(1) : text, token, components))
-        return false;
-    if (components.empty())
-        components = kComponentNames;
-    uint32_t swizzle = 0;
-    for (int i = 0; i < kComponents; ++i)
-    {
-        uint32_t index = 0;
-        if (!ComponentIndex(components[std::min<size_t>(i, components.size() - 1)], index))
-            return false;
-        swizzle |= index << (kSwizzleComponentBits * i);
-    }
-    token |= (swizzle << kSwizzleShift) | (negated ? kNegate : 0);
-    return true;
-}
-
-const Mnemonic* MnemonicNamed(const std::string& name)
-{
-    for (const Mnemonic& mnemonic : kMnemonics)
-        if (name == mnemonic.name)
-            return &mnemonic;
-    return nullptr;
-}
-
-bool EncodeInstruction(const std::string& line, std::vector<uint32_t>& tokens)
-{
-    const size_t space = line.find(' ');
-    if (space == std::string::npos)
-        return false;
-    std::string name = line.substr(0, space);
-    const size_t suffix = name.size() - std::min(name.size(), std::strlen(kSaturateSuffix));
-    const bool saturate = name.compare(suffix, std::string::npos, kSaturateSuffix) == 0;
-    if (saturate)
-        name.erase(suffix);
-    const Mnemonic* mnemonic = MnemonicNamed(name);
-    const std::vector<std::string> operands = Split(line.substr(space + 1), ',');
-    if (!mnemonic || static_cast<int>(operands.size()) != mnemonic->sources + 1)
-        return false;
-    tokens.push_back(mnemonic->opcode | (static_cast<uint32_t>(operands.size()) << kInstructionLengthShift));
-    uint32_t token = 0;
-    if (!EncodeDestination(operands[0], saturate, token))
-        return false;
-    tokens.push_back(token);
-    for (size_t i = 1; i < operands.size(); ++i)
-    {
-        if (!EncodeSource(operands[i], token))
-            return false;
-        tokens.push_back(token);
-    }
-    return true;
-}
-
-std::vector<Instruction> Instructions(const uint32_t* code, size_t count)
-{
-    std::vector<Instruction> found;
-    for (size_t at = 1; at < count;)
-    {
-        const uint32_t token = code[at];
-        if (token == kEndToken)
-            return found;
-        const uint32_t opcode = token & kOpcodeMask;
-        const uint32_t length = opcode == kCommentOpcode ? (token >> kCommentLengthShift) & kCommentLengthMask
-                                                         : (token >> kInstructionLengthShift) & kInstructionLengthMask;
-        if (at + 1 + length > count)
-            return {};
-        if (opcode != kCommentOpcode)
-            found.push_back({at, opcode, length});
-        at += 1 + length;
-    }
-    return {};
-}
-
-std::vector<Register> Registers(const uint32_t* code, const Instruction& instruction)
-{
-    const bool defines = instruction.opcode == kDef || instruction.opcode == kDefI || instruction.opcode == kDefB;
-    const size_t first = instruction.at + (instruction.opcode == kDcl ? 2 : 1);
-    const size_t last = defines ? instruction.at + 1 : instruction.at + instruction.length;
-    std::vector<Register> registers;
-    for (size_t at = first; at <= last && at <= instruction.at + instruction.length; ++at)
-        registers.push_back(RegisterOf(code[at]));
-    return registers;
-}
-
-bool IsAnchor(const uint32_t* code, const Instruction& instruction, const std::vector<uint32_t>& anchor)
+bool IsAnchor(const uint32_t* code, const ShaderInstruction& instruction, const std::vector<uint32_t>& anchor)
 {
     return instruction.length + 1 == anchor.size() &&
            std::equal(anchor.begin(), anchor.end(), code + instruction.at);
 }
 
-const Instruction* AnchorIn(const uint32_t* code, const std::vector<Instruction>& instructions)
+const ShaderInstruction* AnchorIn(const uint32_t* code, const std::vector<ShaderInstruction>& instructions)
 {
     const std::vector<uint32_t>& anchor = GrassAnchorTokens();
-    for (const Instruction& instruction : instructions)
+    for (const ShaderInstruction& instruction : instructions)
         if (IsAnchor(code, instruction, anchor))
             return &instruction;
     return nullptr;
@@ -415,18 +159,15 @@ struct ShaderInputs
     std::vector<uint32_t> motionConstantsRead;
 };
 
-ShaderInputs InputsOf(const uint32_t* code, const std::vector<Instruction>& instructions)
+ShaderInputs InputsOf(const uint32_t* code, const std::vector<ShaderInstruction>& instructions)
 {
     ShaderInputs inputs;
-    for (const Instruction& instruction : instructions)
+    for (const ShaderInstruction& instruction : instructions)
     {
-        if (instruction.opcode == kDcl && instruction.length >= 2 &&
-            RegisterOf(code[instruction.at + 2]).type == kInput)
-        {
-            const uint32_t usage = code[instruction.at + 1] & kDclUsageMask;
-            inputs.skinned |= usage == kBlendWeightUsage || usage == kBlendIndicesUsage;
-        }
-        for (const Register& reg : Registers(code, instruction))
+        ShaderUsage declared = {};
+        if (DeclaresUsage(code, instruction, kInput, declared))
+            inputs.skinned |= declared.usage == kBlendWeightUsage || declared.usage == kBlendIndicesUsage;
+        for (const ShaderRegister& reg : RegistersOf(code, instruction))
         {
             inputs.samplerFree &= reg.type != kSampler;
             inputs.unitConstant |= instruction.opcode == kDef && reg.type == kConst && reg.number == kUnitConstant;
@@ -449,7 +190,7 @@ std::string ConstantList(const std::vector<uint32_t>& numbers)
     return text;
 }
 
-GrassVerdict GrassVerdictOf(const uint32_t* code, const std::vector<Instruction>& instructions)
+GrassVerdict GrassVerdictOf(const uint32_t* code, const std::vector<ShaderInstruction>& instructions)
 {
     if (code[0] != kVertexShader30Version)
         return {false, true, false, "not a vs_3_0 shader"};
@@ -468,62 +209,35 @@ GrassVerdict GrassVerdictOf(const uint32_t* code, const std::vector<Instruction>
     return {true, inputs.samplerFree, true, ""};
 }
 
-uint32_t CodeHash(const uint32_t* code, uint32_t bytes)
-{
-    uint32_t hash = kFnvOffset;
-    const unsigned char* data = reinterpret_cast<const unsigned char*>(code);
-    for (uint32_t i = 0; i < bytes; ++i)
-        hash = (hash ^ data[i]) * kFnvPrime;
-    return hash;
-}
-
 GrassBladeInput& TakenBladeInput()
 {
     static GrassBladeInput input;
     return input;
 }
 
-GrassBladeInput BladeInputOf(const uint32_t* code, const std::vector<Instruction>& instructions)
+GrassBladeInput BladeInputOf(const uint32_t* code, const std::vector<ShaderInstruction>& instructions)
 {
-    for (const Instruction& instruction : instructions)
+    for (const ShaderInstruction& instruction : instructions)
     {
-        if (instruction.opcode != kDcl || instruction.length < 2)
-            continue;
-        const Register reg = RegisterOf(code[instruction.at + 2]);
-        if (reg.type == kInput && reg.number == kBladeTexcoord)
-            return {true, code[instruction.at + 1] & kDclUsageMask,
-                    (code[instruction.at + 1] >> kDclUsageIndexShift) & kDclUsageIndexMask};
+        ShaderUsage declared = {};
+        if (DeclaresUsage(code, instruction, kInput, declared) &&
+            ShaderRegisterOf(code[instruction.at + 2]).number == kBladeTexcoord)
+            return {true, declared.usage, declared.index};
     }
     return {};
 }
 
-void LogShaderTokens(const uint32_t* code, uint32_t bytes)
-{
-    const size_t count = bytes / sizeof(uint32_t);
-    for (size_t first = 0; first < count; first += kLoggedTokensPerLine)
-    {
-        std::string line;
-        char token[12];
-        for (size_t i = first; i < count && i < first + kLoggedTokensPerLine; ++i)
-        {
-            std::snprintf(token, sizeof(token), " %08X", code[i]);
-            line += token;
-        }
-        VF_LOG_INFO("grass: the %u-byte grass shader, tokens %zu..%zu:%s", bytes, first,
-                    std::min(count, first + kLoggedTokensPerLine) - 1, line.c_str());
-    }
-}
-
 SwayingGrassShader BuildGrassShader(const uint32_t* code, uint32_t bytes, bool vertexTextures)
 {
-    const std::vector<Instruction> instructions = Instructions(code, bytes / sizeof(uint32_t));
+    const std::vector<ShaderInstruction> instructions = ShaderInstructions(code, bytes / sizeof(uint32_t));
     if (!AnchorIn(code, instructions))
         return {};
     const GrassVerdict verdict = GrassVerdictOf(code, instructions);
     VF_LOG_INFO("grass: the %u-byte vertex shader moves its vertices with \"%s\"; %s%s", bytes, kInjectionAnchor,
                 verdict.grass ? "taken for grass" : "not grass: ", verdict.reason.c_str());
     if (verdict.grassLike && !verdict.grass)
-        LogShaderTokens(code, bytes);
+        LogShaderTokens("grass: the shader like the grass shader",
+                        std::vector<uint32_t>(code, code + bytes / sizeof(uint32_t)));
     if (!verdict.grass)
         return {};
     const GrassBladeInput input = BladeInputOf(code, instructions);
@@ -550,15 +264,6 @@ float Clamped(float value, float low, float high)
 {
     return std::min(std::max(value, low), high);
 }
-}
-
-std::vector<uint32_t> AssembleShaderBody(const std::string& source)
-{
-    std::vector<uint32_t> tokens;
-    for (const std::string& line : Split(source, '\n'))
-        if (!line.empty() && !EncodeInstruction(line, tokens))
-            return {};
-    return tokens;
 }
 
 std::string GrassMotionSource(bool sampledWeights)
@@ -588,15 +293,16 @@ bool IsGrassShader(const uint32_t* code, uint32_t bytes)
 {
     if (!code || bytes < sizeof(uint32_t))
         return false;
-    return GrassVerdictOf(code, Instructions(code, bytes / sizeof(uint32_t))).grass;
+    return GrassVerdictOf(code, ShaderInstructions(code, bytes / sizeof(uint32_t))).grass;
 }
 
 std::vector<uint32_t> WithGrassMotion(const uint32_t* code, uint32_t bytes, bool sampledWeights)
 {
     const std::vector<uint32_t>& motion = GrassMotionTokens(sampledWeights);
     const size_t count = bytes / sizeof(uint32_t);
-    const std::vector<Instruction> instructions = code ? Instructions(code, count) : std::vector<Instruction>{};
-    const Instruction* anchor = AnchorIn(code, instructions);
+    const std::vector<ShaderInstruction> instructions =
+        code ? ShaderInstructions(code, count) : std::vector<ShaderInstruction>{};
+    const ShaderInstruction* anchor = AnchorIn(code, instructions);
     if (motion.empty() || !anchor || code[0] != kVertexShader30Version)
         return {};
     const size_t after = anchor->at + 1 + anchor->length;
@@ -631,7 +337,7 @@ const SwayingGrassShader* SwayingGrassShaderFor(const uint32_t* code, uint32_t b
     static std::map<std::pair<uint32_t, bool>, SwayingGrassShader> built;
     if (!code || bytes == 0)
         return nullptr;
-    const std::pair<uint32_t, bool> key(CodeHash(code, bytes), vertexTextures);
+    const std::pair<uint32_t, bool> key(ShaderCodeHash(code, bytes), vertexTextures);
     auto found = built.find(key);
     if (found == built.end())
         found = built.emplace(key, BuildGrassShader(code, bytes, vertexTextures)).first;
