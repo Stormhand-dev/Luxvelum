@@ -14,8 +14,9 @@
 namespace
 {
 constexpr char kFileMagic[4] = {'V', 'F', 'D', '1'};
-constexpr uint32_t kFormatVersion = 5;
-constexpr uint32_t kFormatWithoutBandProbes = 4;
+constexpr uint32_t kFormatVersion = 6;
+constexpr uint32_t kFormatWithoutLooks = 5;
+constexpr float kDisplayGamma = 2.2f;
 constexpr uint32_t kBandKeys = 16;
 constexpr float kHalfMinutesPerDay = 2880.0f;
 constexpr uint32_t kMinimumOutlinePoints = 3;
@@ -47,27 +48,30 @@ struct Header
     uint32_t zoneLightCount;
     uint32_t zonePointCount;
     uint32_t gradingCurveCount;
-    uint32_t bandProbeCount;
+    uint32_t lastCounts[2];
+
+    uint32_t LookCount() const { return version == kFormatVersion ? lastCounts[0] : 0; }
+    uint32_t BandProbeCount() const { return lastCounts[version == kFormatVersion ? 1 : 0]; }
 };
 
-constexpr size_t kHeaderWithoutBandProbes = sizeof(Header) - sizeof(uint32_t);
+constexpr size_t kHeaderWithoutLooks = sizeof(Header) - sizeof(uint32_t);
 
 size_t HeaderSize(uint32_t version)
 {
-    return version == kFormatWithoutBandProbes ? kHeaderWithoutBandProbes : sizeof(Header);
+    return version == kFormatWithoutLooks ? kHeaderWithoutLooks : sizeof(Header);
 }
 
 bool ReadHeader(std::FILE* f, Header& h)
 {
     h = {};
-    if (std::fread(&h, kHeaderWithoutBandProbes, 1, f) != 1 || std::memcmp(h.magic, kFileMagic, sizeof(kFileMagic)))
+    if (std::fread(&h, kHeaderWithoutLooks, 1, f) != 1 || std::memcmp(h.magic, kFileMagic, sizeof(kFileMagic)))
         return false;
-    return h.version != kFormatVersion || std::fread(&h.bandProbeCount, sizeof(h.bandProbeCount), 1, f) == 1;
+    return h.version != kFormatVersion || std::fread(&h.lastCounts[1], sizeof(h.lastCounts[1]), 1, f) == 1;
 }
 
 bool KnownFormat(uint32_t version)
 {
-    return version == kFormatVersion || version == kFormatWithoutBandProbes;
+    return version == kFormatVersion || version == kFormatWithoutLooks;
 }
 
 template <typename T>
@@ -293,7 +297,44 @@ bool CrossesRayToPositiveX(float px, float py, float ax, float ay, float bx, flo
 }
 }
 
-static_assert(sizeof(Header) == 40 && sizeof(FogBandProbe) == 12, "fogdata header and band probe");
+static_assert(sizeof(Header) == 44 && sizeof(FogBandProbe) == 12, "fogdata header and band probe");
+
+void FogData::WaterBlend::Add(const LightLook* look, float weight)
+{
+    const float share = look ? look->waterPresence * weight : 0.0f;
+    if (share <= 0.0f)
+        return;
+    float absorption[3];
+    float top[3];
+    float bottom[3];
+    UnpackRgb(look->waterAbsorptionRgb, absorption);
+    UnpackRgb(look->waterTopRgb, top);
+    UnpackRgb(look->waterBottomRgb, bottom);
+    for (int i = 0; i < 3; ++i)
+    {
+        m_sum.absorption[i] += (1.0f - std::pow(absorption[i], kDisplayGamma)) * share;
+        m_sum.scatteringTop[i] += std::pow(top[i], kDisplayGamma) * share;
+        m_sum.scatteringBottom[i] += std::pow(bottom[i], kDisplayGamma) * share;
+    }
+    m_sum.density += look->waterDensity * share;
+    m_sum.share += share;
+}
+
+AuthoredWater FogData::WaterBlend::Result() const
+{
+    AuthoredWater out = m_sum;
+    if (m_sum.share <= 0.0f)
+        return out;
+    for (int i = 0; i < 3; ++i)
+    {
+        out.absorption[i] /= m_sum.share;
+        out.scatteringTop[i] /= m_sum.share;
+        out.scatteringBottom[i] /= m_sum.share;
+    }
+    out.density /= m_sum.share;
+    out.share = std::min(m_sum.share, 1.0f);
+    return out;
+}
 
 void FogData::GradingBlend::Add(const GradingBlend& other, float factor)
 {
@@ -368,6 +409,7 @@ bool FogData::Load(const std::string& path)
     m_zoneLights.clear();
     m_zonePoints.clear();
     m_gradingCurves.clear();
+    m_looks.clear();
     m_bandProbes.clear();
     m_path = path;
     m_zonesByIdentity.clear();
@@ -384,8 +426,8 @@ bool FogData::Load(const std::string& path)
     {
         std::fclose(f);
         VF_LOG_ERROR("Classic fog data %s is format %u, but this build reads formats %u and %u; regenerate it with "
-                     "tools/convert_classic_fog.py; derived layers only",
-                     path.c_str(), h.version, kFormatWithoutBandProbes, kFormatVersion);
+                     "tools/convert_forever_fog_bake.py; derived layers only",
+                     path.c_str(), h.version, kFormatWithoutLooks, kFormatVersion);
         return false;
     }
     const uint64_t expectedSize = HeaderSize(h.version) + static_cast<uint64_t>(h.lightCount) * sizeof(Light) +
@@ -395,12 +437,13 @@ bool FogData::Load(const std::string& path)
                                   static_cast<uint64_t>(h.zoneLightCount) * sizeof(ZoneLight) +
                                   static_cast<uint64_t>(h.zonePointCount) * sizeof(ZonePoint) +
                                   static_cast<uint64_t>(h.gradingCurveCount) * sizeof(GradingCurve) +
-                                  static_cast<uint64_t>(h.bandProbeCount) * sizeof(FogBandProbe);
+                                  static_cast<uint64_t>(h.LookCount()) * sizeof(LightLook) +
+                                  static_cast<uint64_t>(h.BandProbeCount()) * sizeof(FogBandProbe);
     ok = ok && FileHasSize(f, expectedSize, HeaderSize(h.version)) && ReadArray(f, m_lights, h.lightCount) &&
               ReadArray(f, m_params, h.paramsCount) && ReadArray(f, m_keys, h.keyCount) &&
               ReadArray(f, m_layers, h.layerCount) && ReadArray(f, m_zoneLights, h.zoneLightCount) &&
               ReadArray(f, m_zonePoints, h.zonePointCount) && ReadArray(f, m_gradingCurves, h.gradingCurveCount) &&
-              ReadArray(f, m_bandProbes, h.bandProbeCount);
+              ReadArray(f, m_looks, h.LookCount()) && ReadArray(f, m_bandProbes, h.BandProbeCount());
     std::fclose(f);
     ok = ok && ValidateRecords() && BuildZoneOutlines();
     if (!ok)
@@ -412,9 +455,9 @@ bool FogData::Load(const std::string& path)
     }
     CollectMapsWithFog();
     VF_LOG_INFO("Classic fog data: %u lights, %u light params, %u keys, %u layers, %u zone lights, %u grading curves, "
-                "%u band probes",
+                "%u light params with their own contrast or water, %u band probes",
                 h.lightCount, h.paramsCount, h.keyCount, h.layerCount, h.zoneLightCount, h.gradingCurveCount,
-                h.bandProbeCount);
+                h.LookCount(), h.BandProbeCount());
     return true;
 }
 
@@ -539,6 +582,20 @@ const FogData::Params* FogData::FindParams(uint32_t id) const
     return it != m_params.end() && it->id == id ? &*it : nullptr;
 }
 
+const FogData::LightLook* FogData::FindLook(uint32_t paramsId) const
+{
+    auto it = std::lower_bound(m_looks.begin(), m_looks.end(), paramsId,
+                               [](const LightLook& look, uint32_t v) { return look.paramsId < v; });
+    return it != m_looks.end() && it->paramsId == paramsId ? &*it : nullptr;
+}
+
+const FogData::LightLook* FogData::PictureLook(const Light& light, const LightParamsSelection& selection) const
+{
+    const int effect = selection.screenEffectSlot;
+    const bool forced = effect >= 0 && effect < kLightParamsSlots && light.paramsBySlot[effect] != 0;
+    return FindLook(light.paramsBySlot[forced ? effect : kClearSlot]);
+}
+
 FogData::ConditionFog FogData::InterpolateKeys(const Params& params, float halfMinuteOfDay) const
 {
     ConditionFog fog = {};
@@ -630,6 +687,7 @@ FogData::ConditionFog FogData::ParamsCondition(const Params* params, float halfM
     condition.hasFog = HasFogKeys(*params);
     condition.glow = params->glow;
     condition.glowPresence = 1.0f;
+    condition.look = FindLook(params->id);
     condition.grading = InterpolateGrading(*params, halfMinuteOfDay);
     return condition;
 }
@@ -766,6 +824,7 @@ bool FogData::Resolve(int mapId, const float* position, float dayFraction, const
     DirectLightBlend directLight;
     GlowBlend glow;
     GradingBlend grading = {};
+    WaterBlend water;
     for (int i = 0; i < blend.count; ++i)
     {
         const Light& light = *blend.lights[i].light;
@@ -773,6 +832,11 @@ bool FogData::Resolve(int mapId, const float* position, float dayFraction, const
         out.lightIds[out.lightCount] = light.id;
         out.lightWeights[out.lightCount] = weight;
         ++out.lightCount;
+        if (const LightLook* picture = PictureLook(light, selection))
+        {
+            out.contrast += picture->contrast * weight;
+            out.saturation += picture->saturation * weight;
+        }
         WeatherFog& fog = fogs[i];
         fog = LightWeatherFog(light, halfMinuteOfDay, selection);
         FillMissingFog(waterOfTheMap.clear, fog.clear);
@@ -786,6 +850,7 @@ bool FogData::Resolve(int mapId, const float* position, float dayFraction, const
                 continue;
             glow.Add(condition->glow, condition->glowPresence, share);
             grading.Add(condition->grading, share);
+            water.Add(condition->look, share);
             if (!classicFog)
                 continue;
             directLight.Add(condition->directLight, condition->directLightPresence, share);
@@ -806,6 +871,7 @@ bool FogData::Resolve(int mapId, const float* position, float dayFraction, const
     out.glow = glow.Result();
     out.hasGradingCurve = grading.weight > 0.0f;
     grading.Result(out.gradingCurve);
+    out.water = water.Result();
     return classicFog;
 }
 
@@ -843,9 +909,9 @@ bool ReadFogBandProbes(const std::string& path, std::vector<FogBandProbe>& probe
     if (!f)
         return false;
     Header h = {};
-    bool ok = ReadHeader(f, h) && KnownFormat(h.version) && h.bandProbeCount <= kMaxBandProbes &&
-              std::fseek(f, -static_cast<long>(h.bandProbeCount * sizeof(FogBandProbe)), SEEK_END) == 0 &&
-              ReadArray(f, probes, h.bandProbeCount);
+    bool ok = ReadHeader(f, h) && KnownFormat(h.version) && h.BandProbeCount() <= kMaxBandProbes &&
+              std::fseek(f, -static_cast<long>(h.BandProbeCount() * sizeof(FogBandProbe)), SEEK_END) == 0 &&
+              ReadArray(f, probes, h.BandProbeCount());
     std::fclose(f);
     if (!ok)
         probes.clear();

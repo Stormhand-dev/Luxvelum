@@ -2,22 +2,27 @@ import argparse
 import struct
 import sys
 
-DESCRIPTION = ("Take the Classic lights, their light params, fog layers, zone lights and grading curves of a newer "
-               "WoW Forever fog bake (format 16) into a fogdata.bin, keeping the lights, light params and band probes "
-               "that tools/convert_client_lights.py added to it.")
+DESCRIPTION = ("Take the Classic lights, their light params, fog layers, zone lights, grading curves, contrast and "
+               "water colours of a newer WoW Forever fog bake (format 16) into a fogdata.bin, keeping the lights, "
+               "light params and band probes that tools/convert_client_lights.py added to it.")
 FILE_MAGIC = b"VFD1"
 BAKE_VERSION = 16
-FORMAT_VERSION = 5
+FORMAT_VERSION = 6
+FORMAT_WITHOUT_LOOKS = 5
 BAKE_HEADER_FORMAT = "<4s8I"
-HEADER_FORMAT = "<4s9I"
+HEADER_FORMAT = "<4s10I"
+HEADER_WITHOUT_LOOKS_FORMAT = "<4s9I"
 LIGHT_FORMAT = "<Ii5f8I"
 PARAMS_FORMAT = "<3If"
-BAKE_KEY_FORMAT = "<2H3I120x12x"
+BAKE_KEY_FORMAT = "<2H3I112x3I2f"
+BAKE_BLOOM_FORMAT = "<I4f"
+BAKE_PICTURE_FORMAT = "<7f"
 KEY_FORMAT = "<2H3I"
 LAYER_FORMAT = "<4I11fI11f"
 ZONE_LIGHT_FORMAT = "<IiI2f2I"
 ZONE_POINT_FORMAT = "<2f"
 GRADING_CURVE_FORMAT = "<I32B"
+LIGHT_LOOK_FORMAT = "<I2f3I2f"
 BAND_PROBE_FORMAT = "<3I"
 RECORD_FORMATS = (LIGHT_FORMAT, PARAMS_FORMAT, KEY_FORMAT, LAYER_FORMAT, ZONE_LIGHT_FORMAT, ZONE_POINT_FORMAT,
                   GRADING_CURVE_FORMAT)
@@ -28,6 +33,7 @@ HALF_MINUTES_PER_DAY = 2880
 NO_GRADING_CURVE = 0
 LAYER_FLAGS = 3
 LAYER_DENSITY = 5
+PICTURE_LIMIT = 100.0
 CLIENT_SELECTED_FLAG = 0x8
 
 
@@ -50,6 +56,7 @@ class Lighting:
     def __init__(self, tables, keeps):
         lights, params, self.keys, self.layers, zones, points, self.curves = tables
         self.lights = [light for light in lights if keeps(light[0])]
+        self.looks = []
         wanted = {params_id for light in self.lights for params_id in light[7:] if params_id}
         self.params = [record for record in params if record[0] in wanted]
         self.zones = [(zone[:5], points[zone[5]:zone[5] + zone[6]]) for zone in zones if keeps(zone[2])]
@@ -60,13 +67,27 @@ class Lighting:
             yield half_minute, direct_rgb, grading, self.layers[first_layer:first_layer + layer_count]
 
 
+def looks_of(params, keys, pictures):
+    for record, picture in zip(params, pictures):
+        own_keys = keys[record[1]:record[1] + record[2]]
+        waters = {key[5:] for key in own_keys if key[8] > 0.0}
+        if len(waters) > 1 or (waters and len(waters) != len({key[5:] for key in own_keys})):
+            raise SystemExit("the water of light params %d changes over the day" % record[0])
+        saturation, contrast = (min(max(value, -PICTURE_LIMIT), PICTURE_LIMIT) for value in picture[:2])
+        absorption, top, bottom, presence, density = waters.pop() if waters else (0, 0, 0, 0.0, 0.0)
+        if saturation or contrast or presence:
+            yield record[0], saturation, contrast, absorption, top, bottom, density, presence
+
+
 class Writer:
     def __init__(self):
+        self.looks = []
         self.lights, self.params, self.keys, self.layers = [], [], [], []
         self.zones, self.points, self.curves = [], [], []
 
     def add(self, lighting):
         self.lights.extend(lighting.lights)
+        self.looks.extend(lighting.looks)
         for params in lighting.params:
             first_key = len(self.keys)
             for half_minute, direct_rgb, grading, layers in lighting.keys_of(params):
@@ -85,11 +106,12 @@ class Writer:
         return self.curves.index(grading) + 1
 
     def blob(self, band_probes):
-        tables = (self.lights, sorted(self.params), self.keys, self.layers, self.zones, self.points, self.curves)
+        tables = (self.lights, sorted(self.params), self.keys, self.layers, self.zones, self.points, self.curves,
+                  sorted(self.looks))
         counts = [len(rows) for rows in tables] + [len(band_probes)]
         header = struct.pack(HEADER_FORMAT, FILE_MAGIC, FORMAT_VERSION, *counts)
-        body = [struct.pack(record_format, *row) for record_format, rows in zip(RECORD_FORMATS, tables)
-                for row in rows]
+        formats = RECORD_FORMATS + (LIGHT_LOOK_FORMAT,)
+        body = [struct.pack(record_format, *row) for record_format, rows in zip(formats, tables) for row in rows]
         return header + b"".join(body + [struct.pack(BAND_PROBE_FORMAT, *probe) for probe in band_probes])
 
 
@@ -100,15 +122,27 @@ def read_bake(path):
         raise SystemExit("the key record of the bake has %d bytes, not %d"
                          % (struct.calcsize(BAKE_KEY_FORMAT), BAKE_KEY_SIZE))
     formats = RECORD_FORMATS[:2] + (BAKE_KEY_FORMAT,) + RECORD_FORMATS[3:]
-    tables, _ = read_tables(data, BAKE_HEADER_FORMAT, BAKE_VERSION, formats, path)
-    return Lighting(tables, lambda light_id: light_id < BAKE_CLIENT_LIGHT_ID_BASE)
+    tables, offset = read_tables(data, BAKE_HEADER_FORMAT, BAKE_VERSION, formats, path)
+    params, keys = tables[1:3]
+    offset += struct.calcsize(BAKE_BLOOM_FORMAT) * len(params)
+    size = struct.calcsize(BAKE_PICTURE_FORMAT)
+    pictures = [struct.unpack_from(BAKE_PICTURE_FORMAT, data, offset + i * size) for i in range(len(params))]
+    looks = list(looks_of(params, keys, pictures))
+    tables[2] = [key[:5] for key in keys]
+    lighting = Lighting(tables, lambda light_id: light_id < BAKE_CLIENT_LIGHT_ID_BASE)
+    wanted = {record[0] for record in lighting.params}
+    lighting.looks = [look for look in looks if look[0] in wanted]
+    return lighting
 
 
 def read_client_part(path):
     with open(path, "rb") as handle:
         data = handle.read()
-    tables, _ = read_tables(data, HEADER_FORMAT, FORMAT_VERSION, RECORD_FORMATS + (BAND_PROBE_FORMAT,), path)
-    return Lighting(tables[:7], lambda light_id: light_id >= GENERATED_ID_BASE), tables[7]
+    has_looks = struct.unpack_from("<4sI", data)[1] == FORMAT_VERSION
+    tables, _ = read_tables(data, HEADER_FORMAT if has_looks else HEADER_WITHOUT_LOOKS_FORMAT,
+                            FORMAT_VERSION if has_looks else FORMAT_WITHOUT_LOOKS,
+                            RECORD_FORMATS + ((LIGHT_LOOK_FORMAT,) if has_looks else ()) + (BAND_PROBE_FORMAT,), path)
+    return Lighting(tables[:7], lambda light_id: light_id >= GENERATED_ID_BASE), tables[-1]
 
 
 def check(lighting):
@@ -142,9 +176,9 @@ def main():
     with open(args.output, "wb") as handle:
         handle.write(blob)
     print("%s: %d Classic lights with %d light params and %d zone lights from the bake, %d client lights kept, "
-          "%d keys, %d layers, %d grading curves; %d bytes"
+          "%d keys, %d layers, %d grading curves, %d light params with their own contrast or water; %d bytes"
           % (args.output, len(classic.lights), len(classic.params), len(classic.zones), len(client.lights),
-             len(writer.keys), len(writer.layers), len(writer.curves), len(blob)))
+             len(writer.keys), len(writer.layers), len(writer.curves), len(writer.looks), len(blob)))
     return 0
 
 

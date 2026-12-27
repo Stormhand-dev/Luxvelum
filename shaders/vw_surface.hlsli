@@ -21,6 +21,8 @@ static const float kSlowestFlow = 0.001;
 static const float kRapidsOnset = 0.22;
 static const float kRapidsRise = 3.030303;
 static const float kRapidsSecondTapShift = 0.1;
+static const float kHeightFadeEndYards = 16;
+static const float kHeightFadeYards = 12;
 
 struct WaterPixel
 {
@@ -48,6 +50,7 @@ struct WaveState
 {
     float4 moments;
     float2 foam;
+    float height;
 };
 
 struct RippleSample
@@ -146,9 +149,15 @@ float4 SampleTile(sampler2D tile, WaterPixel w, float2 position, float inverseSi
     return tex2Dgrad(tile, position * inverseSize, w.footprintX * inverseSize, w.footprintY * inverseSize);
 }
 
-float2 SampleFoamState(sampler2D state, float2 position, float inverseSize)
+float3 SampleFoamAndHeight(sampler2D state, float2 position, float inverseSize)
 {
-    return tex2Dlod(state, float4(position * inverseSize, 0, 0)).xy;
+    return tex2Dlod(state, float4(position * inverseSize, 0, 0)).xyw;
+}
+
+float HeightDetail(WaterPixel w)
+{
+    float footprint = max(length(w.footprintX), length(w.footprintY));
+    return saturate((kHeightFadeEndYards - footprint) / kHeightFadeYards);
 }
 
 float Tanh(float x)
@@ -202,10 +211,12 @@ WaveState SampleWavesAt(WaterPixel w, float2 position, float4 weight)
                     weight.y * SampleTile(sSurface1, w, position, inverseSize.y) +
                     weight.z * SampleTile(sSurface2, w, position, inverseSize.z) +
                     weight.w * SampleTile(sSurface3, w, position, inverseSize.w);
-    waves.foam = weight.x * SampleFoamState(sFoamState0, position, inverseSize.x) +
-                 weight.y * SampleFoamState(sFoamState1, position, inverseSize.y) +
-                 weight.z * SampleFoamState(sFoamState2, position, inverseSize.z) +
-                 weight.w * SampleFoamState(sFoamState3, position, inverseSize.w);
+    float3 foamAndHeight = weight.x * SampleFoamAndHeight(sFoamState0, position, inverseSize.x) +
+                           weight.y * SampleFoamAndHeight(sFoamState1, position, inverseSize.y) +
+                           weight.z * SampleFoamAndHeight(sFoamState2, position, inverseSize.z) +
+                           weight.w * SampleFoamAndHeight(sFoamState3, position, inverseSize.w);
+    waves.foam = foamAndHeight.xy;
+    waves.height = foamAndHeight.z * HeightDetail(w);
     return waves;
 }
 
@@ -224,6 +235,7 @@ WaveState SampleWaves(WaterPixel w, WaterFlow flow, float2 rippleSlope)
         waves.moments = lerp(waves.moments, second.moments, flow.secondWeight) *
                         float4(boost, boost, boost * boost, boost * boost);
         waves.foam = lerp(waves.foam, second.foam, flow.secondWeight) * boost;
+        waves.height = lerp(waves.height, second.height, flow.secondWeight) * boost;
     }
     waves.moments.xy += rippleSlope;
     return waves;

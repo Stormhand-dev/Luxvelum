@@ -41,6 +41,9 @@
 #include "water_spectrum.h"
 #include "water_foam_strength.h"
 #include "water_glint.h"
+#include "water_light_colours.h"
+#include "water_wind.h"
+#include "zone_picture.h"
 #include "status_log.h"
 #include "transparent_fog.h"
 

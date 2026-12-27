@@ -39,7 +39,8 @@ SAME_LIGHT_TOLERANCE_YARDS = 5.0
 FILE_MAGIC = b"VFD1"
 FORMAT_VERSION = 5
 HEADER_FORMAT = "<4s9I"
-INPUT_HEADER_FORMATS = {4: "<4s8I", 5: "<4s9I"}
+INPUT_HEADER_FORMATS = {4: "<4s8I", 5: "<4s9I", 6: "<4s10I"}
+FORMAT_WITH_LOOKS = 6
 BAND_PROBE_FORMAT = "<3I"
 BAND_PROBE_COUNT = 64
 MIDNIGHT_KEY = 0
@@ -50,6 +51,7 @@ LAYER_FORMAT = "<4I11fI11f"
 ZONE_LIGHT_FORMAT = "<IiI2f2I"
 ZONE_POINT_FORMAT = "<2f"
 GRADING_CURVE_FORMAT = "<I32B"
+LIGHT_LOOK_FORMAT = "<I2f3I2f"
 
 LIGHT_PARAMS_SLOTS = 8
 CLEAR_SLOT = 0
@@ -330,8 +332,10 @@ class FogData:
         counts = struct.unpack_from(header_format, data)[2:]
         offset = struct.calcsize(header_format)
         tables = []
+        looks = (LIGHT_LOOK_FORMAT,) if version == FORMAT_WITH_LOOKS else ()
         for record_format, count in zip((LIGHT_FORMAT, PARAMS_FORMAT, KEY_FORMAT, LAYER_FORMAT, ZONE_LIGHT_FORMAT,
-                                         ZONE_POINT_FORMAT, GRADING_CURVE_FORMAT, BAND_PROBE_FORMAT), counts):
+                                         ZONE_POINT_FORMAT, GRADING_CURVE_FORMAT) + looks + (BAND_PROBE_FORMAT,),
+                                        counts):
             size = struct.calcsize(record_format)
             tables.append([struct.unpack_from(record_format, data, offset + i * size) for i in range(count)])
             offset += size * count

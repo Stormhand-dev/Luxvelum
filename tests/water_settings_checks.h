@@ -81,7 +81,8 @@ bool IsEditedWaterKeyLine(const std::string& line)
 bool SameWaterSettings(const Config& a, const Config& b)
 {
     return a.water == b.water && a.waterQuality == b.waterQuality && a.waterWaves == b.waterWaves &&
-           a.waterWind == b.waterWind && a.waterFoam == b.waterFoam &&
+           a.waterWind == b.waterWind && a.waterWindChanges == b.waterWindChanges && a.waterFoam == b.waterFoam &&
+           a.waterLightColors == b.waterLightColors &&
            a.waterRiverFoam == b.waterRiverFoam && a.waterReflections == b.waterReflections &&
            a.waterReflectionWaviness == b.waterReflectionWaviness && a.waterSpecular == b.waterSpecular &&
            a.waterMoonGlint == b.waterMoonGlint && a.waterGlintWidth == b.waterGlintWidth &&
@@ -107,6 +108,8 @@ Config ShippedWaterTuning()
     tuned.waterGlintWidth = 4.15f;
     tuned.waterClarity = 1.0f;
     tuned.waterZoneColors = 1.0f;
+    tuned.waterLightColors = 1.0f;
+    tuned.waterWindChanges = 1.0f;
     tuned.waterRipples = 0.5f;
     tuned.underwaterDensity = 1.0f;
     tuned.waterRain = 1.0f;
@@ -158,6 +161,90 @@ void CheckSeaAndRiversFoamApart()
     Check(WaterFoamStrength(cfg, WaterClass::Ocean) == 0.5f && WaterFoamStrength(cfg, WaterClass::River) == 2.0f &&
               WaterFoamStrength(cfg, WaterClass::Lake) == 2.0f && WaterFoamStrength(cfg, WaterClass::Interior) == 2.0f,
           "WaterFoam sets the sea's foam alone, and WaterRiverFoam that of rivers, lakes and indoor water");
+}
+
+void CheckLightColoursReplaceTheWaters()
+{
+    AuthoredWater light = {};
+    light.share = 1.0f;
+    light.density = 0.2f;
+    light.absorption[0] = 0.95f;
+    light.scatteringTop[1] = 0.9f;
+    WaterPreset lake = {};
+    lake.foreverLiquidId = kForeverGenericLake;
+    lake.absorption[3] = 0.28f;
+    lake.scatteringTop[3] = 2.66f;
+    const float lakeShare = LightColourShare(kForeverGenericLake, light, 1.0f);
+    const WaterPreset tinted = WithLightColours(lake, light, lakeShare);
+    const WaterPreset half = WithLightColours(lake, light, LightColourShare(kForeverGenericLake, light, 0.5f));
+    Check(lakeShare == 1.0f && std::fabs(tinted.absorption[3] - 0.2f) < 1e-6f && tinted.absorption[0] == 0.95f &&
+              tinted.scatteringTop[1] == 0.9f && tinted.scatteringTop[3] == 2.66f &&
+              std::fabs(half.absorption[3] - 0.24f) < 1e-6f &&
+              LightColourShare(kForeverGenericRiver, light, 1.0f) == 0.0f &&
+              LightColourShare(kForeverGenericLake, light, 0.0f) == 0.0f,
+          "a light's own water replaces the colours and density of lakes and the sea, not their wave range, and leaves "
+          "the generic river alone, as in Forever");
+}
+
+float WindAfter(WaterWind& wind, double from, double seconds, float rain, float changes)
+{
+    constexpr double kFrame = 0.1;
+    for (double t = from; t < from + seconds; t += kFrame)
+        wind.Advance(t, 1.0f, rain, changes);
+    return wind.Now().speed;
+}
+
+void CheckWindChanges()
+{
+    WaterWind steady;
+    const WaterWindNow& still = steady.Advance(500.0, 2.0f, 1.0f, 0.0f);
+    const bool same = still.speed == 2.0f && std::fabs(still.direction[0] - 0.8f) < 1e-6f &&
+                      std::fabs(still.travelled[1] - 300.0) < 1e-6;
+    WaterWind wind;
+    float least = 100.0f;
+    float most = 0.0f;
+    float widestTurn = 1.0f;
+    double longestStep = 0.0;
+    double before = wind.Advance(0.0, 1.0f, 0.0f, 1.0f).travelled[0];
+    for (double t = 0.1; t < 3600.0; t += 0.1)
+    {
+        const WaterWindNow& now = wind.Advance(t, 1.0f, 0.0f, 1.0f);
+        least = std::min(least, now.speed);
+        most = std::max(most, now.speed);
+        widestTurn = std::min(widestTurn, now.direction[0] * 0.8f + now.direction[1] * 0.6f);
+        longestStep = std::max(longestStep, std::fabs(now.travelled[0] - before));
+        before = now.travelled[0];
+    }
+    WaterWind dry;
+    WaterWind drizzle;
+    WaterWind downpour;
+    const float calm = WindAfter(dry, 0.0, 100.0, 0.0f, 1.0f);
+    const float light = WindAfter(drizzle, 0.0, 100.0, 0.4f, 1.0f);
+    WindAfter(downpour, 0.0, 100.0, 0.0f, 1.0f);
+    const float atOnce = WindAfter(downpour, 100.0, 1.0, 1.0f, 1.0f);
+    const float heavy = WindAfter(downpour, 101.0, 99.0, 1.0f, 1.0f);
+    const float dryThen = WindAfter(dry, 100.0, 100.0, 0.0f, 1.0f);
+    std::printf("     wind of 1 over an hour: %.2f to %.2f, turned by at most %.0f degrees; dry %.2f, light rain %.2f, "
+                "a second into heavy rain %.2f, 100 s into it %.2f (dry %.2f)\n",
+                least, most, std::acos(widestTurn) * 57.2958f, calm, light, atOnce, heavy, dryThen);
+    Check(same, "WaterWindChanges=0 keeps the wind's strength and heading");
+    Check(least > 0.55f && least < 0.8f && most > 1.2f && most < 1.45f && widestTurn > 0.93f && widestTurn < 0.99f &&
+              longestStep < 0.1,
+          "the wind on the water rises, falls and turns slowly and carries the foam without a jump");
+    Check(std::fabs(light / calm - 0.5f) < 0.01f && heavy / dryThen > 2.9f && heavy / dryThen < 3.05f &&
+              atOnce / calm < 1.3f,
+          "light rain calms the water and heavy rain makes it rough, over several seconds");
+}
+
+void CheckZonePicture()
+{
+    const ZonePicture stormwind = ZonePictureFrom(20.0f, 3.0f, 1.0f);
+    const WorldImageAdjustment image = WithZoneContrast(WorldImageFromSettings(0.5f, 0.6f, 1.0f), stormwind);
+    Check(std::fabs(stormwind.contrast - 1.1f) < 1e-6f && std::fabs(stormwind.saturation - 1.03f) < 1e-6f &&
+              std::fabs(image.contrast / WorldImageFromSettings(0.5f, 0.6f, 1.0f).contrast - 1.1f) < 1e-5f &&
+              IsNeutral(ZonePictureFrom(20.0f, 3.0f, 0.0f)) && IsNeutral(ZonePictureFrom(0.0f, 0.0f, 1.0f)),
+          "a zone's contrast of 20 steepens the image by a tenth on top of WorldContrast, and ZoneContrast=0 leaves "
+          "it alone");
 }
 
 void CheckEdgesDarkenWithTheDepth()
@@ -231,7 +318,7 @@ void CheckShippedWaterSettings(const std::wstring& shippedIni)
                                         "WaterClientSplashes=0",
                                         "UnderwaterMedium=1", "UnderwaterDensity=1", "UnderwaterBrightness=1",
                                         "UnderwaterSun=1", "UnderwaterEdges=1", "UnderwaterBlur=0",
-                                        "WaterRain=1",
+                                        "WaterRain=1",       "WaterWindChanges=1", "WaterLightColors=1",
                                         "WaterDebugView=0"};
     int found = 0;
     for (const char* shipped : shippedLines)
@@ -593,6 +680,9 @@ void CheckWaterSettings(const std::wstring& outDir, const std::wstring& shippedI
     CheckOverlayKeyReloadLogged(outDir, shippedIni);
     CheckWaterOnlyEditsKeepFogHistory();
     CheckSeaAndRiversFoamApart();
+    CheckLightColoursReplaceTheWaters();
+    CheckWindChanges();
+    CheckZonePicture();
     CheckEdgesDarkenWithTheDepth();
     CheckRainFallsOnTheRippleMap();
     CheckShippedWaterSettings(shippedIni);

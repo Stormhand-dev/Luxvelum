@@ -315,7 +315,7 @@ void GradingRenderer::SetGradingState(IDirect3DDevice9* dev, const D3DVIEWPORT9&
     BindPointSampled(dev, kCurveStage, m_curve);
     const float constants[kGradingConstants][4] = {
         {static_cast<float>(world.X), static_cast<float>(world.Y), 1.0f / world.Width, 1.0f / world.Height},
-        {pass.curveStrength, 0.0f, 0.0f, 0.0f},
+        {pass.curveStrength, pass.saturation, 0.0f, 0.0f},
         {pass.image.contrast, pass.image.brightness, pass.image.inverseGamma, 0.0f},
     };
     dev->SetPixelShaderConstantF(0, &constants[0][0], kGradingConstants);

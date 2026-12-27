@@ -18,7 +18,7 @@ constexpr double kHalfRelativeTolerance = 2.0e-3;
 constexpr double kHalfAbsoluteTolerance = 1.0e-3;
 constexpr double kChainEndTolerance = 5.0e-3;
 constexpr double kSmallestHalfStep = 5.9604644775390625e-8;
-constexpr double kFoamStateTolerance = 1.0e-5;
+constexpr double kFoamStateTolerance = 3.2e-5;
 constexpr double kKitStatisticsTolerance = 0.15;
 constexpr double kNoiseMeanTolerance = 0.02;
 constexpr double kNoiseVarianceTolerance = 0.05;
@@ -200,7 +200,13 @@ struct Readback
 
 double FoamState(const double* texel, int channel)
 {
-    return texel[channel] + texel[channel + 2];
+    constexpr double kResidualLevels = 32.0;
+    constexpr double kCoarseStepsPerOctave = 512.0;
+    constexpr double kSmallestNormalHalf = 6.10351563e-5;
+    const double second = std::floor(texel[2] / kResidualLevels);
+    const double residual = (channel == 0 ? texel[2] - second * kResidualLevels : second) / kResidualLevels;
+    const double octave = std::exp2(std::floor(std::log2(std::max(texel[channel], kSmallestNormalHalf))));
+    return texel[channel] + residual * octave / kCoarseStepsPerOctave;
 }
 
 bool ReadLevel(IDirect3DDevice9* dev, IDirect3DTexture9* texture, UINT level, Readback& out)

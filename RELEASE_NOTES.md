@@ -1,4 +1,4 @@
-## What's new in v1.7.0
+## What's new in v2.0.0
 
 - **Newer fog from WoW Forever.** The fog of the Eastern Kingdoms and Kalimdor now comes from a newer version of WoW
   Forever. Storms and deep water have their own fog in almost every zone, where many used to keep the fog of clear
@@ -10,3 +10,10 @@
 - **Drifting patches in storms** come in with the second half of the storm.
 - **Rain on the water.** Raindrops draw rings on lakes, rivers and the sea. New setting: Rain on the water.
 - **Dark edges under water.** The edges of the screen darken the deeper you dive. New setting: Dark edges under water.
+- **Wind that changes.** The wind on the water rises, falls and turns by itself. Light rain calms the water and heavy
+  rain makes the sea rough. New setting: Wind changes.
+- **Places with their own water.** Booty Bay, the coast of Stranglethorn, Moonglade, Feralas, Desolace and Theramore
+  have the water colours of WoW Forever. New setting: Places' own water.
+- **Contrast by zone.** Zones such as Stormwind, Westfall, Duskwood and Tirisfal have the stronger contrast of WoW
+  Forever. New setting: Contrast by zone.
+- **Better waves.** The crests and troughs of rough water have different colours, and steep waves reflect the horizon.

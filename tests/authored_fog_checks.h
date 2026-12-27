@@ -238,8 +238,46 @@ void CheckWaterTakesTheFogOfItsZone(const FogData& data)
           "a light whose underwater light params carry no fog takes the underwater fog of its map");
 }
 
+void CheckZonesHaveTheirOwnContrast(const FogData& data)
+{
+    const float stormwind[3] = {-8801.1f, 578.1f, 5.0f};
+    const float westfall[3] = {-10773.0f, 1467.0f, 5.0f};
+    AuthoredFog city = {};
+    AuthoredFog fields = {};
+    AuthoredFog fieldsInStorm = {};
+    const bool resolved = data.Resolve(kEasternKingdoms, stormwind, kNoon, kClearWeather, city) &&
+                          data.Resolve(kEasternKingdoms, westfall, kNoon, kClearWeather, fields) &&
+                          data.Resolve(kEasternKingdoms, westfall, kNoon, Storm(1.0f), fieldsInStorm);
+    std::printf("     zone contrast: Stormwind %.1f with saturation %.1f, Westfall %.1f, in a storm %.1f\n",
+                city.contrast, city.saturation, fields.contrast, fieldsInStorm.contrast);
+    Check(resolved && Near(city.contrast, 20.0f) && Near(city.saturation, 3.0f) && Near(fields.contrast, 20.0f) &&
+              Near(fields.saturation, 0.0f) && Near(fieldsInStorm.contrast, 20.0f),
+          "a zone brings the contrast and saturation of its light, which a storm does not change");
+}
+
+void CheckPlacesHaveTheirOwnWater(const FogData& data)
+{
+    const float bootyBay[3] = {-14353.0f, 488.0f, 0.0f};
+    AuthoredFog harbour = {};
+    AuthoredFog openSea = {};
+    const bool resolved = data.Resolve(kEasternKingdoms, bootyBay, kNoon, kClearWeather, harbour) &&
+                          data.Resolve(kEasternKingdoms, kOpenSeaWestOfElwynn, kNoon, kClearWeather, openSea);
+    const AuthoredWater& water = harbour.water;
+    std::printf("     Booty Bay's water: share %.2f, density %.2f, absorption %.3f %.3f %.3f, crests %.3f %.3f "
+                "%.3f\n",
+                water.share, water.density, water.absorption[0], water.absorption[1], water.absorption[2],
+                water.scatteringTop[0], water.scatteringTop[1], water.scatteringTop[2]);
+    Check(resolved && water.share > 0.99f && Near(water.density, 0.2f) &&
+              std::fabs(water.absorption[0] - 0.9523f) < 0.001f &&
+              std::fabs(water.scatteringTop[1] - 0.8994f) < 0.001f &&
+              openSea.water.share == 0.0f,
+          "Booty Bay's light brings its own turquoise water and the open sea's none");
+}
+
 void CheckAuthoredFogExtras(const FogData& data)
 {
+    CheckZonesHaveTheirOwnContrast(data);
+    CheckPlacesHaveTheirOwnWater(data);
     CheckWaterTakesTheFogOfItsZone(data);
     CheckStormWithoutFogKeysKeepsTheClearFog(data);
     CheckHyjalNoise(data);

@@ -57,6 +57,15 @@ struct LightParamsSelection
     bool underWater = false;
 };
 
+struct AuthoredWater
+{
+    float share;
+    float absorption[3];
+    float density;
+    float scatteringTop[3];
+    float scatteringBottom[3];
+};
+
 struct AuthoredFog
 {
     int layerCount;
@@ -74,6 +83,9 @@ struct AuthoredFog
     float sunless;
     float sunlessByDay;
     float clearSky;
+    float contrast;
+    float saturation;
+    AuthoredWater water;
 };
 
 struct FogBandProbe
@@ -169,9 +181,21 @@ private:
         float x;
         float y;
     };
+    struct LightLook
+    {
+        uint32_t paramsId;
+        float saturation;
+        float contrast;
+        uint32_t waterAbsorptionRgb;
+        uint32_t waterTopRgb;
+        uint32_t waterBottomRgb;
+        float waterDensity;
+        float waterPresence;
+    };
     static_assert(sizeof(Light) == 60 && sizeof(Params) == 16 && sizeof(Key) == 16 && sizeof(Layer) == 108 &&
-                      sizeof(ZoneLight) == 28 && sizeof(ZonePoint) == 8 && sizeof(GradingCurve) == 36,
-                  "records match the struct formats of tools/convert_classic_fog.py");
+                      sizeof(ZoneLight) == 28 && sizeof(ZonePoint) == 8 && sizeof(GradingCurve) == 36 &&
+                      sizeof(LightLook) == 32,
+                  "records match the struct formats of tools/convert_forever_fog_bake.py");
 
     struct ZoneOutline
     {
@@ -215,7 +239,17 @@ private:
         float directLightPresence;
         float glow;
         float glowPresence;
+        const LightLook* look;
         GradingBlend grading;
+    };
+    class WaterBlend
+    {
+    public:
+        void Add(const LightLook* look, float weight);
+        AuthoredWater Result() const;
+
+    private:
+        AuthoredWater m_sum = {};
     };
     struct WeatherFog
     {
@@ -232,6 +266,8 @@ private:
     const Light* FindLight(uint32_t id) const;
     const Light* MapWideLight(int mapId) const;
     const Params* FindParams(uint32_t id) const;
+    const LightLook* FindLook(uint32_t paramsId) const;
+    const LightLook* PictureLook(const Light& light, const LightParamsSelection& selection) const;
     float ZoneWeight(const ZoneLight& zone, const float* position) const;
     bool ValidateRecords() const;
     bool BuildZoneOutlines();
@@ -256,6 +292,7 @@ private:
     std::vector<ZoneLight> m_zoneLights;
     std::vector<ZonePoint> m_zonePoints;
     std::vector<GradingCurve> m_gradingCurves;
+    std::vector<LightLook> m_looks;
     std::vector<FogBandProbe> m_bandProbes;
     std::string m_path;
     std::vector<ZoneOutline> m_zonesByIdentity;

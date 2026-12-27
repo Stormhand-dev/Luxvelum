@@ -16,6 +16,7 @@ struct GradingStats
 struct GradingPass
 {
     float curveStrength = 0.0f;
+    float saturation = 1.0f;
     WorldImageAdjustment image;
 };
 

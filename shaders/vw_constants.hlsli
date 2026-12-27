@@ -117,6 +117,7 @@ float StockFogVisibility(float viewZ)
 }
 
 static const float kMinStockFogVisibility = 0.05;
+static const float kMinWaveHeightRange = 0.01;
 
 float3 WithoutStockFog(float3 encoded, float viewZ)
 {
@@ -129,6 +130,11 @@ float3 WithoutStockFog(float3 encoded, float viewZ)
 float3 AbsorptionPerYard()
 {
     return cAbsorption.rgb;
+}
+
+float WaveHeightRange()
+{
+    return max(cScatteringTop.w, kMinWaveHeightRange);
 }
 
 float3 CrestScatteringColour()

@@ -10,7 +10,8 @@ sampler2D sPreviousFoam : register(s1);
 
 static const float kSmallestNormalHalf = 6.10351563e-5;
 static const float kCoarseHalfStepsPerOctave = 512;
-static const float kLargestResidualFraction = 0.99951171875;
+static const float kResidualLevels = 32;
+static const float kOctaveRounding = 1.0e-4;
 
 float Resolution()
 {
@@ -103,19 +104,31 @@ float FoamStep(float previous, float jacobian, float3 biasRateDecay)
     return saturate(previous + DeltaSeconds() * rate);
 }
 
-float4 SplitForHalfStorage(float2 state)
+float2 CoarseStep(float2 state)
 {
-    float2 step = exp2(floor(log2(max(state, kSmallestNormalHalf)))) / kCoarseHalfStepsPerOctave;
-    float2 coarse = floor(state / step) * step;
-    return float4(coarse, min(state - coarse, step * kLargestResidualFraction));
+    return exp2(floor(log2(max(state, kSmallestNormalHalf)) + kOctaveRounding)) / kCoarseHalfStepsPerOctave;
 }
 
-float4 NextFoam(float2 texel, float jacobian)
+float3 SplitForHalfStorage(float2 state)
 {
-    float4 stored = FetchTexel(sPreviousFoam, (texel + 0.5) * InverseResolution());
-    float2 previous = saturate(stored.xy + stored.zw);
-    return SplitForHalfStorage(float2(FoamStep(previous.x, jacobian, cFoam.xyz),
-                                      FoamStep(previous.y, jacobian, cOxygen.xyz)));
+    float2 step = CoarseStep(state);
+    float2 coarse = floor(state / step) * step;
+    float2 residual = min(floor((state - coarse) / step * kResidualLevels + 0.5), kResidualLevels - 1);
+    return float3(coarse, residual.x + residual.y * kResidualLevels);
+}
+
+float2 JoinedFromHalfStorage(float3 stored)
+{
+    float second = floor(stored.z / kResidualLevels);
+    float2 residual = float2(stored.z - second * kResidualLevels, second) / kResidualLevels;
+    return saturate(stored.xy + residual * CoarseStep(stored.xy));
+}
+
+float4 NextFoamAndHeight(float2 texel, float jacobian)
+{
+    float2 previous = JoinedFromHalfStorage(FetchTexel(sPreviousFoam, (texel + 0.5) * InverseResolution()).xyz);
+    float2 next = float2(FoamStep(previous.x, jacobian, cFoam.xyz), FoamStep(previous.y, jacobian, cOxygen.xyz));
+    return float4(SplitForHalfStorage(next), DisplacementAt(texel, 0).z);
 }
 
 #if SURFACE && FOAM
@@ -131,7 +144,7 @@ SurfaceAndFoam main(float2 pixel : VPOS)
     Gradients gradients = GradientsAt(texel);
     SurfaceAndFoam maps;
     maps.surface = SurfaceMoments(gradients);
-    maps.foam = NextFoam(texel, Jacobian(gradients));
+    maps.foam = NextFoamAndHeight(texel, Jacobian(gradients));
     return maps;
 }
 #elif SURFACE
@@ -143,6 +156,6 @@ float4 main(float2 pixel : VPOS) : COLOR0
 float4 main(float2 pixel : VPOS) : COLOR0
 {
     float2 texel = floor(pixel);
-    return NextFoam(texel, Jacobian(GradientsAt(texel)));
+    return NextFoamAndHeight(texel, Jacobian(GradientsAt(texel)));
 }
 #endif

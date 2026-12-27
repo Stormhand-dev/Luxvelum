@@ -13,6 +13,8 @@ struct ForeverLook
     float coverage = 0.0f;
     bool hasGradingCurve = false;
     float gradingCurve[kGradingCurveEntries] = {};
+    float contrast = 0.0f;
+    float saturation = 0.0f;
 };
 
 struct ForeverLookFrame

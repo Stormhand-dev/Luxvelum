@@ -434,6 +434,10 @@ bool DrawWorldImage(Config& c)
                       "Spreads the shades of the 3D view apart around mid grey above 0.5 (up to twice) and draws them "
                       "together below (down to half). 0.5 = unchanged",
                       ImGuiSliderFlags_AlwaysClamp);
+    changed |= Slider("Contrast by zone", c.zoneContrast, 0.0f, 2.0f, "%.2f",
+                      "Adds the contrast the modern client gives each zone, strongest in Stormwind, Westfall, "
+                      "Duskwood and Tirisfal. 1 = as in the modern client, 0 = none",
+                      ImGuiSliderFlags_AlwaysClamp);
     changed |= Slider("Gamma", c.worldGamma, kMinWorldGamma, kMaxWorldGamma, "%.2f",
                       "Above 1 lifts the dark and middle shades of the 3D view, below 1 deepens them; unlike the "
                       "client's Gamma it also works in windowed mode. 1 = unchanged",
@@ -536,6 +540,9 @@ bool DrawWater(Config& c)
     changed |= Slider("Waves", c.waterWaves, 0.0f, 2.0f, "%.2f", "Wave height, 0 = flat water");
     changed |= Slider("Wind", c.waterWind, 0.5f, 10.0f, "%.2f",
                       "Wind that drives the waves; stronger wind makes longer, rougher waves");
+    changed |= Slider("Wind changes", c.waterWindChanges, 0.0f, 2.0f, "%.2f",
+                      "How much the wind on the water rises, falls and turns by itself and with the rain: calmer water "
+                      "in light rain, rough water in heavy rain. 0 = always the same wind");
     changed |= Slider("Sea foam", c.waterFoam, 0.0f, 2.0f, "%.2f",
                       "Foam on the sea's wave crests and along its shores, 0 = none");
     changed |= Slider("River foam", c.waterRiverFoam, 0.0f, 4.0f, "%.2f",
@@ -555,6 +562,9 @@ bool DrawWater(Config& c)
                       "larger in the sky; it leaves the streak's length alone. 1 = as before");
     changed |= Slider("Clarity", c.waterClarity, 0.25f, 4.0f, "%.2f",
                       "How far you see into the water; larger is clearer", ImGuiSliderFlags_Logarithmic);
+    changed |= Slider("Places' own water", c.waterLightColors, 0.0f, 1.0f, "%.2f",
+                      "Water colours of the few places the modern client paints by hand, such as Booty Bay, the "
+                      "coast of Stranglethorn, Moonglade, Feralas, Desolace and Theramore. 0 = as everywhere else");
     changed |= Toggle("Water under water", c.underwaterMedium,
                       "While the camera is under water, the water is drawn with the colour and density the modern "
                       "client gives it in each zone and at each time of day, in place of the client's fog under "

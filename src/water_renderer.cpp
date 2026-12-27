@@ -18,6 +18,7 @@
 #include "underwater_edges.h"
 #include "water_foam_strength.h"
 #include "water_glint.h"
+#include "water_light_colours.h"
 
 #include <algorithm>
 #include <cmath>
@@ -93,7 +94,6 @@ constexpr double kUnderwaterLightLogSeconds = 5.0;
 constexpr int kFftResolutionLow = 128;
 constexpr int kFftResolution = 256;
 constexpr int kFftReferenceResolution = 256;
-constexpr float kWindDirection[2] = {0.8f, 0.6f};
 constexpr int kSkyTop = 0;
 constexpr int kSkyMiddle = 1;
 constexpr int kSkyUpperBand = 2;
@@ -342,9 +342,9 @@ PackedFoamSources PackedSourcesOf(const WaterPreset& preset)
     return sources;
 }
 
-float ScrollOffset(double seconds, int axis, float multiplier)
+float ScrollOffset(const WaterWindNow& wind, int axis, float multiplier)
 {
-    const double travelled = seconds * kWindDirection[axis] * multiplier;
+    const double travelled = wind.travelled[axis] * multiplier;
     return static_cast<float>(travelled - std::floor(travelled));
 }
 
@@ -1389,9 +1389,11 @@ bool WaterRenderer::PrepareWaves(IDirect3DDevice9* dev)
     m_waveSettings = {};
     m_waveSettings.resolution = m_cfg.waterQuality == kLowQuality ? kFftResolutionLow : kFftResolution;
     m_waveSettings.referenceResolution = kFftReferenceResolution;
-    m_waveSettings.windSpeed = m_cfg.waterWind;
-    m_waveSettings.windDirection[0] = kWindDirection[0];
-    m_waveSettings.windDirection[1] = kWindDirection[1];
+    const WaterWindNow& wind =
+        m_wind.Advance(WaterSeconds(), m_cfg.waterWind, m_water.rainIntensity, m_cfg.waterWindChanges);
+    m_waveSettings.windSpeed = wind.speed;
+    m_waveSettings.windDirection[0] = wind.direction[0];
+    m_waveSettings.windDirection[1] = wind.direction[1];
     m_waveSettings.amplitudeScale = m_cfg.waterWaves * m_cfg.waterWaves;
     m_wavesAttempted = !g_waveSimulationDisabled && m_waveTiles != 0 && m_cfg.waterWaves > 0.0f;
     return m_wavesAttempted && m_fft.Prepare(dev, m_waveSettings, GlobalWaterData().Tiles(), m_waveTiles);
@@ -1513,10 +1515,13 @@ WaterRenderer::Float4 WaterRenderer::DepthDecode() const
                          : Float4{1.0f, 0.0f, 0.0f, m_groundDepthKept ? 1.0f : 0.0f};
 }
 
-void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& preset, WaterClass waterClass,
+void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& ownPreset, WaterClass waterClass,
                                        double seconds) const
 {
     c = {};
+    const float lightShare = LightColourShare(ownPreset.foreverLiquidId, m_lightWater, m_cfg.waterLightColors);
+    const WaterPreset preset = WithLightColours(ownPreset, m_lightWater, lightShare);
+    const WaterWindNow& wind = m_wind.Now();
     const WaterData& data = GlobalWaterData();
     const bool noSun = waterClass == WaterClass::Interior;
     float toLight[3] = {m_in.toLight[0], m_in.toLight[1], m_in.toLight[2]};
@@ -1588,7 +1593,7 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& p
     float farWater[3];
     LinearColour(zone[kCloseWaterColour], closeWater);
     LinearColour(zone[kFarWaterColour], farWater);
-    const float zoneWeight = Saturate(m_cfg.waterZoneColors);
+    const float zoneWeight = Saturate(m_cfg.waterZoneColors) * (1.0f - lightShare);
     auto towardZone = [zoneWeight](const float* authored, const float* zoneColour, float w) {
         return Float4{authored[0] + (zoneColour[0] - authored[0]) * zoneWeight,
                       authored[1] + (zoneColour[1] - authored[1]) * zoneWeight,
@@ -1620,10 +1625,10 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& p
     c.inverseTileSizes = {inverse[0], inverse[1], inverse[2], inverse[3]};
     c.waveControl = {1.0f / static_cast<float>(std::max(tileCount, 1)), m_cfg.waterReflectionWaviness,
                      static_cast<float>(waterClass), static_cast<float>(m_cfg.waterDebugView)};
-    c.foamScroll = {ScrollOffset(seconds, 0, preset.waveFoam[1]), ScrollOffset(seconds, 1, preset.waveFoam[1]),
-                    ScrollOffset(seconds, 0, preset.shoreFoam[3]), ScrollOffset(seconds, 1, preset.shoreFoam[3])};
-    c.depthFoamScroll = {ScrollOffset(seconds, 0, preset.depthFadeFoam[3]),
-                         ScrollOffset(seconds, 1, preset.depthFadeFoam[3]), 0.0f, 0.0f};
+    c.foamScroll = {ScrollOffset(wind, 0, preset.waveFoam[1]), ScrollOffset(wind, 1, preset.waveFoam[1]),
+                    ScrollOffset(wind, 0, preset.shoreFoam[3]), ScrollOffset(wind, 1, preset.shoreFoam[3])};
+    c.depthFoamScroll = {ScrollOffset(wind, 0, preset.depthFadeFoam[3]),
+                         ScrollOffset(wind, 1, preset.depthFadeFoam[3]), 0.0f, 0.0f};
     if (!noSun)
         c.reflectionFog = m_reflectionFog;
     c.depthDecode = DepthDecode();
@@ -1646,7 +1651,7 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& p
         c.rapidsTintLow = {low[0], low[1], low[2], 0.0f};
         c.rapidsTintHigh = {high[0], high[1], high[2], 0.0f};
         c.rapidsFoam = {std::max(preset.flow[0], 0.0f) * foam, preset.flow[1],
-                        ScrollOffset(seconds, 0, preset.flow[2]), ScrollOffset(seconds, 1, preset.flow[2])};
+                        ScrollOffset(wind, 0, preset.flow[2]), ScrollOffset(wind, 1, preset.flow[2])};
     }
     for (int slot = 0; slot < kWaterShadedMaskSlots; ++slot)
     {
@@ -1667,12 +1672,14 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& p
 void WaterRenderer::BuildReflectionFog()
 {
     m_reflectionFog = {};
+    m_lightWater = {};
     if (m_water.stockFogApplies)
         return;
     AuthoredFog authored = {};
     const bool hasAuthored = m_cfg.dataMode == 1 &&
                              GlobalFogData().Resolve(m_in.mapId, m_in.camPos, m_in.dayFraction, m_in.lightParams,
                                                      authored);
+    m_lightWater = authored.water;
     const FogParams fog = WithMeanNoise(BuildFogParams(m_in, m_cfg, hasAuthored ? &authored : nullptr));
     UploadReflectionFog(fog, fog.authored ? m_cfg.classicExposure : m_cfg.exposure);
 }
@@ -1687,6 +1694,7 @@ bool WaterRenderer::BuildUnderwaterFog()
         m_cfg.dataMode == 1 &&
         GlobalFogData().Resolve(m_in.mapId, m_in.camPos, m_in.dayFraction, selection, authored) &&
         authored.layerCount > 0;
+    m_lightWater = authored.water;
     NoteUnderwaterFog(hasFog ? &authored : nullptr);
     if (!hasFog)
         return false;

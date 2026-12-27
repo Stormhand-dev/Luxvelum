@@ -12,6 +12,7 @@
 #include "water_rain.h"
 #include "water_regions.h"
 #include "water_ripples.h"
+#include "water_wind.h"
 #include "water_types.h"
 
 #include <d3d9.h>
@@ -310,6 +311,8 @@ private:
     double m_lastSeconds = -1.0;
     WaterRipples m_ripples;
     WaterRain m_rain;
+    WaterWind m_wind;
+    AuthoredWater m_lightWater = {};
     WaterContactTracker m_contacts;
     Float4 m_rippleWindow = {};
     Float4 m_rippleShape = {};

@@ -126,18 +126,18 @@ bool WriteBytes(const std::wstring& path, const std::vector<unsigned char>& byte
     return std::fclose(file) == 0 && written;
 }
 
-std::vector<unsigned char> WithBandProbes(const std::vector<unsigned char>& formatFour,
+constexpr uint32_t kProbedFormat = 6;
+constexpr size_t kBandProbeCountOffset = 40;
+
+std::vector<unsigned char> WithBandProbes(const std::vector<unsigned char>& shipped,
                                           const std::vector<FogBandProbe>& probes)
 {
-    constexpr size_t kVersionOffset = 4;
-    constexpr size_t kFormatFourHeaderBytes = 36;
-    std::vector<unsigned char> bytes(formatFour.begin(), formatFour.begin() + kFormatFourHeaderBytes);
-    const uint32_t version = 5;
+    std::vector<unsigned char> bytes = shipped;
+    uint32_t shippedProbes = 0;
+    std::memcpy(&shippedProbes, bytes.data() + kBandProbeCountOffset, sizeof(shippedProbes));
+    bytes.resize(bytes.size() - shippedProbes * sizeof(FogBandProbe));
     const uint32_t count = static_cast<uint32_t>(probes.size());
-    std::memcpy(bytes.data() + kVersionOffset, &version, sizeof(version));
-    bytes.insert(bytes.end(), reinterpret_cast<const unsigned char*>(&count),
-                 reinterpret_cast<const unsigned char*>(&count) + sizeof(count));
-    bytes.insert(bytes.end(), formatFour.begin() + kFormatFourHeaderBytes, formatFour.end());
+    std::memcpy(bytes.data() + kBandProbeCountOffset, &count, sizeof(count));
     bytes.insert(bytes.end(), reinterpret_cast<const unsigned char*>(probes.data()),
                  reinterpret_cast<const unsigned char*>(probes.data() + probes.size()));
     return bytes;
@@ -156,7 +156,7 @@ void CheckFogDataFilesAreChosen(const std::wstring& outDir, const std::string& d
     uint32_t version = 0;
     if (original.size() >= 8)
         std::memcpy(&version, original.data() + 4, sizeof(version));
-    if (version != 4)
+    if (version != kProbedFormat)
     {
         std::printf("     band probe file checks skipped: %s is format %u\n", dataPath.c_str(), version);
         return;
@@ -180,13 +180,13 @@ void CheckFogDataFilesAreChosen(const std::wstring& outDir, const std::string& d
     const bool waitsForTheTable = !choice.Decided();
     choice.Decide(data, ReaderOf(kBrighterMidnight));
     const bool switched = choice.Decided() && data.Loaded() && data.Path() == NarrowPath(brighterFile);
-    std::printf("     format 5 copy: loaded %d with %zu probes, alternate probes %zu (first %u/%u 0x%06X); switched "
+    std::printf("     format 6 copy: loaded %d with %zu probes, alternate probes %zu (first %u/%u 0x%06X); switched "
                 "to %s\n",
                 loaded, loadedProbes, read.size(), read.empty() ? 0 : read[0].bandId,
                 read.empty() ? 0 : read[0].keyIndex, read.empty() ? 0 : read[0].rgb, data.Path().c_str());
     Check(written && loaded && loadedProbes == 3 && probesRead && read.size() == 3 &&
               read[0].rgb == kBrighterMidnight && undecidedAtStart && waitsForTheTable && switched,
-          "format 5 fog data carries its LightIntBand probes, the other fogdata*.bin files of its folder are found, "
+          "format 6 fog data carries its LightIntBand probes, the other fogdata*.bin files of its folder are found, "
           "and once the client's table is loaded the matching one replaces the default");
     DeleteFileW(defaultFile.c_str());
     DeleteFileW(brighterFile.c_str());

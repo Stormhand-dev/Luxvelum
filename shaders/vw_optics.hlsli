@@ -11,7 +11,6 @@ static const float kShoreFadePerYard = 2;
 static const float kFoamStateGain = 10;
 static const float kFoamWrap = 0.25;
 static const float kFoamCrestSharpness = 8;
-static const float kCrestColourBlend = 0.5;
 static const float kMinCosine = 1e-5;
 static const float kMinPhaseDenominator = 1e-6;
 static const float kMinSunAlpha = 1e-3;
@@ -76,20 +75,24 @@ float3 Transmittance(float pathDepth)
     return exp(-AbsorptionPerYard() * pathDepth);
 }
 
-float3 InScattering(float3 V, float NoV, float crestTilt, float oxygen, float viewZ, float3 transmittance)
+float3 ScatteringColourAt(float waveHeight)
+{
+    return lerp(TroughScatteringColour(), CrestScatteringColour(), saturate(waveHeight / WaveHeightRange() + 0.5));
+}
+
+float3 InScattering(float3 V, float NoV, float crestTilt, WaveState waves, float viewZ, float3 transmittance)
 {
     float g = ScatteringAnisotropy();
     float cosTheta = -dot(V, ToLight());
     float phase = (1 - g * g) / pow(max(1 + g * g - 2 * g * cosTheta, kMinPhaseDenominator), 1.5);
     float4 intensity = cScatteringIntensities;
     float forward = crestTilt * (NoV * NoV * intensity.x + intensity.y);
-    float foamed = saturate(ToLight().z) * oxygen * intensity.w * kInversePi;
+    float foamed = saturate(ToLight().z) * waves.foam.y * intensity.w * kInversePi;
     float normaliser = 1 / max(1, intensity.z + foamed + forward);
     float3 sun = SunVisibility() * SunTransmission() * kPi * SunColour();
     float3 direct = (forward * phase * kInverseFourPi + foamed) * normaliser * sun;
     float3 surrounding = exp(-kSunScatterFadePerYard * viewZ) * kInverseFourPi * sun + SkyScatter();
-    float3 colour = lerp(TroughScatteringColour(), CrestScatteringColour(), kCrestColourBlend);
-    return (1 - transmittance) * (direct + intensity.z * surrounding) * colour;
+    return (1 - transmittance) * (direct + intensity.z * surrounding) * ScatteringColourAt(waves.height);
 }
 
 float WrappedFoamDiffuse(float NoL, float3 L)

@@ -9,6 +9,7 @@ sampler2D sGradingCurve : register(s1);
 
 static const float kCurveEntries = 32;
 static const float kContrastPivot = 0.5;
+static const float3 kLuminance = float3(0.2126, 0.7152, 0.0722);
 
 float2 ViewportOrigin()
 {
@@ -23,6 +24,11 @@ float2 InverseViewportSize()
 float GradingStrength()
 {
     return cGrading.x;
+}
+
+float Saturation()
+{
+    return cGrading.y;
 }
 
 float WorldContrast()
@@ -79,5 +85,6 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     float2 viewportUv = (pixel - ViewportOrigin()) * InverseViewportSize();
     float3 scene = tex2Dlod(sSceneBeforeGrading, float4(viewportUv, 0, 0)).rgb;
     float3 graded = lerp(scene, Graded(scene), GradingStrength());
-    return float4(DitheredForDisplay(AdjustedForTheWorldImage(graded), pixel), 1);
+    float3 saturated = lerp(dot(graded, kLuminance), graded, Saturation());
+    return float4(DitheredForDisplay(AdjustedForTheWorldImage(saturated), pixel), 1);
 }

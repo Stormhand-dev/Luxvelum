@@ -77,6 +77,7 @@ const FloatSetting kLookFloatSettings[] = {
     {"ColorGrading", &Config::colorGrading, 0.0f, 1.0f},
     {"WorldBrightness", &Config::worldBrightness, 0.0f, 1.0f},
     {"WorldContrast", &Config::worldContrast, 0.0f, 1.0f},
+    {"ZoneContrast", &Config::zoneContrast, 0.0f, 2.0f},
     {"WorldGamma", &Config::worldGamma, kMinWorldGamma, kMaxWorldGamma},
     {"ScreenBrightness", &Config::screenBrightness, 0.0f, 1.0f},
     {"ScreenContrast", &Config::screenContrast, 0.0f, 1.0f},
@@ -127,6 +128,7 @@ const FloatSetting kFloatSettings[] = {
 const FloatSetting kWaterFloatSettings[] = {
     {"WaterWaves", &Config::waterWaves, 0.0f, 2.0f},
     {"WaterWind", &Config::waterWind, 0.5f, 10.0f},
+    {"WaterWindChanges", &Config::waterWindChanges, 0.0f, 2.0f},
     {"WaterFoam", &Config::waterFoam, 0.0f, 2.0f},
     {"WaterRiverFoam", &Config::waterRiverFoam, 0.0f, 4.0f},
     {"WaterReflections", &Config::waterReflections, 0.0f, 2.0f},
@@ -136,6 +138,7 @@ const FloatSetting kWaterFloatSettings[] = {
     {"WaterGlintWidth", &Config::waterGlintWidth, 0.0f, 10.0f},
     {"WaterClarity", &Config::waterClarity, 0.25f, 4.0f},
     {"WaterZoneColors", &Config::waterZoneColors, 0.0f, 1.0f},
+    {"WaterLightColors", &Config::waterLightColors, 0.0f, 1.0f},
     {"WaterFlow", &Config::waterFlow, 0.0f, 2.0f},
     {"WaterRipples", &Config::waterRipples, 0.0f, 2.0f},
     {"WaterRain", &Config::waterRain, 0.0f, 4.0f},

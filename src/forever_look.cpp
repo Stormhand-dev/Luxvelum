@@ -7,6 +7,7 @@
 #include "log.h"
 #include "luxvelum_switch.h"
 #include "status_log.h"
+#include "zone_picture.h"
 
 #include <windows.h>
 
@@ -67,7 +68,7 @@ struct FrameRead
 
 bool LookNeeded(const Config& cfg)
 {
-    return cfg.colorGrading > 0.0f;
+    return cfg.colorGrading > 0.0f || cfg.zoneContrast > 0.0f;
 }
 
 ForeverLook ResolveForeverLook(const Config& cfg, bool underWater)
@@ -84,6 +85,8 @@ ForeverLook ResolveForeverLook(const Config& cfg, bool underWater)
     look.coverage = fog.coverage;
     look.hasGradingCurve = fog.hasGradingCurve;
     std::memcpy(look.gradingCurve, fog.gradingCurve, sizeof(look.gradingCurve));
+    look.contrast = fog.contrast;
+    look.saturation = fog.saturation;
     return look;
 }
 
@@ -187,14 +190,27 @@ WorldImageAdjustment ScreenImage(const Config& cfg)
 
 bool GradingPassWanted(const Config& cfg)
 {
-    return cfg.colorGrading > 0.0f || !IsNeutral(WorldImage(cfg));
+    return LookNeeded(cfg) || !IsNeutral(WorldImage(cfg));
+}
+
+bool GhostEffectShown(const ForeverLookFrame& frame)
+{
+    return frame.effects.death && frame.effects.current == frame.effects.death;
+}
+
+ZonePicture PictureOfTheZone(const ForeverLookFrame& frame, const Config& cfg)
+{
+    if (!frame.look.valid || GhostEffectShown(frame))
+        return ZonePicture();
+    return ZonePictureFrom(frame.look.contrast, frame.look.saturation,
+                           cfg.zoneContrast * ForeverLookWeight(frame.look.coverage));
 }
 
 GradingFrame CurveGrading(const ForeverLookFrame& frame, const Config& cfg, bool worldViewportRead)
 {
     if (cfg.colorGrading <= 0.0f)
         return NotGraded(GradingState::Off, kGradingOff);
-    if (frame.effects.death && frame.effects.current == frame.effects.death)
+    if (GhostEffectShown(frame))
         return NotGraded(GradingState::Idle, kGhostEffect);
     if (frame.cameraInLiquid && !cfg.underwaterMedium)
         return NotGraded(GradingState::Idle, kCameraUnderWater);
@@ -224,8 +240,9 @@ GradingFrame PrepareGrading(const ForeverLookFrame& frame, const Config& cfg)
     D3DVIEWPORT9 world = {};
     const bool worldViewportRead = engine::OpaqueViewport(world);
     GradingFrame grading = CurveGrading(frame, cfg, worldViewportRead);
-    const WorldImageAdjustment image = WorldImage(cfg);
-    if (IsNeutral(image) && grading.state != GradingState::Ready)
+    const ZonePicture picture = PictureOfTheZone(frame, cfg);
+    const WorldImageAdjustment image = WithZoneContrast(WorldImage(cfg), picture);
+    if (IsNeutral(image) && IsNeutral(picture) && grading.state != GradingState::Ready)
         return grading;
     if (!worldViewportRead)
         return NotGraded(GradingState::Skipped, kNoWorldViewport);
@@ -233,6 +250,7 @@ GradingFrame PrepareGrading(const ForeverLookFrame& frame, const Config& cfg)
         grading = NotGraded(GradingState::Ready, "");
     grading.viewport = world;
     grading.pass.image = image;
+    grading.pass.saturation = picture.saturation;
     return grading;
 }
 

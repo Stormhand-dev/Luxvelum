@@ -46,7 +46,7 @@ PLACEMENT_RECORD_SIZES = {
     4: {"params": 16, "key": 16, "layer": 108},
     5: {"params": 16, "key": 16, "layer": 108},
 }
-PLACEMENT_HEADER_FORMATS = {3: "<4s7I", 4: "<4s8I", 5: "<4s9I"}
+PLACEMENT_HEADER_FORMATS = {3: "<4s7I", 4: "<4s8I", 5: "<4s9I", 6: "<4s10I"}
 
 BLP_MAGIC = b"BLP2"
 BLP_TYPE = 1

@@ -7,7 +7,7 @@ static const float kSkyHitDepthFraction = 0.99;
 float3 ReflectedDirection(float3 V, float3 N)
 {
     float3 r = reflect(-V, N);
-    return float3(r.xy, abs(r.z));
+    return r.z < 0 ? normalize(float3(r.xy, 0)) : r;
 }
 
 float3 ReflectionRayNormal(float2 slope)

@@ -73,7 +73,7 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
 
     Refraction refraction = RefractScene(w, waves.moments.xy);
     float3 transmittance = Transmittance(refraction.pathDepth);
-    float3 inscatter = InScattering(V, NoV, CrestTilt(waves.moments), waves.foam.y, w.waterZ, transmittance);
+    float3 inscatter = InScattering(V, NoV, CrestTilt(waves.moments), waves, w.waterZ, transmittance);
     float3 foam = FoamLight(N, waves.foam.x) * foamAlbedo.rgb;
     float3 surface = lerp(transmittance * refraction.scene, foam, foamAlbedo.a);
 

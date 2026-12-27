@@ -79,6 +79,7 @@ struct Config
     float colorGrading = 0.0f;
     float worldBrightness = kNeutralWorldBrightness;
     float worldContrast = kNeutralWorldContrast;
+    float zoneContrast = 1.0f;
     float worldGamma = kNeutralWorldGamma;
     bool screenImageFollowsWorld = true;
     float screenBrightness = kNeutralWorldBrightness;
@@ -100,6 +101,7 @@ struct Config
     bool water = true;
     int waterQuality = 2;
     float waterWaves = 1.0f;
+    float waterWindChanges = 1.0f;
     float waterWind = 2.0f;
     float waterFoam = 1.0f;
     float waterRiverFoam = 1.0f;
@@ -109,6 +111,7 @@ struct Config
     float waterMoonGlint = 6.0f;
     float waterGlintWidth = 1.0f;
     float waterClarity = 1.0f;
+    float waterLightColors = 1.0f;
     float waterZoneColors = 0.5f;
     float waterFlow = 1.0f;
     float waterRipples = 0.5f;

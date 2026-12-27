@@ -72,11 +72,11 @@ fog lights that flickered or went out:
   Layers with authored noise use that instead.
 - **God rays** (optional): shafts of light through gaps in trees, buildings and terrain in front of the sun, from a
   radial blur of the bright sky; an open sky, its clouds included, gets none.
-- **Modern water** on lakes, rivers, the sea and indoor pools: FFT waves from Forever's wave tiles, refraction,
-  depth absorption and in-scattering, foam on wave crests, along shores and in shallow water, a sun or moon glint,
-  and reflections of the scene with the sky as a fallback. The zone's own water colours can tint it
-  (`WaterZoneColors`). The rivers of Kalimdor and the Eastern Kingdoms flow downstream, rougher and foaming where they
-  run fast (`WaterFlow`). Magma, slime and custom non-water liquids keep the client's look.
+- **Modern water** on lakes, rivers, the sea and indoor pools: FFT waves from Forever's wave tiles, refraction, depth
+  absorption and in-scattering, foam on wave crests, along shores and in shallow water, a sun or moon glint, and
+  reflections of the scene with the sky as a fallback. The zone's own water colours can tint it (`WaterZoneColors`). The
+  rivers of Kalimdor and the Eastern Kingdoms flow downstream, rougher and foaming where they run fast (`WaterFlow`).
+  Magma, slime and custom non-water liquids keep the client's look.
 - **Water under water** (`UnderwaterMedium`): with the camera in a lake, river, the sea or an indoor pool, the scene
   fades with distance into the water, which has the colour and density WoW Forever gives it in each zone and at each
   time of day (`UnderwaterDensity`, `UnderwaterBrightness`, `UnderwaterSun`). The surface seen from below moves with
@@ -85,7 +85,8 @@ fog lights that flickered or went out:
   (`UnderwaterEdges`).
   Players, creatures, pets and mounts that wade or swim drag a V-shaped wake and stir the water as they start and
   stop (`WaterRipples`), in place of the client's flat splash and wake sprites (`WaterClientSplashes`). In the rain,
-  drops draw rings on the water (`WaterRain`).
+  drops draw rings on the water (`WaterRain`). The wind on the water changes by itself and with the rain, so the sea gets
+  rough in heavy rain (`WaterWindChanges`), and places such as Booty Bay have water of their own (`WaterLightColors`).
 - **Multisampling**: the game's Multisampling option is kept where the DLL can copy the multisampled depth
   (`Multisampling`); fog and water edges are resolved per sample.
 - **See-through effects in the fog** (`TransparentFog=1`, on by default): the fog is drawn before particles, spell
@@ -456,7 +457,8 @@ where the straight line `(c − 0.5)·k + 0.5` of v1.5.0 and before clipped ever
 (below 0.065 at the shipped 0.6, most of a night in the Scarlet Enclave, owner's Death's Breach screenshots of
 2026-12-21); then brightness, `+ (WorldBrightness − 0.5)·0.5` clamped to 0..1, then gamma, `pow(c, 1/WorldGamma)`. They
 are the only part of the pass that still applies in the ghost view, under water, without a grading key or with
-`ColorGrading=0`; with neutral values and `ColorGrading=0` the pass is not drawn at all. Forever's own sliders also
+`ColorGrading=0`, with the zone's contrast except in the ghost view; with neutral values, `ColorGrading=0` and
+`ZoneContrast=0` the pass is not drawn at all. Forever's own sliders also
 change the interface; Luxvelum changes the world viewport only, so menus, bags and the chat keep their colours. The
 client's own `Gamma` option only takes effect in exclusive fullscreen through the swap chain's gamma ramp, which
 windowed modes ignore.
@@ -611,7 +613,29 @@ pre-water copies. Frames without queued water skip the pass entirely.
 term, weighed by `Float[3]·(N·V)² + Float[4]` times the waves' slope, plus the oxygen of breaking waves; `surrounding`
 is the sun over 4π, fading with distance, plus 14/15 of the sky's mean colour; `n` keeps the weights from exceeding one.
 Before 2026-12-26 the sky's light was divided by 4π as well, and the Fresnel loss of the sun dimmed the reflection
-instead of the water and foam under it.
+instead of the water and foam under it. The colour runs from the preset's trough colour to its crest colour by the
+waves' height, `saturate(height/Float[2] + 0.5)`, as in Forever; until v1.6.0 it was the mean of the two everywhere.
+The height comes from the wave simulation in the fourth channel of the foam state, whose second pair of channels held
+the rounding residuals of the first: both residuals now share the third, five bits each. With a wind of 1 the sea's
+waves stand 0.04 yd high (rms) against a range of 6 yd, so the two colours part only in rough water.
+
+**Wind on the water.** Forever lets the wind wander within the bounds of a `WindSettings` record (strength 2, up to 0.8
+over and 1.4 under it, heading 45° give or take 22°), starts it at its least after every loading screen and weather
+change, and gives rain records of its own: 0.9 (0.3 at its least) for light and medium rain, 2.8 (1.8) for heavy rain.
+Its random walk takes hours to cross those bounds, so in play the wind is near its least. `src/water_wind.cpp` keeps
+`WaterWind` as that usual wind and lets it breathe by up to 40% and turn by up to 20° over one to five minutes, a choice
+of its own in place of the walk, and takes the ratio of the records' least strengths for the rain: half the wind in
+light rain, three times in heavy rain (intensity over 0.7, where servers send heavy rain), reached over about ten
+seconds. Three times the wind makes the sea's waves 0.45 yd high instead of 0.04. The foam drifts along the turning
+wind. `WaterWindChanges` scales all of it, and 0 keeps the wind of before.
+
+**Places with their own water.** Fifteen Classic lights, twelve of them in the open world, carry water colours of their
+own (`LightParams` flag `0x400`, with `LightData`'s colours 45 to 47 and `LightParams.F038` as density): Booty Bay and
+the coast of Stranglethorn, Moonglade, Feralas, Desolace, Theramore, the Sludge Fen, the Shimmering Flats, the Scarlet
+Monastery and others. By the light's share they replace the preset's absorption, density and both scattering colours in
+the liquid types Forever lets them (`src/water_light_colours.h`), and the client's zone colours of `WaterZoneColors`
+with them (`WaterLightColors`). Forever also blends the colours of the lights around such a light as black, which
+darkens the water at its edge; here they are left out of the mean.
 
 **Foam light.** Foam is lit as the client lights a white surface: its ambient light plus its direct light by the
 foam's diffuse term, added in display space and clamped at white. Forever's pass blends from the ambient to the direct
@@ -633,37 +657,38 @@ gathers against the finished scene as before. A list whose cut-outs lie between 
 Forever's intersection foam reads its opaque depth prepass; whether grass is in it is not known. `Luxvelum.log` counts
 the frames with a copy, the cut-out elements drawn after it and the copy's GPU time (`water ground depth`).
 
-**Reflection rays.** The reflection ray leaves the surface along a normal whose wave slope is scaled by
-`WaterReflectionWaviness` (shipped 0.35), while the Fresnel weight, the roughness and the sun's glint keep the full
-normal. With the full slope (1, the behaviour before 2026-11-25) neighbouring pixels of rough water sent their rays to
-unrelated places, so the scene's colour and the sky fallback alternated pixel by pixel: the owner's Booty Bay
-screenshots of 2026-11-25 showed the harbour lamps' orange broken into specks with cyan sky between them, stronger at
-higher `WaterReflections`. A ray that finds no surface within the thickness allowance no longer falls back to the
-synthetic sky gradient (the client's sky colours, cyan in Booty Bay) when it went behind the scene: it takes the scene's
-colour where it first did. The owner's screenshots of 2026-11-25 showed cyan bands under the harbour's piers, where the
-reflected rays pass behind the planks whose undersides the screen does not hold. Only geometry deeper than nine tenths
-of the water's own depth counts, as a hit or as an occluder: a reflected ray moves away from the camera, so it cannot
-meet the player's character standing in front of the water, whose staff and shoulders otherwise showed in the water
-behind him. A ray that stays in front of the scene takes the pixel at its vanishing point or where it leaves the screen.
-Every screen colour fades into the gradient over the outer 15% of the screen on each side, as the vertical fade before
-it did: two test builds of 2026-11-25 without that fade, one taking the edge pixel's colour and one taking it by how
-close the ray came to the edge's depth, made the reflections near the top switch abruptly between the scene and the sky
-while the camera tilted, and stretched the piers along the top edge down the water. The march stops at the left and
-right edges too: before, a ray past them read the clamped edge column, so the ship at the screen's edge ghosted in the
-water while the camera turned. The gradient also fades in as a ray turns parallel to the screen, and takes over for rays
-toward the camera. The owner's Mulgore screenshots of 2026-12-02, taken with the camera low behind the character on the
-lake's bank, showed the staff mirrored in the water beside him: the march skipped the character as a hit, but the binary
-refinement between the last step in front of a hit and the hit itself still tested every depth, so a staff between those
-two steps on screen took the refinement and became the reflection; and a ray that stayed in front of the scene took the
-pixel where it left the screen even when that pixel was the character. Since test build 32 the refinement tests only
-geometry deeper than nine tenths of the water's depth too, and such a ray takes the last step that met that geometry, or
-the sky gradient where none did. The harness repeats its pole check with a low camera looking up past the pole at the
-far wall; it was not run here, since the session has no Direct3D device. Geometry only a few pixels thin, where the
-scene 3 pixels to both sides across it lies farther than the thickness allowance, neither stops nor hides a ray, which
-marches on to what lies behind it: a fishing line drawn between the rod and the bobber caught one ray in every few steps
-of the march, and the owner's Crystal Lake screenshots of 2026-12-14 showed rows of short grey dashes on the water below
-it. Dropping such hits in favour of the sky fallback (test build of 2026-12-14) left the reflections of reeds as cyan
-streaks, so the march now looks past them instead.
+**Reflection rays.** A ray that a steep wave would send below the horizon is laid flat along it, as in Forever; until
+v1.6.0 it was mirrored upward and took the colour of the high sky. The reflection ray leaves the surface along a normal
+whose wave slope is scaled by `WaterReflectionWaviness` (shipped 0.35), while the Fresnel weight, the roughness and the
+sun's glint keep the full normal. With the full slope (1, the behaviour before 2026-11-25) neighbouring pixels of rough
+water sent their rays to unrelated places, so the scene's colour and the sky fallback alternated pixel by pixel: the
+owner's Booty Bay screenshots of 2026-11-25 showed the harbour lamps' orange broken into specks with cyan sky between
+them, stronger at higher `WaterReflections`. A ray that finds no surface within the thickness allowance no longer falls
+back to the synthetic sky gradient (the client's sky colours, cyan in Booty Bay) when it went behind the scene: it takes
+the scene's colour where it first did. The owner's screenshots of 2026-11-25 showed cyan bands under the harbour's
+piers, where the reflected rays pass behind the planks whose undersides the screen does not hold. Only geometry deeper
+than nine tenths of the water's own depth counts, as a hit or as an occluder: a reflected ray moves away from the
+camera, so it cannot meet the player's character standing in front of the water, whose staff and shoulders otherwise
+showed in the water behind him. A ray that stays in front of the scene takes the pixel at its vanishing point or where
+it leaves the screen. Every screen colour fades into the gradient over the outer 15% of the screen on each side, as the
+vertical fade before it did: two test builds of 2026-11-25 without that fade, one taking the edge pixel's colour and one
+taking it by how close the ray came to the edge's depth, made the reflections near the top switch abruptly between the
+scene and the sky while the camera tilted, and stretched the piers along the top edge down the water. The march stops at
+the left and right edges too: before, a ray past them read the clamped edge column, so the ship at the screen's edge
+ghosted in the water while the camera turned. The gradient also fades in as a ray turns parallel to the screen, and
+takes over for rays toward the camera. The owner's Mulgore screenshots of 2026-12-02, taken with the camera low behind
+the character on the lake's bank, showed the staff mirrored in the water beside him: the march skipped the character as
+a hit, but the binary refinement between the last step in front of a hit and the hit itself still tested every depth, so
+a staff between those two steps on screen took the refinement and became the reflection; and a ray that stayed in front
+of the scene took the pixel where it left the screen even when that pixel was the character. Since test build 32 the
+refinement tests only geometry deeper than nine tenths of the water's depth too, and such a ray takes the last step that
+met that geometry, or the sky gradient where none did. The harness repeats its pole check with a low camera looking up
+past the pole at the far wall; it was not run here, since the session has no Direct3D device. Geometry only a few pixels
+thin, where the scene 3 pixels to both sides across it lies farther than the thickness allowance, neither stops nor
+hides a ray, which marches on to what lies behind it: a fishing line drawn between the rod and the bobber caught one ray
+in every few steps of the march, and the owner's Crystal Lake screenshots of 2026-12-14 showed rows of short grey dashes
+on the water below it. Dropping such hits in favour of the sky fallback (test build of 2026-12-14) left the reflections
+of reeds as cyan streaks, so the march now looks past them instead.
 
 **Ripples.** Units in the water drive Forever's local displacement recurrence, `next = 0.97·edge·(0.5·(L + D + R +
 U) − C.g)`, output `(next, C.r)` (R the height, G the previous one, edge `saturate(16·min(u, 1 − u, v, 1 − v))`), on
@@ -728,7 +753,8 @@ Forever project bakes from the decrypted tables:
 python tools/convert_forever_fog_bake.py <newer bake> data/fogdata.bin data/fogdata.bin
 ```
 
-It keeps the client lights and band probes `convert_client_lights.py` added, so that tool need not run again. Of 489
+It keeps the client lights and band probes `convert_client_lights.py` added, so that tool need not run again; if it
+should, this one has to follow it, since the other writes format 5. Of 489
 light params both builds hold, 465 are unchanged and 24 differ. More lights point at params with fog: of the 211 lights
 of the Eastern Kingdoms and Kalimdor one still has no storm fog (36 before) and 17 no fog for their water (50 before),
 and about 60 have another fog in clear weather. Two zone lights are new: 3185 in Orgrimmar, and 3188, whose outline
@@ -925,9 +951,10 @@ noisy composites, which draw noisy fog wherever a point light is marched, interp
 the pixel's plane instead. They take the filtered fog rather than the current march, whose samples jitter each frame,
 so that the noise cannot turn the jitter into shimmer on every other row (inferred).
 
-`fogdata.bin` format 5 holds the lights, the light params they reference (with `LightParams.Glow`), the fog keys (with a
-grading curve index), the layers, the zone lights and their outlines, the grading curves and the band probes; format 4
-is the same without the probes, and the loader rejects any other format. The layer noise columns
+`fogdata.bin` format 6 holds the lights, the light params they reference (with `LightParams.Glow`), the fog keys (with a
+grading curve index), the layers, the zone lights and their outlines, the grading curves, the light params with a
+picture or water of their own and the band probes; format 5 is the same without that last-but-one table, and the loader
+rejects any other format. The layer noise columns
 (`FogData::UnpackNoise`) are c4 the fade colour, c16–18 and c19–21 the octaves' scroll directions, c27[i] octave i's
 speed, by which its direction is multiplied to give yd/s, and c28[i] its tile in hundreds of yards; c24 is carried raw
 and unused. c27 and c28 were read the other way round, as CoAVolFog had them, until v1.5.2. The modern client's layer
@@ -940,6 +967,15 @@ a 32³ LUT; every LUT placed lights reach applies one curve alike to R, G and B,
 the converter fails otherwise (`DarkerColorGradingFileDataID` is left out). The curve is interpolated between the
 nearest keys that set one, wrapping past midnight (inferred). Glow and grading blend like the fog, on every map with a
 placed light.
+
+Format 6 adds the light params with a picture or water of their own (since 2026-12-27, by the same tool from the same
+bake): `LightParams` fields 18 and 19, saturation and contrast in the units of Forever's sliders, and the water colours
+(see Places with their own water). In the Eastern Kingdoms and Kalimdor 88 lights raise the contrast in clear weather, by 2 to 25: Duskwood 25, Stormwind, Westfall, Tirisfal and Silverpine 20, the open world 15. Forever applies
+`1 + 0.005·contrast` as a power around 18% grey in linear light before its tone curve, and a storm does not change it.
+The DLL multiplies the power curve of the world image pass by it, around mid grey in display space (18% grey lies at
+0.46 there), and moves the colours from their luminance by `1 + 0.01·saturation` (`ZoneContrast`). The exposure of four
+lights and the colour filter of two belong to Forever's tone curve and are left out, and so is Forever's fade of the
+picture over the first 25 yd inside buildings.
 
 The converted maps depend on the client's `LightIntBand`. Project Reforged ships it in two variants, with its optional
 "darker nights" patch and without. The darker variant 2.0 (2026-11-30) changes 5515 of its 15568 bands; at midnight the
@@ -1790,6 +1826,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `GlowCompensation` | 1 | Pre-compensate for the client's glow: the fog with `ColorSpace=1`, else only the god rays |
 | `ColorGrading` | 0 | Strength 0..1 of Forever's per-light colour curve over the 3D view; 0 = off |
 | `WorldBrightness` | 0.5 | Brightness of the 3D view, 0..1; 0.5 = unchanged |
+| `ZoneContrast` | 1 | Contrast and saturation of the zone's light as in the modern client, on top of `WorldContrast`, 0..2; 0 = none |
 | `WorldContrast` | 0.5 | Contrast of the 3D view around mid grey, 0..1 (half to twice), black and white kept; 0.5 = none |
 | `WorldGamma` | 1 | Gamma of the 3D view, 0.3..2.8; above 1 lifts the dark shades, 1 = unchanged |
 | `ScreenImageFollowsWorld` | 1 | 1: login, character and loading screens take the World settings; 0: the Screen ones |
@@ -1809,6 +1846,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterQuality` | 2 | 1 128² waves, sky reflections only; 2 256², scene reflections; 3 256², finer reflections |
 | `WaterWaves` | 1 | Wave height 0..2; 0 = flat water |
 | `WaterWind` | 2 | Wind driving the waves, 0.5..10 |
+| `WaterWindChanges` | 1 | How much that wind rises, falls and turns by itself and with the rain, 0..2; 0 = always the same |
 | `WaterFoam` | 1 (shipped 0.8) | Foam strength of the sea 0..2 |
 | `WaterRiverFoam` | 1 | Foam strength of rivers, lakes and indoor water 0..4. Forever's sea foams up to 15 yd of depth and its rivers up to 1 yd, so one strength cannot suit both |
 | `WaterReflections` | 1 | Reflection strength 0..2 |
@@ -1818,6 +1856,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterGlintWidth` | 1 (shipped 4.15, the owner's value of 2026-12-01) | How wide the sun's or moon's highlight spreads sideways on the water 0..10, the streak's length unchanged; at 4.15 the Auberdine sunset streak matched the disc, and the owner found 20 too much |
 | `WaterClarity` | 1 | How far you see into the water 0.25..4 |
 | `WaterZoneColors` | 0.5 | Tint by the zone's own water colours 0..1 |
+| `WaterLightColors` | 1 | Water colours of the few places Forever paints by hand, in place of the zone's, 0..1; 0 = none |
 | `WaterFlow` | 1 | How fast the rivers of Kalimdor and the Eastern Kingdoms flow 0..2; 0 = still rivers, 1 = as in the modern client. Needs `Data\Luxvelum\waterflow.bin` |
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
 | `WaterRain` | 1 | Rings of raindrops on the water while it rains 0..4, on top of `WaterRipples`; 1 = Forever's depth, 0 = none |
@@ -1922,8 +1961,7 @@ from Classic.
 - The sprite hold is global: units past the 32 nearest, the 24 yd window or the modern water get no wake at all.
 - The client's footstep spray (`0x723A50`) is not hooked, and game objects such as boats make no ripples.
 - The zone lights' edges follow the modern client's rule, `(depth + 50)/100` clamped to 0..1 with the depth signed
-  inward from the outline and the height range; up to v1.5.2 they faded in over the 100 yd inside. The client nests them
-  by id, the DLL by area, which orders every shipped pair of neighbours alike.
+  inward from the outline and the height range, eased; up to v1.5.2 they faded in over the 100 yd inside.
 
 ## License
 
