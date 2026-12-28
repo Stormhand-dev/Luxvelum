@@ -169,6 +169,8 @@ private:
     bool EnsureShaders(IDirect3DDevice9* dev);
     bool EnsureStateBlock(IDirect3DDevice9* dev);
     bool EnsureCopies(IDirect3DDevice9* dev, IDirect3DSurface9* target, UINT w, UINT h);
+    bool CreateSceneColourCopy(IDirect3DDevice9* dev, IDirect3DSurface9* target, D3DFORMAT format, UINT w, UINT h);
+    bool DrawShadowsOntoTheCopy(IDirect3DDevice9* dev);
     bool EnsureFlatTexture(IDirect3DDevice9* dev);
     void EnsureFlowWindow(IDirect3DDevice9* dev);
     bool FillFlowTexture(const FlowWindow& window);
@@ -235,6 +237,9 @@ private:
     IDirect3DVertexShader9* m_vs = nullptr;
     IDirect3DVertexDeclaration9* m_decl = nullptr;
     IDirect3DPixelShader9* m_depthCopy = nullptr;
+    IDirect3DPixelShader9* m_shadow = nullptr;
+    bool m_colourCopyHoldsShadows = false;
+    bool m_shadowed = false;
     IDirect3DPixelShader9* m_packedDepthCopy = nullptr;
     IDirect3DPixelShader9* m_shade[kWaterQualityLevels] = {};
     IDirect3DPixelShader9* m_underwater = nullptr;

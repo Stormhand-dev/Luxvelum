@@ -206,6 +206,71 @@ void CheckSolidClutterStaysStill()
           "clutter still, its open bones as well, while a grass texture without solids sways");
 }
 
+std::vector<ClutterVertex> RibModel()
+{
+    std::vector<ClutterVertex> rib;
+    for (int joint = 0; joint < 4; ++joint)
+        for (int side = 0; side < 2; ++side)
+            rib.push_back({{0.4f * std::sin(0.5f * joint), 0.1f * side, 0.3f * joint},
+                           {0.30f + 0.05f * side, 0.90f - 0.1f * joint}});
+    return rib;
+}
+
+void PlaceStrip(const std::vector<ClutterVertex>& model, float scale, float turn, float x,
+                std::vector<GrassBladeVertex>& vertices, std::vector<uint32_t>& indices)
+{
+    const uint32_t first = static_cast<uint32_t>(vertices.size());
+    for (const ClutterVertex& vertex : model)
+        vertices.push_back({x + scale * (std::cos(turn) * vertex.position[0] - std::sin(turn) * vertex.position[1]),
+                            scale * (std::sin(turn) * vertex.position[0] + std::cos(turn) * vertex.position[1]),
+                            scale * vertex.position[2], vertex.texcoord[0], vertex.texcoord[1]});
+    for (uint32_t i = 0; i + 2 < model.size(); ++i)
+        indices.insert(indices.end(), {first + i, first + i + 1, first + i + 2});
+}
+
+void CheckNamedClutterStaysStill()
+{
+    Check(NamesStillClutter("EplBon03.mdx") && NamesStillClutter("DslBon01.mdx") &&
+              NamesStillClutter("World\\NoDXT\\Detail\\BlaRoc12.mdl") && NamesStillClutter("Azhshel02.mdx") &&
+              NamesStillClutter("TH_skullrock01.m2") && NamesStillClutter("EplMus01.mdx") &&
+              !NamesStillClutter("EplBus01.mdx") && !NamesStillClutter("SivTho02.mdx") &&
+              !NamesStillClutter("ElwGra08.mdl") && !NamesStillClutter("UnwCor05.mdx") && !NamesStillClutter(nullptr),
+          "the client's names tell bones, stones, shells and mushrooms from the plants among the ground clutter");
+
+    StillClutterCatalog clutter;
+    clutter.Add(RibModel());
+    std::vector<GrassBladeVertex> vertices;
+    std::vector<uint32_t> indices;
+    PlaceStrip(RibModel(), 1.3f, 0.8f, 5.0f, vertices, indices);
+    const size_t ribEnd = vertices.size();
+    AddQuad(vertices, indices, 3.0f, 0.0f, kBladeHeight, 0.60f, 0.95f, 0.60f);
+    const size_t closedFirst = vertices.size();
+    AddClosedBox(vertices, indices, 9.0f, kBladeHeight);
+    const size_t stretchedFirst = vertices.size();
+    std::vector<ClutterVertex> stretched = RibModel();
+    for (ClutterVertex& vertex : stretched)
+        vertex.position[2] *= 2.5f;
+    PlaceStrip(stretched, 1.0f, 0.0f, 20.0f, vertices, indices);
+    const GrassBladeHeights heights = GrassBladeWeights(vertices, indices, clutter);
+    bool ribsStill = true;
+    for (size_t i = 0; i < ribEnd; ++i)
+        ribsStill = ribsStill && heights.still[i];
+    GrassWeightMap map = EmptyGrassWeightMap();
+    std::vector<uint32_t> drawn(indices);
+    drawn.erase(std::remove_if(drawn.begin(), drawn.end(), [&](uint32_t i) { return i >= stretchedFirst; }),
+                drawn.end());
+    AddBladesToWeightMap(vertices, drawn, map, clutter);
+    const std::vector<float> texels = GrassWeightTexels(map);
+    const float ribTip = GrassWeightTexelAt(texels, vertices[ribEnd - 1].u, vertices[ribEnd - 1].v);
+    const float grassTip = GrassWeightTexelAt(texels, vertices[ribEnd + 2].u, vertices[ribEnd + 2].v);
+    std::printf("     named clutter: %u of %u parts still, rib tip %.2f, grass tip %.2f on the same texture\n",
+                heights.solids, heights.blades, ribTip, grassTip);
+    Check(ribsStill && heights.solids == 1 && !heights.still[closedFirst] && !heights.still[stretchedFirst] &&
+              ribTip == kStillClutterWeight && std::abs(grassTip - 1.0f) < kNear && !HoldsStillClutter(map),
+          "an open rib of the Dead Scar, turned and scaled as the client places it, stays still by its model, while "
+          "grass, a closed flower bud and another shape on the same texture keep swaying");
+}
+
 void CheckGrassBladeWeights()
 {
     std::vector<GrassBladeVertex> vertices;
@@ -261,6 +326,7 @@ void CheckGrassBladeWeights()
 void CheckGrassWind()
 {
     CheckGrassBladeWeights();
+    CheckNamedClutterStaysStill();
     CheckSolidClutterStaysStill();
     Check(MotionOf(MicrosoftAssembled(std::string(kVertexShaderHead) + GrassMotionSource(false))) ==
                   GrassMotionTokens(false) &&

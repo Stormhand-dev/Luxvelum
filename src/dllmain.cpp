@@ -18,6 +18,7 @@
 #include "renderer.h"
 #include "transparent_fog.h"
 #include "water_data.h"
+#include "world_shadows.h"
 #include "water_flow.h"
 #include "water_regions.h"
 #include "water_renderer.h"
@@ -342,6 +343,14 @@ extern "C" int __cdecl vf_test_transparent_liquids_queued(const void* liquidRend
 extern "C" void __cdecl vf_test_fail_water_in_window(int stage)
 {
     InjectWaterFault(static_cast<WaterFaultStage>(stage));
+}
+
+extern "C" void __cdecl vf_test_hold_world_shadows(const WorldShadowMaps* maps)
+{
+    if (maps)
+        HoldWorldShadows(*maps);
+    else
+        ReleaseWorldShadows();
 }
 
 extern "C" int __cdecl vf_test_water_data_loaded()

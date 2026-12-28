@@ -1,5 +1,7 @@
 #pragma once
 
+#include "still_clutter.h"
+
 #include <cstdint>
 #include <vector>
 
@@ -28,6 +30,8 @@ struct GrassWeightMap
 {
     std::vector<float> weightSums;
     std::vector<uint32_t> weighings;
+    std::vector<bool> still;
+    bool named = false;
     unsigned blades = 0;
     unsigned solids = 0;
     unsigned vertices = 0;
@@ -43,6 +47,7 @@ struct GrassVertexRange
 struct GrassBladeHeights
 {
     std::vector<float> weights;
+    std::vector<bool> still;
     unsigned blades = 0;
     unsigned solids = 0;
     float tallest = 0.0f;
@@ -52,9 +57,10 @@ GrassVertexRange RebasedGrassIndices(std::vector<uint32_t>& indices);
 DWORD GrassSurveyLockFlags(DWORD usage);
 GrassWeightMap EmptyGrassWeightMap();
 GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertices,
-                                    const std::vector<uint32_t>& triangleIndices);
+                                    const std::vector<uint32_t>& triangleIndices,
+                                    const StillClutterCatalog& clutter = {});
 void AddBladesToWeightMap(const std::vector<GrassBladeVertex>& vertices, const std::vector<uint32_t>& triangleIndices,
-                          GrassWeightMap& map);
+                          GrassWeightMap& map, const StillClutterCatalog& clutter = {});
 bool HoldsStillClutter(const GrassWeightMap& map);
 std::vector<float> GrassWeightTexels(const GrassWeightMap& map);
 float GrassWeightTexelAt(const std::vector<float>& texels, float u, float v);

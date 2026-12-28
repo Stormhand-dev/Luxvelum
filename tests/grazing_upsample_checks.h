@@ -294,7 +294,7 @@ bool ProbeTransmittance(Fixture& fixture, UINT scale, int quality, int lightCoun
     constants[53][0] = static_cast<float>(lightCount);
     constants[96][0] = 1;
     constants[96][2] = static_cast<float>(kTransmittanceView);
-    device->SetPixelShaderConstantF(0, &constants[0][0], 99);
+    march_registers::Upload(device, constants);
     const float quad[4][4] = {{-0.5f, -0.5f, 0, 1}, {kWidth - 0.5f, -0.5f, 0, 1},
                              {-0.5f, kHeight - 0.5f, 0, 1}, {kWidth - 0.5f, kHeight - 0.5f, 0, 1}};
     const HRESULT begin = device->BeginScene();

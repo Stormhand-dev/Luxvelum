@@ -58,6 +58,7 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
 {
     float2 pixel = pixelIndex + 0.5;
     WaterPixel w = ReconstructWaterPixel(pixel);
+    gSunShare = SunShareAt(w.uv);
     RippleSample ripples = SampleRipples(w);
     WaterFlow flow = FlowAt(w);
     WaveState waves = SampleWaves(w, flow, ripples.slope);
@@ -88,7 +89,7 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     float3 reflected = lerp(sky, screenReflection.rgb, screenReflection.a);
     float3 environment = reflected * EnvironmentBrdf(envRoughness, NoV) * ReflectionStrength();
     float3 H = normalize(V + L);
-    float surfaceAttenuation = 1 - FresnelSchlick(dot(H, V)) * SunVisibility();
+    float surfaceAttenuation = 1 - FresnelSchlick(dot(H, V)) * SunAboveHorizon();
     float3 sunSpecular = SunVisibility() * (1 - GlintShadowAt(w.cameraDistance)) * GlintColour() * SpecularStrength() *
                          SunGlint(sunRoughness, N, V, L) * GlintFogTransmittance(w, L);
     float3 colour = surfaceAttenuation * surface + inscatter + SoftGlint(sunSpecular) + environment;

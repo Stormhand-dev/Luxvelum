@@ -163,12 +163,12 @@ bool RayMeetsLocalLight(float2 pixel, float viewZ)
 {
     float3 viewRay = ViewRayAtUnitDepth(pixel);
     float distancePerViewZ = length(viewRay);
-    float3 viewDirection = viewRay / distancePerViewZ;
+    float3 directionWorld = ViewToWorldDirection(viewRay / distancePerViewZ);
     float rayLength = viewZ * distancePerViewZ;
     bool meets = false;
     [loop] for (int index = 0; index < LocalLightCount(); ++index)
     {
-        float2 chord = LoadLocalLight(index, viewDirection).chord;
+        float2 chord = LoadLocalLight(index, directionWorld).chord;
         meets = meets || (chord.y > 0 && chord.x < rayLength);
     }
     return meets;

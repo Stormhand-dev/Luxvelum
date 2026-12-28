@@ -360,6 +360,10 @@ bool DrawLight(Config& c)
     changed |= Slider("God rays", c.godRays, 0.0f, 8.0f, "%.2f",
                       "Shafts of light through gaps in trees, buildings and terrain in front of the sun, 0 = off. An "
                       "open sky, its clouds included, gets none; the glow around the sun is Sun scatter's");
+    changed |= Slider("Shadows in the fog", c.fogShadows, 0.0f, 1.0f, "%.2f",
+                      "The sun and the moon light only the fog that the game's own shadow maps leave in the light: "
+                      "shafts of light and dark behind trees, buildings and mountains, from every side. 0 = off. Needs "
+                      "the game's highest shadow quality");
     changed |= Toggle("Glow compensation", c.glowCompensation,
                       "Pre-compensate the fog for the client's full-screen glow, which otherwise bleaches bright fog "
                       "around the sun to white. The fog itself only with linear light, while it blends over a copy "
@@ -562,6 +566,9 @@ bool DrawWater(Config& c)
     changed |= Slider("Reflection waviness", c.waterReflectionWaviness, 0.0f, 1.0f, "%.2f",
                       "How much the waves bend the reflections, without changing the waves themselves: lower is "
                       "calmer and clearer, 0 = a mirror even on rough water, 1 = every wave bends them");
+    changed |= Slider("Shadows on the water", c.waterShadows, 0.0f, 1.0f, "%.2f",
+                      "Shadows of trees, bridges, buildings and mountains on the water: how much of the sun's or "
+                      "moon's light and highlight it loses there. 0 = none. Needs the game's highest shadow quality");
     changed |= Slider("Sun highlight", c.waterSpecular, 0.0f, 4.0f, "%.2f",
                       "Highlight of the sun or moon on the water, 0 = none");
     changed |= Slider("Moon highlight", c.waterMoonGlint, 0.0f, 10.0f, "%.2f",

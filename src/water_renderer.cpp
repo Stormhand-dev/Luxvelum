@@ -13,8 +13,10 @@
 #include "ps_vw_shade_high.h"
 #include "ps_vw_shade_low.h"
 #include "ps_vw_shade_mid.h"
+#include "ps_vw_shadow.h"
 #include "ps_vw_underwater.h"
 #include "vs_fullscreen.h"
+#include "world_shadows.h"
 #include "underwater_edges.h"
 #include "water_foam_strength.h"
 #include "water_glint.h"
@@ -31,6 +33,7 @@ constexpr UINT kWaterPixelConstants = 100;
 constexpr DWORD kWaterSamplerStages = 16;
 constexpr UINT kCommonConstants = 9;
 constexpr UINT kShadingFirstConstant = 9;
+constexpr UINT kDepthDecodeConstant = 33;
 constexpr DWORD kMaxRenderTargets = 4;
 constexpr DWORD kSceneColourStage = 0;
 constexpr DWORD kSceneDepthStage = 1;
@@ -549,6 +552,7 @@ void WaterRenderer::ReleaseAll()
     SafeRelease(m_vs);
     SafeRelease(m_decl);
     SafeRelease(m_depthCopy);
+    SafeRelease(m_shadow);
     SafeRelease(m_packedDepthCopy);
     for (auto*& shader : m_shade)
         SafeRelease(shader);
@@ -601,6 +605,7 @@ bool WaterRenderer::EnsureShaders(IDirect3DDevice9* dev)
         {"ps_vw_underwater", g_ps_vw_underwater, &m_underwater},
         {"ps_vw_region_tag", g_ps_vw_region_tag, &m_regionTag},
         {"ps_vw_ground_depth", g_ps_vw_ground_depth, &m_groundDepthCopy},
+        {"ps_vw_shadow", g_ps_vw_shadow, &m_shadow},
     };
     static const D3DVERTEXELEMENT9 kElements[] = {
         {0, 0, D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0},
@@ -672,6 +677,23 @@ bool WaterRenderer::CreateWaterDepthCopy(IDirect3DDevice9* dev, UINT w, UINT h)
     return m_waterDepthHoldsGround || CreateTarget(dev, w, h, D3DFMT_R32F, &m_waterDepth);
 }
 
+bool WaterRenderer::CreateSceneColourCopy(IDirect3DDevice9* dev, IDirect3DSurface9* target, D3DFORMAT format, UINT w,
+                                          UINT h)
+{
+    const D3DVIEWPORT9 whole = {0, 0, w, h, 0.0f, 1.0f};
+    m_colourCopyHoldsShadows = false;
+    if (format == D3DFMT_X8R8G8B8 || format == D3DFMT_A8R8G8B8)
+    {
+        m_colourCopyHoldsShadows = CreateTarget(dev, w, h, D3DFMT_A8R8G8B8, &m_sceneColour) &&
+                                   CopySceneColour(dev, target, whole);
+        if (m_colourCopyHoldsShadows)
+            return true;
+        SafeRelease(m_sceneColour);
+    }
+    return CreateTarget(dev, w, h, format, &m_sceneColour) ||
+           CreateTarget(dev, w, h, D3DFMT_A8R8G8B8, &m_sceneColour);
+}
+
 bool WaterRenderer::EnsureCopies(IDirect3DDevice9* dev, IDirect3DSurface9* target, UINT w, UINT h)
 {
     if (m_sceneColour && m_copyW == w && m_copyH == h && m_packedDepthForcedCopies == g_packedDepthForced)
@@ -685,8 +707,7 @@ bool WaterRenderer::EnsureCopies(IDirect3DDevice9* dev, IDirect3DSurface9* targe
         return Skip("water copies unavailable");
     D3DSURFACE_DESC desc = {};
     target->GetDesc(&desc);
-    const bool colour = CreateTarget(dev, w, h, desc.Format, &m_sceneColour) ||
-                        CreateTarget(dev, w, h, D3DFMT_A8R8G8B8, &m_sceneColour);
+    const bool colour = CreateSceneColourCopy(dev, target, desc.Format, w, h);
     m_packedDepth = g_packedDepthForced || !CreateTarget(dev, w, h, D3DFMT_R32F, &m_sceneDepth) ||
                     !CreateWaterDepthCopy(dev, w, h);
     bool depth = !m_packedDepth;
@@ -1164,6 +1185,25 @@ void WaterRenderer::CopyWaterDepth(IDirect3DDevice9* dev, IDirect3DTexture9* dep
     dev->SetRenderState(D3DRS_COLORWRITEENABLE, kColourWriteAll);
 }
 
+bool WaterRenderer::DrawShadowsOntoTheCopy(IDirect3DDevice9* dev)
+{
+    if (!m_colourCopyHoldsShadows || !DrawnWorldShadows() || !(m_cfg.waterShadows > 0.0f) ||
+        m_in.toLight[2] <= -kSunVisibilityHalfWidth)
+        return false;
+    SetTarget(dev, m_sceneColour);
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALPHA);
+    dev->SetPixelShader(m_shadow);
+    dev->SetPixelShaderConstantF(0, &m_common[0][0], kCommonConstants);
+    const Float4 decode = DepthDecode();
+    dev->SetPixelShaderConstantF(kDepthDecodeConstant, &decode.x, 1);
+    UploadWorldShadows(dev, m_in.camPos, 1.0f);
+    BindPointSampler(dev, 0, m_waterDepth, D3DTADDRESS_CLAMP);
+    BindPointSampler(dev, 1, m_sceneDepth, D3DTADDRESS_CLAMP);
+    DrawFullscreenTriangle(dev);
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, kColourWriteAll);
+    return true;
+}
+
 void WaterRenderer::CopyGroundDepth(IDirect3DDevice9* dev, IDirect3DTexture9* depthTexture, const D3DVIEWPORT9& vp,
                                     const D3DSURFACE_DESC& depthDesc)
 {
@@ -1561,7 +1601,7 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& o
     UnpackColor(m_in.directColor, clientSun);
     UnpackColor(m_in.ambientColor, clientAmbient);
     c.clientSunEncoded = {clientSun[0] * encodedMoonScale, clientSun[1] * encodedMoonScale,
-                          clientSun[2] * encodedMoonScale, 0.0f};
+                          clientSun[2] * encodedMoonScale, m_shadowed ? m_cfg.waterShadows : 0.0f};
     c.clientAmbientEncoded = {clientAmbient[0], clientAmbient[1], clientAmbient[2], 0.0f};
     const float skyScatter[3] = {ambient[0] * kSkyScatterShare, ambient[1] * kSkyScatterShare,
                                  ambient[2] * kSkyScatterShare};
@@ -2107,6 +2147,7 @@ bool WaterRenderer::ShadeTaggedWater(IDirect3DDevice9* dev, const SceneDepth& de
     FillRippleConstants(seconds);
     SetPassState(dev);
     CopyWaterDepth(dev, depth.texture);
+    m_shadowed = DrawShadowsOntoTheCopy(dev);
     ShadeClasses(dev, m_saved.colour[0], depth.bound, seconds);
     RestoreTargets(dev);
     m_lastSeconds = seconds;

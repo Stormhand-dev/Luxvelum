@@ -6,6 +6,7 @@
 #include "light_on_screen.h"
 #include "noise_volume.h"
 #include "log.h"
+#include "march_constants.h"
 
 #include "ps_composite_low.h"
 #include "ps_composite_mid.h"
@@ -54,6 +55,7 @@
 #include "ps_history_depth.h"
 #include "ps_halo_shadow.h"
 #include "vs_fullscreen.h"
+#include "world_shadows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -72,7 +74,7 @@ constexpr DWORD kAllStencilBits = 0xFF;
 constexpr DWORD kUnmarkedSamples = 0;
 constexpr DWORD kNearSamples = 1;
 constexpr DWORD kFarSamples = ~kUnmarkedSamples & kAllStencilBits;
-constexpr DWORD kStages = 12;
+constexpr DWORD kStages = 16;
 constexpr DWORD kScreenHaloShadowStage = 5;
 constexpr UINT kLayerNoiseRegister = 36;
 constexpr DWORD kAuthoredNoiseStage = 10;
@@ -1821,9 +1823,9 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     const Float4 celestialLight = {toLightInView[0], toLightInView[1], toLightInView[2], fog.lightAboveHorizon};
     const Float4 march = {cfg.temporal > 0.0f ? 1.0f : 0.0f, fog.maxDistance, fog.horizonStart, fog.farClip};
     UploadFogVolumes(dev, in, fog);
-    const float fogEnd = std::max(FogLayersEnd(fog), m_fogVolumes.FarthestYards());
+    UploadWorldShadows(dev, in.camPos, ShadowsReachTheFog(fog) ? cfg.fogShadows : 0.0f);
     const Float4 haloShadow[2] = {
-        {fog.haloShadow, fog.haloOccluderDistance, fogEnd, 0.0f},
+        {fog.haloShadow, fog.haloOccluderDistance, 0.0f, 0.0f},
         {HaloEdgePhase(fog.layers[0].g), HaloEdgePhase(fog.layers[1].g), HaloEdgePhase(fog.layers[2].g),
          HaloEdgePhase(fog.layers[3].g)},
     };
@@ -1837,11 +1839,9 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     for (uint32_t i = 0; i < pointLightCount; ++i)
     {
         const LocalPointLight& light = in.localLights.pointLights[i];
-        float relative[3] = {light.position[0] - in.camPos[0], light.position[1] - in.camPos[1],
-                              light.position[2] - in.camPos[2]};
-        float position[3];
-        TransformDirection(relative, in.cameraRelativeView, position);
-        localConstants[i * 3] = {position[0], position[1], position[2], light.cutoff};
+        const float relative[3] = {light.position[0] - in.camPos[0], light.position[1] - in.camPos[1],
+                                   light.position[2] - in.camPos[2]};
+        localConstants[i * 3] = {relative[0], relative[1], relative[2], light.cutoff};
         localConstants[i * 3 + 1] = {light.uploadedColor[0], light.uploadedColor[1], light.uploadedColor[2], 0.0f};
         localConstants[i * 3 + 2] = {light.attenuation[0], light.attenuation[1], light.attenuation[2], 0.0f};
     }
@@ -1869,23 +1869,28 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
         marchLightLimit = std::max(marchLightLimit, std::nextafter(limit, std::numeric_limits<float>::infinity()));
     }
     LogUploadedLocalLights(in, cfg, pointLightCount);
-    const Float4 localControl = {static_cast<float>(pointLightCount), marchLightLimit, cfg.localLightPhase,
-                                 fog.localLightGain};
+    const Float4 localControl = {static_cast<float>(pointLightCount), 0.0f, 0.0f, 0.0f};
+    const MarchConstants marchConstants =
+        MarchConstantsFor(fog.layers, fog.lightAboveHorizon, fog.maxDistance, m_fogVolumes.FarthestYards(),
+                          {marchLightLimit, cfg.localLightPhase, fog.localLightGain});
     const bool marchesLocalLights = pointLightCount > 0;
     IDirect3DPixelShader9* const* marches = marchesLocalLights ? (samplesNoise ? m_litNoisyMarch : m_litMarch)
                                                                : (samplesNoise ? m_noisyMarch : m_march);
     m_drawnMarch = marches[std::clamp(cfg.quality, 1, 3) - 1];
     dev->SetPixelShader(m_drawnMarch);
     dev->SetPixelShaderConstantF(53, &localControl.x, 1);
+    dev->SetPixelShaderConstantF(kMarchConstantRegister, marchConstants.lampLayerStarts, kMarchConstantRegisters);
     BindTexture(dev, 8, m_localLightData, false);
     if (cfg.noiseAmount > 0.0f && !m_densityNoise)
         CreateDensityNoise(dev, &m_densityNoise);
     BindWrappedVolume(dev, 9, m_densityNoise);
     UploadLayerNoise(dev, fog, in.camPos, now);
     const double windPeriod = static_cast<double>(kDensityNoiseSize) / std::max(cfg.noiseScale, 0.001f);
-    const Float4 variation = {m_densityNoise ? cfg.noiseAmount : 0.0f, cfg.noiseScale,
-                              static_cast<float>(std::fmod(TickSeconds(now) * cfg.noiseWindSpeed, windPeriod)), 0.0f};
-    dev->SetPixelShaderConstantF(78, &variation.x, 1);
+    float variation[4];
+    DensityVariationRegister(m_densityNoise ? cfg.noiseAmount : 0.0f, cfg.noiseScale,
+                             static_cast<float>(std::fmod(TickSeconds(now) * cfg.noiseWindSpeed, windPeriod)), 0.0f,
+                             variation);
+    dev->SetPixelShaderConstantF(kDensityVariationRegister, variation, 1);
     BindTexture(dev, 0, depthTexture, false);
     DrawFullscreenTriangle(dev);
     RaiseInjectedFogPassFault();

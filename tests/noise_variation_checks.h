@@ -59,7 +59,9 @@ bool RenderDensityProbe(IDirect3DDevice9* device, const FogIntegrationResources&
                              {-0.5f, 7.5f, 0, 1}, {7.5f, 7.5f, 0, 1}};
     device->SetPixelShaderConstantF(0, origin, 1);
     device->SetPixelShaderConstantF(1, step, 1);
-    device->SetPixelShaderConstantF(78, variation, 1);
+    float variationRegister[4];
+    DensityVariationRegister(variation[0], variation[1], variation[2], variation[3], variationRegister);
+    device->SetPixelShaderConstantF(kDensityVariationRegister, variationRegister, 1);
     if (FAILED(device->BeginScene()))
         return false;
     const HRESULT draw = device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));

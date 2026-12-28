@@ -50,8 +50,11 @@ FogVolumeRegisters FogVolumeRegistersFor(const FogVolumeGrid& grid, const FogVol
     for (int octave = 0; octave < kFogVolumeNoiseOctaves; ++octave)
         scroll.OctaveRegister(octave, registers.noise[octave]);
     const FogVolumeNoise& noise = scroll.Noise();
-    const float curve[4] = {noise.pivot, noise.shape, 1.0f / noise.mean, noiseBound ? noise.share : 0.0f};
+    const float curve[4] = {noise.pivot, noise.pivot * noise.shape, (1.0f - noise.pivot) * noise.shape,
+                            noise.shape + 1.0f};
     std::memcpy(registers.curve, curve, sizeof(curve));
+    registers.share[0] = 1.0f / noise.mean;
+    registers.share[1] = noiseBound ? noise.share : 0.0f;
     const FogVolumeRange range = RangeSeenFrom(grid, camera);
     const float reach[4] = {range.nearest, range.farthest, fog.volumeDensity, fog.volumeLight};
     std::memcpy(registers.reach, reach, sizeof(reach));

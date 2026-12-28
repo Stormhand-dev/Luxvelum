@@ -66,9 +66,24 @@ float3 ToLight()
     return cLight.xyz;
 }
 
-float SunVisibility()
+static float gSunShare = 1;
+
+float SunAboveHorizon()
 {
     return cLight.w;
+}
+
+float SunVisibility()
+{
+    return SunAboveHorizon() * gSunShare;
+}
+
+float SunShareAt(float2 uv)
+{
+    float shadows = cClientSunEncoded.w;
+    [branch] if (shadows <= 0)
+        return 1;
+    return lerp(1, tex2Dlod(sSceneColour, float4(uv, 0, 0)).a, shadows);
 }
 
 float3 SunColour()

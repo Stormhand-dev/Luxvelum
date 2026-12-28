@@ -21,8 +21,15 @@
   clouds on the high mountains. New setting: Local fog banks.
 - **Torches light the ground smoothly.** The light of torches and campfires no longer ends in hard squares on the
   ground. New setting: Torches light the ground smoothly.
+- **Real shafts of light.** The sun and the moon light only the fog that no tree, building or mountain keeps in the
+  shade, so shafts of light and dark stand in the fog wherever you look. Needs the highest shadow quality. New setting:
+  Shadows in the fog.
+- **Shadows on the water.** Trees, bridges and buildings now throw their shadows on lakes, rivers and the sea. New
+  setting: Shadows on the water.
 - **Soft particles.** Smoke, fire and spell effects fade where they touch the ground or a wall instead of ending in a
   hard line. New setting: Soft particles.
 - **Better waves.** The crests and troughs of rough water have different colours, and steep waves reflect the horizon.
-- **Bones that stay put.** The ribs and skulls of the Dead Scar no longer lean away like grass when you walk through
-  them.
+- **Bones and stones that stay put.** The ribs and skulls of the Dead Scar no longer lean away like grass when you walk
+  through them.
+- **Grass that moves again.** Grass and flowers in many zones had stopped swaying because they share a picture with a
+  stone. They sway again, and only the stones, shells and bones keep still.

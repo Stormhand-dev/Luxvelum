@@ -15,9 +15,10 @@ struct FogVolumeRegisters
     float noise[kFogVolumeNoiseOctaves][4];
     float curve[4];
     float reach[4];
+    float share[4];
 };
 
-static_assert(sizeof(FogVolumeRegisters) == 7 * sizeof(float[4]), "FogVolumeRegisters uploads as c54..c60");
+static_assert(sizeof(FogVolumeRegisters) == 8 * sizeof(float[4]), "FogVolumeRegisters uploads as c54..c61");
 
 FogVolumeScene FogVolumeSceneFor(const FrameInputs& in, const FogParams& fog);
 FogVolumeRegisters FogVolumeRegistersFor(const FogVolumeGrid& grid, const FogVolumeNoiseScroll& scroll,

@@ -145,7 +145,7 @@ void CheckHorizonShadowIntegration(IDirect3DDevice9* device, const FogIntegratio
             constants[16][3] = kHorizonShadowDensity;
             constants[17][0] = static_cast<float>(shadowed);
             constants[17][2] = 1000;
-            device->SetPixelShaderConstantF(0, &constants[0][0], 99);
+            march_registers::Upload(device, constants);
             device->BeginScene();
             const HRESULT draw = device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
             device->EndScene();
@@ -253,7 +253,7 @@ void CheckFogIntegration(IDirect3DDevice9* device)
                 constants[15][1] = medium.heightFalloff;
                 constants[16][3] = 1.0f;
                 constants[17][2] = medium.end;
-                device->SetPixelShaderConstantF(0, &constants[0][0], 99);
+                march_registers::Upload(device, constants);
                 device->BeginScene();
                 device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
                 device->EndScene();

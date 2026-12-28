@@ -69,6 +69,10 @@ fog lights that flickered or went out:
   places of the old world, such as the mist over the Loch and the smoke of the Burning Steppes (see Local fog banks).
 - **Soft particles** (`SoftParticles`, on by default): smoke, fire and other blended particles thin out over the last
   half yard before a surface instead of cutting a hard line into it (see Soft particles).
+- **Shadows in the fog** (`FogShadows`, on by default): the sun and the moon light only the fog that the client's own
+  shadow maps leave in the light, so shafts of light and dark stand behind trees, buildings and mountains from every
+  side (see Shadows in the fog and on the water).
+- **Shadows on the water** (`WaterShadows`, on by default): water in those shadows loses the sun's light and highlight.
 - **Torches on the ground** (`TerrainLights`, on by default): point lights light the terrain at every pixel instead of
   at its vertices, with up to twelve lights on a map chunk (see Torches on the ground).
 - **Authored noise** (on in the shipped INI, off when the key is missing): drifting fog banks where the Classic
@@ -398,11 +402,9 @@ models follows the fog's rule. The share and the distance go to `c79`, the four 
 CPU, to `c80`, the water's share and distance to `c68`. The harness marches a layer with g = 0.8 toward a light
 ahead: hidden, the halo on a surface falls from 0.075 to 0.0016, the edge share, and a sky ray past a ridge 40 yd away
 keeps 1.23 of its 1.30 (low quality), with the old shaders unchanged at 0.075 and 1.30. The unlit march grows from
-537 to 557 instruction slots and the composite from 1040 to 1060; the unlit noisy composites, which would exceed the
-32 temporary registers, march their full-resolution fallback through the layer loop instead of unrolling it (867
-slots instead of 1122), as every variant has since the local fog banks. One ray from the camera decides for the whole screen. The trace uses the glare's hit flags
-`0x200112`, and which models they include has not been checked in the game, so trees may not hide the light; only
-loaded terrain counts, and the halo of the fog reflected in water stays.
+537 to 557 instruction slots and the composite from 1040 to 1060. One ray from the camera decides for the whole
+screen. The trace uses the glare's hit flags `0x200112`, and which models they include has not been checked in the
+game, so trees may not hide the light; only loaded terrain counts, and the halo of the fog reflected in water stays.
 
 The owner confirmed the gap in Northshire (2026-12-21): the moon's halo shone over the canopy of a tree a few yards
 away, at any fog quality, so the trace's hit flags leave tree canopies out. The fog therefore also looks at the screen
@@ -948,8 +950,8 @@ the noise of one point, the curve is nearly binary, and transmittance averaged o
 light through than a uniform half density. The lit composites once marched silhouettes that every low-resolution tap
 missed at the mean, and in rain the trunks and hill crests before brighter fog showed bright specks and streaks (a
 tester's screenshots in Mulgore, `ClassicNoise=1` against `0`; the specks follow from the code, the match is
-inferred). The lit noisy composites sample the noise in that march as the lit noisy march does; to stay within the 32
-temporary registers of ps_3_0 they leave out the density variation (`NoiseAmount`), which a noisy layer takes only at
+inferred). The lit noisy composites sample the noise in that march as the lit noisy march does; to save temporary
+registers of ps_3_0 they leave out the density variation (`NoiseAmount`), which a noisy layer takes only at
 weight `1 − alpha`, so a silhouette marched again in a layer without noise lacks the variation's patches, at most
 `±NoiseAmount` of its density. On grazing water the rows between the low-resolution taps match no tap; where the lit
 composite marched them again at the mean they showed as bright horizontal lines one low-resolution texel apart
@@ -1038,10 +1040,12 @@ one core for the 24 volumes of Hyjal, 4 ms in the Burning Steppes); later ones t
 in use, once the camera has moved 4 yd or the client's fog colour has changed. The grids move by whole cells, so a
 volume keeps its values where it stands. Each step of the march reads them three times, at most 16 yd apart in steps
 up to 48 yd, from the finest grid that suits that spacing. Against the exact integral, a ray through the smoke column
-of the Barrens gives 0.70 to 0.73 of opacity instead of 0.74, one through Alterac Valley's mist 0.15 as it should. The
-lit marches fill all 32 temporary registers of shader model 3 with it: the samples are unrolled and come before the
-layers of a step, every variant takes the layers through a loop, and the distance at which all fog ends comes from the
-CPU in `c79.z`.
+of the Barrens gives 0.70 to 0.73 of opacity instead of 0.74, one through Alterac Valley's mist 0.15 as it should.
+The samples are unrolled and come before the layers of a step, and every variant takes the layers through a loop.
+Together with the lights this filled all 32 temporary registers of shader model 3, so what is the same for every pixel
+now comes from the CPU: the end of all fog, the layers' limits, light densities and falloffs and the lamps' phase and
+reach (`march_constants`, c81..c86), the drift of the density variation (c78) and each grid's share (c61). The lights
+are placed relative to the camera in world axes. The lit marches take 28 to 30 registers with the shadows below.
 
 **Noise.** The nearest volume's noise drifts over all of them, since the grids cannot hold moving noise; each volume's
 density carries the mean of its own noise, and the noise is divided by the mean of the one drawn. It fades out and in
@@ -1217,6 +1221,35 @@ coordinates of a texture layer, so the pixel shader takes the position from the 
 pixel shaders read the vertex light as `v0.xyz` and double it. Microsoft's validator accepts the spliced form of all
 128 vertex and all 292 pixel shaders with fog, with four and with twelve lights. A shader built otherwise is refused,
 with its tokens in the log.
+
+### Shadows in the fog and on the water
+
+With Shadow Quality at its highest (`extShadowQuality` 3 and up) the client draws four shadow maps around the camera,
+20, 40, 160 and 640 yd from their centre to an edge, and its terrain shaders read all four. Luxvelum uses those maps.
+Before each terrain draw it reads the client's matrices, and at the first draw whose pixel shader samples s5..s8 it
+keeps the four textures until the next frame. No terrain with shadows in view means no shadows that frame.
+
+- **Evidence.** `0x874660`, called at `0x799139`, uploads twelve rows from `0xD43348` to the vertex shader's c37..c48:
+  three rows for each map, from view space to the map's x, y and depth. It uploads its filter offsets from `0xD431D0`
+  to the pixel shader's c3 and up and binds the maps to stages 5..8. `0x8750B0`, called at `0x7BB65E`, builds the rows
+  from the half widths 20, 40, 160 and 640. `0xD43154` holds the shadow level, 3 and up for four maps, and
+  `0xB1D51C` pauses the shadows. `0xD43014` chooses between depth textures, which the hardware compares while
+  sampling, and colour textures that hold the depth; a point is lit where the stored depth is at least its own.
+- **Fog.** `WorldShadowRowsFromOrigin` turns the rows into world axes around the terrain's origin, so they hold for the
+  camera of the fog pass. Each march step asks two points along its length, with the step noise, for the nearest map
+  that holds them (`vf_world_shadow`, c62..c74, s12..s15). The layers' light of the sun or moon is scaled by the share
+  that is lit; their ambient light, lamps and local fog banks stay. The last map fades out over its outer eighth.
+  `ShadowsReachTheFog` leaves the maps out where the fog takes no direct light.
+- **Water.** Before the water is shaded, `vw_shadow` writes the share of the light at each water pixel, the mean of
+  five points at least 0.15 yd apart, into the alpha of the scene's colour copy. The water shader scales the sun's or
+  moon's light and highlight with it. The sky's light, the reflections and the view under water stay as they were.
+- **Limits.** The maps hold what the client draws into them, so a mountain farther than 640 yd throws no shadow, and
+  neither does an object the client leaves out. They follow the client's own light, whose direction in 3.3.5 hardly
+  changes over the day. The water of a frame uses the maps of the terrain drawn before it.
+
+The log names the maps once ("world shadows: ..."). Harness checks: a wall in a synthetic map darkens the fog behind it
+in every map, by its strength and with either kind of texture, and a map over the water takes its light and highlight.
+Neither shows what the client's own maps look like in the fog; that is the owner's to test.
 
 ## Engine inputs
 
@@ -1926,6 +1959,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `InteriorAware`, `InteriorDensity` | 1, 0.15 | Fade outdoor layers indoors, keeping this fraction of their density |
 | `InteriorFarFog` | 1.0 | Native distance-fog density retained indoors (0..1); lower values clear dungeon haze |
 | `GodRays` | 0 | Shafts of light through gaps in trees, buildings and terrain in front of the sun, 0 = off, up to 8 |
+| `FogShadows` | 1 | How much the client's shadow maps darken the sun's or moon's light in the fog, 0..1; 0 = none. Needs the highest shadow quality |
 | `GlowCompensation` | 1 | Pre-compensate for the client's glow: the fog with `ColorSpace=1`, else only the god rays |
 | `ColorGrading` | 0 | Strength 0..1 of Forever's per-light colour curve over the 3D view; 0 = off |
 | `WorldBrightness` | 0.5 | Brightness of the 3D view, 0..1; 0.5 = unchanged |
@@ -1954,6 +1988,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterRiverFoam` | 1 | Foam strength of rivers, lakes and indoor water 0..4. Forever's sea foams up to 15 yd of depth and its rivers up to 1 yd, so one strength cannot suit both |
 | `WaterReflections` | 1 | Reflection strength 0..2 |
 | `WaterReflectionWaviness` | 0.35 | How far the wave slope bends the reflection rays 0..1; 0 = a mirror, 1 = the full wave normal. It leaves the waves alone, unlike `WaterWaves`; first labelled "Reflection distortion", renamed after the owner took it for a second wave height (2026-11-25), and not "ripple" because `WaterRipples` are the units' wakes |
+| `WaterShadows` | 0.75 | How much those shadows take from the sun's or moon's light and glint on the water, 0..1; 0 = none |
 | `WaterSpecular` | 1 | Sun or moon glint 0..4 |
 | `WaterMoonGlint` | 6 (shipped 1.5, the owner's value of 2026-11-30) | The moon's glint 0..10, on top of `WaterSpecular`: the night's direct light the water is lit by is dim (and scaled by 0.35), while the moon's disc is bright, so at 1 the moon's path on the lake was barely visible (owner, Mulgore, 2026-11-24) |
 | `WaterGlintWidth` | 1 (shipped 4.15, the owner's value of 2026-12-01) | How wide the sun's or moon's highlight spreads sideways on the water 0..10, the streak's length unchanged; at 4.15 the Auberdine sunset streak matched the disc, and the owner found 20 too much |
@@ -2148,16 +2183,27 @@ its bounding box, exceeds 5% of that box. A grass card drawn from both sides clo
 holds no volume, so it still sways. In the Dead Scar the bones are open, curved shapes no different from grass blades,
 and they share one 256×256 texture with the skulls, whose vertices fall on only 36 texels of the weight map, so a
 skull's texels also average in the bones' weights (owner's log of 2026-12-21: 5 to 41 solid parts among 147 to 377
-blades per draw, while every grass texture there and in Northshire held none). A texture whose surveyed blades are at
-least 1% solid therefore keeps all of its clutter still: its weight map is −1 throughout. The "grass blades:" line
-counts the solid parts kept still and says when the whole texture stays still.
+blades per draw, while every grass texture there and in Northshire held none). v1.5.2 to 2.0.0-test.5 therefore kept
+all clutter of a texture still whose surveyed blades were at least 1% solid.
 
 Until 2.0.0-test.4 the map stilled the wind alone: the parting around the unit has a weight of its own, the height
 above the unit's feet, so the ribs of the Dead Scar still leaned away from anyone walking through them (a player's
 report of 2026-12-21, confirmed by the owner on 2026-12-27). Below zero the map now stops the parting as well.
 
-The rule also stills plants whose texture they share with a stone or a closed bud. Of the 95 textures of the owner's
-ground clutter patch, 21 hold solids, and most of them are atlases of grass and flowers.
+That rule also stilled plants whose texture they share with a stone or a closed bud: of the 95 textures of the owner's
+ground clutter patch 21 hold solids, and most of them are atlases of grass and flowers. The client knows better. Its
+table of ground clutter (`0xD1C4FC`, `0xD1C4F8` entries, filled at `0x7B2760` from `GroundEffectDoodad.dbc`) holds for
+each entry the record, whose second field is the model's name, and the model once `0x7B3050` has loaded it. The names
+tell what a model is: `EplBon01` to `06` and `DslBon01` to `08` are the bones, `*Roc*`, `*Stn*`, `*She*` and `*Mus*`
+stones, shells and mushrooms, `*Gra*` and `*Bus*` plants. `StillClutterCatalog` reads the vertices of the still ones
+(M2 header `+0x3C` and `+0x40`, 48 bytes each) from the loaded model, the same data `0x7B1B50` merges into the chunk's
+vertex buffer: it turns, scales and tilts the positions and copies the texture coordinates bit for bit. A part of a
+draw is still when a still model holds all its texture coordinates at the same distances from one another, up to one
+scale. Texels that such a part touches get −1 and stop wind and parting; the rest of the texture sways. The survey ran
+over the owner's 95 textures and the 7 of the expansion, their models turned and scaled at random: every stone, shell
+and mushroom was still and every plant swayed, except the stones at the foot of four bushes, which are the same stones.
+The bones' own models were not among the files. While the table cannot be read, the older rule holds. The log names
+each still model once, and the "grass blades:" line counts the parts kept still.
 
 v1.4.1 froze the client for about ten seconds after each loading screen (a player's log of 2026-12-07: 48 surveys, one
 every 0.3 to 0.4 s, from 22:00:10 to 22:00:19). The grass vertex and index buffers are dynamic (usage 0x208), and a

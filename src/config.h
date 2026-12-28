@@ -43,6 +43,7 @@ struct Config
     int stockFog = 1;
     bool transparentFog = true;
     float softParticles = 0.5f;
+    float fogShadows = 1.0f;
     bool terrainLights = true;
     int dataMode = 1;
     float azerothDensity = 1.0f;
@@ -119,6 +120,7 @@ struct Config
     float waterFlow = 1.0f;
     float waterRipples = 0.5f;
     float waterRain = 1.0f;
+    float waterShadows = 0.75f;
     bool waterClientSplashes = false;
     bool underwaterMedium = true;
     float underwaterDensity = 1.0f;

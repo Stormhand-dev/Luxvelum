@@ -395,6 +395,22 @@ bool IsSolid(const BladeShape& shape)
            std::fabs(shape.volume) > kSolidFilledShare * box;
 }
 
+std::unordered_map<uint32_t, bool> StillnessOfEachBlade(const std::vector<GrassBladeVertex>& vertices,
+                                                        const std::vector<uint32_t>& blade,
+                                                        const std::vector<bool>& used,
+                                                        const std::unordered_map<uint32_t, BladeShape>& shapes,
+                                                        const StillClutterCatalog& clutter)
+{
+    std::unordered_map<uint32_t, std::vector<ClutterVertex>> parts;
+    std::unordered_map<uint32_t, bool> still;
+    for (uint32_t i = 0; i < vertices.size() && clutter.Readable(); ++i)
+        if (used[i])
+            parts[blade[i]].push_back({{vertices[i].x, vertices[i].y, vertices[i].z}, {vertices[i].u, vertices[i].v}});
+    for (const auto& shape : shapes)
+        still[shape.first] = clutter.Readable() ? clutter.Holds(parts[shape.first]) : IsSolid(shape.second);
+    return still;
+}
+
 double MillisecondsSince(const LARGE_INTEGER& start)
 {
     LARGE_INTEGER now = {};
@@ -433,7 +449,7 @@ float NeighbourWeight(const GrassWeightMap& map, int row, int column, bool& foun
             const int r = (row + dy + kGrassWeightMapSize) % kGrassWeightMapSize;
             const int c = (column + dx + kGrassWeightMapSize) % kGrassWeightMapSize;
             const size_t texel = static_cast<size_t>(r) * kGrassWeightMapSize + static_cast<size_t>(c);
-            if (map.weighings[texel])
+            if (map.weighings[texel] && !map.still[texel])
             {
                 sum += map.weightSums[texel] / static_cast<float>(map.weighings[texel]);
                 ++count;
@@ -533,13 +549,16 @@ bool SurveyDraw(IDirect3DDevice9* dev, IDirect3DBaseTexture9* texture, D3DPRIMIT
                     !drawn ? "draw is" : !indexed ? "indices are" : "vertices are");
         return false;
     }
-    const GrassBladeHeights heights = GrassBladeWeights(vertices, indices);
-    AddBladesToWeightMap(vertices, indices, weighed.map);
+    const StillClutterCatalog& clutter = ClientStillClutter();
+    const GrassBladeHeights heights = GrassBladeWeights(vertices, indices, clutter);
+    AddBladesToWeightMap(vertices, indices, weighed.map, clutter);
     VF_LOG_INFO("grass blades: texture %p %ux%u, draw %zu of at most %zu: %zu triangles in %u blades, %u of them "
-                "solid and kept still, tallest %.2f yd; its weight map holds %u texels from %u vertices%s; read and "
+                "%s and kept still, tallest %.2f yd; its weight map holds %u texels from %u vertices%s; read and "
                 "weighed in %.2f ms",
                 static_cast<void*>(texture), width, height, weighed.surveyedDraws.size(), kSurveyedGrassDraws,
-                indices.size() / 3, heights.blades, heights.solids, heights.tallest, WeighedTexels(weighed.map),
+                indices.size() / 3, heights.blades, heights.solids,
+                clutter.Readable() ? "bones, stones and the like" : "solid", heights.tallest,
+                WeighedTexels(weighed.map),
                 weighed.map.vertices,
                 HoldsStillClutter(weighed.map) ? ", and as it holds solids the whole texture stays still" : "",
                 MillisecondsSince(started));
@@ -568,11 +587,12 @@ GrassWeightMap EmptyGrassWeightMap()
     GrassWeightMap map;
     map.weightSums.assign(static_cast<size_t>(kGrassWeightMapSize) * kGrassWeightMapSize, 0.0f);
     map.weighings.assign(map.weightSums.size(), 0u);
+    map.still.assign(map.weightSums.size(), false);
     return map;
 }
 
 GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertices,
-                                    const std::vector<uint32_t>& triangleIndices)
+                                    const std::vector<uint32_t>& triangleIndices, const StillClutterCatalog& clutter)
 {
     std::vector<bool> used;
     const std::vector<uint32_t> blade = BladeOfEachVertex(vertices, triangleIndices, used);
@@ -586,10 +606,12 @@ GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertice
         }
     const std::unordered_map<uint32_t, BladeShape> shapes = ShapeOfEachBlade(vertices, triangleIndices, blade, used);
     GrassBladeHeights heights;
+    const std::unordered_map<uint32_t, bool> stillness = StillnessOfEachBlade(vertices, blade, used, shapes, clutter);
     heights.weights.assign(vertices.size(), 0.0f);
+    heights.still.assign(vertices.size(), false);
     heights.blades = static_cast<unsigned>(spans.size());
-    for (const auto& shape : shapes)
-        heights.solids += IsSolid(shape.second) ? 1u : 0u;
+    for (const auto& still : stillness)
+        heights.solids += still.second ? 1u : 0u;
     const float still = GrassStillBase();
     for (const auto& span : spans)
         heights.tallest = std::max(heights.tallest, span.second.second - span.second.first);
@@ -599,7 +621,8 @@ GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertice
             continue;
         const std::pair<float, float>& span = spans[blade[i]];
         const float tall = span.second - span.first;
-        const bool sways = tall >= kGrassBladeMinHeight && !IsSolid(shapes.at(blade[i]));
+        heights.still[i] = stillness.at(blade[i]);
+        const bool sways = tall >= kGrassBladeMinHeight && !heights.still[i];
         const float above = sways ? (vertices[i].z - span.first) / tall : 0.0f;
         heights.weights[i] = std::clamp((above - still) / (1.0f - still), 0.0f, 1.0f);
     }
@@ -607,9 +630,10 @@ GrassBladeHeights GrassBladeWeights(const std::vector<GrassBladeVertex>& vertice
 }
 
 void AddBladesToWeightMap(const std::vector<GrassBladeVertex>& vertices, const std::vector<uint32_t>& triangleIndices,
-                          GrassWeightMap& map)
+                          GrassWeightMap& map, const StillClutterCatalog& clutter)
 {
-    const GrassBladeHeights heights = GrassBladeWeights(vertices, triangleIndices);
+    const GrassBladeHeights heights = GrassBladeWeights(vertices, triangleIndices, clutter);
+    map.named = clutter.Readable();
     std::vector<bool> counted(vertices.size(), false);
     for (uint32_t index : triangleIndices)
     {
@@ -617,6 +641,8 @@ void AddBladesToWeightMap(const std::vector<GrassBladeVertex>& vertices, const s
             continue;
         counted[index] = true;
         const size_t texel = TexelOf(vertices[index].u, vertices[index].v);
+        if (map.named && heights.still[index])
+            map.still[texel] = true;
         map.weightSums[texel] += heights.weights[index];
         ++map.weighings[texel];
         ++map.vertices;
@@ -628,7 +654,7 @@ void AddBladesToWeightMap(const std::vector<GrassBladeVertex>& vertices, const s
 
 bool HoldsStillClutter(const GrassWeightMap& map)
 {
-    return map.solids > 0 && map.solids >= kStillClutterSolidShare * map.blades;
+    return !map.named && map.solids > 0 && map.solids >= kStillClutterSolidShare * map.blades;
 }
 
 std::vector<float> GrassWeightTexels(const GrassWeightMap& map)
@@ -641,7 +667,9 @@ std::vector<float> GrassWeightTexels(const GrassWeightMap& map)
         {
             const size_t texel = static_cast<size_t>(row) * kGrassWeightMapSize + static_cast<size_t>(column);
             bool found = false;
-            if (map.weighings[texel])
+            if (map.still[texel])
+                texels[texel] = kStillClutterWeight;
+            else if (map.weighings[texel])
                 texels[texel] = map.weightSums[texel] / static_cast<float>(map.weighings[texel]);
             else
             {

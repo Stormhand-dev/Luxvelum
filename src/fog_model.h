@@ -108,10 +108,10 @@ Config ConfigForPlace(const Config& cfg, const MapPlace& place);
 Config ConfigForFrame(const Config& cfg, const FrameInputs& in);
 PointLightUpload LocalLightUpload(const Config& cfg, const MapPlace& place);
 bool AnyLayerNoise(const FogParams& fog);
+bool ShadowsReachTheFog(const FogParams& fog);
 float EnergyNormalisedPhaseScale(float g);
 float HaloEdgePhase(float g);
 float PhaseUnderHaloShadow(float forwardPhase, float g, float haloShadow);
-float FogLayersEnd(const FogParams& fog);
 
 float NoiseDensityCurve(float x);
 float MeanNoiseDensity(const LayerNoise& noise);

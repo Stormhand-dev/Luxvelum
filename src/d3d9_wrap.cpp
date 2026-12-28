@@ -11,6 +11,7 @@
 #include "overlay.h"
 #include "renderer.h"
 #include "terrain_lighting.h"
+#include "world_shadows.h"
 #include "vertex_shader_survey.h"
 #include "water_renderer.h"
 
@@ -433,6 +434,8 @@ public:
         FollowBoundGrassShader();
         if (m_grassBound && m_grassSampled)
             BindGrassWeights(GrassWeightTextureForDraw(m_real, t, base, start, count));
+        if (WorldShadowsAwaited())
+            m_worldShadows.Capture(m_real);
         const bool lit = TerrainChunkLit() && m_terrainLighting.Begin(m_real);
         const bool softened = !lit && m_softParticles.Begin(m_real);
         const HRESULT drawn = m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
@@ -563,6 +566,7 @@ public:
         {
             m_softParticles.Forget(*out);
             m_terrainLighting.Forget(*out);
+            m_worldShadows.Forget(*out);
         }
         return hr;
     }
@@ -742,6 +746,7 @@ private:
     Renderer m_renderer;
     SoftParticles m_softParticles;
     TerrainLighting m_terrainLighting;
+    WorldShadowCapture m_worldShadows;
     WaterRenderer m_water;
     GradingRenderer m_grading;
     std::unordered_map<IDirect3DVertexShader9*, bool> m_grassShaders;
@@ -1133,6 +1138,7 @@ FogDevice::~FogDevice()
     m_water.ReleaseAll();
     m_softParticles.Release();
     m_terrainLighting.Release();
+    m_worldShadows.Release();
     m_renderer.ReleaseAll();
     ReleaseDepth();
     ReleaseGrassWeightTextures();
@@ -1143,6 +1149,7 @@ FogDevice::~FogDevice()
 void FogDevice::ReleaseDepth()
 {
     m_softParticles.Disarm();
+    ReleaseWorldShadows();
     m_depthCopy.Detach();
     ReleaseReference(m_clientDepth);
     ReleaseReference(m_depthSurface);

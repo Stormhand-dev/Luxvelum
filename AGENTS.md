@@ -98,6 +98,8 @@ reverse-engineering evidence.
   camera follows, the camera position as fallback), `fog_data` (Classic fog data), `fog_data_choice` (the `fogdata*.bin`
   whose band probes match the client's loaded `LightIntBand`), `client_light_bands` (that table's records in the
   client), `fog_layer_fold` (the layers of several lights and weathers folded into one), `fog_model` (layer parameters),
+  `march_constants` (what every pixel of the march shares, folded on the CPU), `world_shadows` (the client's four
+  shadow maps and their matrices, kept at its terrain draws for the fog and the water),
   `fog_volumes` (the local fog banks added up in three grids around the camera, and their noise), `fog_volume_pass`
   (their volume texture and registers), `renderer` (passes), `light_on_screen` (the sun's or moon's position on
   screen), `celestial_occlusion` (the smoothed share of the sun's or moon's sight line that the world hides, with the
@@ -114,7 +116,8 @@ reverse-engineering evidence.
   splices, the lights of each map chunk, the draws), `grass_wind` (WarcraftXL's grass sway spliced into the bytecode
   of the client's grass shaders, known by their tokens, its constants c14..c21 kept by the device wrapper),
   `grass_blade_survey` (each grass texture's blades, weighed by height into a uv weight map that the motion samples as
-  a vertex texture), `overlay` (ImGui settings window: input
+  a vertex texture), `still_clutter` (the bones, stones and shells among the client's ground clutter, known by its
+  model names and found again in the draws by their texture coordinates), `overlay` (ImGui settings window: input
   chaining, `OverlayKey` and `ToggleKey`, drawing at `Present`), `settings_panel` (its widgets), `luxvelum_switch` (the
   off and on request of `ToggleKey` and the window, taken once per world frame by the hooks), `config`, `install_paths`
   (the client folder's `Logs`, `WTF` and `Data\Luxvelum`, the DLL's folder as fallback), `zone_halo` (the sun and moon
@@ -132,8 +135,9 @@ reverse-engineering evidence.
   in the grading pass, and to the whole screen on the login, character and loading screens).
 - `shaders/` — the ps_3_0 passes: `vf_*` fog (march, temporal, composite and its multisampled silhouette split, god rays
   and their late composite after an early one, the on-screen halo shadow, depth probe and depth-copy check), `vw_*`
-  water (FFT, ripple step, depth copy, shading, the medium under water) and `vp_grade` (colour grading). Among the
-  includes, `vf_pixel_noise` holds the pixel noise of the step jitter and the display dither.
+  water (FFT, ripple step, depth copy, the shadows on it, shading, the medium under water) and `vp_grade` (colour
+  grading). Among the includes, `vf_pixel_noise` holds the pixel noise of the step jitter and the display dither and
+  `vf_world_shadow` the client's shadow maps.
 - `tests/harness.cpp` — the offline D3D9 harness; `--scene harbour` renders a logged in-game frame, `--scene ripples`
   units wading through the basin. `tests/shaders/` holds a copy of the client's M2 fog shader for the transparent fog
   checks.

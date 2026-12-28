@@ -235,7 +235,7 @@ bool Draw(Fixture& fixture, const D3DVIEWPORT9& viewport, UINT scale, int qualit
     constants[96][3] = glow >= 0 ? 1.0f : 0.0f;
     constants[98][3] = (std::max)(glow, 0.0f);
     std::memcpy(constants[kLayerNoiseRegister], fixture.layerNoise, sizeof(fixture.layerNoise));
-    device->SetPixelShaderConstantF(0, &constants[0][0], 99);
+    march_registers::Upload(device, constants);
     const float left = viewport.X - 0.5f;
     const float right = viewport.X + viewport.Width - 0.5f;
     const float top = viewport.Y - 0.5f;

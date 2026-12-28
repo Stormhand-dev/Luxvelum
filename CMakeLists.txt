@@ -26,11 +26,13 @@ file(MAKE_DIRECTORY ${SHADER_OUT})
 set(VF_INCLUDES ${SHADER_DIR}/vf_pixel_noise.hlsli ${SHADER_DIR}/vf_common.hlsli ${SHADER_DIR}/vf_integrate.hlsli
                 ${SHADER_DIR}/vf_local_lights.hlsli ${SHADER_DIR}/vf_density_variation.hlsli
                 ${SHADER_DIR}/vf_authored_noise.hlsli ${SHADER_DIR}/vf_fog_volumes.hlsli
+                ${SHADER_DIR}/vf_world_shadow.hlsli
                 ${SHADER_DIR}/vf_composite.hlsli
                 ${SHADER_DIR}/vf_sample_split.hlsli)
 set(VW_FFT_INCLUDES ${SHADER_DIR}/vw_fft_common.hlsli)
 set(VW_INCLUDES ${SHADER_DIR}/vf_pixel_noise.hlsli ${SHADER_DIR}/vf_common.hlsli ${SHADER_DIR}/vw_constants.hlsli
-                ${SHADER_DIR}/vw_surface.hlsli ${SHADER_DIR}/vw_optics.hlsli ${SHADER_DIR}/vw_reflection.hlsli)
+                ${SHADER_DIR}/vw_surface.hlsli ${SHADER_DIR}/vw_optics.hlsli ${SHADER_DIR}/vw_reflection.hlsli
+                ${SHADER_DIR}/vf_world_shadow.hlsli)
 
 set(SHADER_HEADERS)
 function(vf_shader name source profile)
@@ -184,6 +186,7 @@ add_library(Luxvelum SHARED
     src/local_light_stabiliser.cpp
     src/log.cpp
     src/luxvelum_switch.cpp
+    src/march_constants.cpp
     src/msaa_depth.cpp
     src/noise_volume.cpp
     src/overlay.cpp
@@ -193,6 +196,7 @@ add_library(Luxvelum SHARED
     src/soft_particle_shader.cpp
     src/soft_particles.cpp
     src/status_log.cpp
+    src/still_clutter.cpp
     src/terrain_light_shader.cpp
     src/terrain_lighting.cpp
     src/terrain_lights.cpp
@@ -208,6 +212,7 @@ add_library(Luxvelum SHARED
     src/water_ripples.cpp
     src/water_spectrum.cpp
     src/world_image.cpp
+    src/world_shadows.cpp
     src/zone_halo.cpp
     src/Luxvelum.def)
 add_dependencies(Luxvelum vf_shaders)
@@ -226,16 +231,17 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/client_ripple_sprites.cpp src/config.cpp src/engine_actors.cpp src/engine_lights.cpp
                src/light_on_screen.cpp src/local_light_stabiliser.cpp src/fog_data.cpp src/fog_model.cpp
                src/fog_volume_pass.cpp src/fog_volumes.cpp
-               src/gpu_timing.cpp src/install_paths.cpp src/log.cpp src/noise_volume.cpp src/transparent_fog.cpp
+               src/gpu_timing.cpp src/install_paths.cpp src/log.cpp src/march_constants.cpp src/noise_volume.cpp
+               src/transparent_fog.cpp
                src/water_contacts.cpp src/water_data.cpp src/water_spectrum.cpp src/water_fft.cpp
                src/water_flow.cpp src/water_rain.cpp src/water_wind.cpp
                src/water_regions.cpp
                src/water_ripples.cpp src/status_log.cpp src/zone_halo.cpp src/client_light_bands.cpp
                src/fog_data_choice.cpp src/fog_layer_fold.cpp src/dxvk_vendor.cpp src/vertex_shader_survey.cpp
                src/draw_order_survey.cpp src/character_last.cpp
-               src/grass_blade_survey.cpp src/grass_wind.cpp src/shader_tokens.cpp
+               src/grass_blade_survey.cpp src/grass_wind.cpp src/shader_tokens.cpp src/still_clutter.cpp
                src/soft_particle_shader.cpp src/terrain_light_shader.cpp src/terrain_lights.cpp
-               src/world_image.cpp)
+               src/world_image.cpp src/world_shadows.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})
 target_compile_definitions(vfog_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(vfog_harness PRIVATE Luxvelum user32 ole32 windowscodecs)

@@ -37,6 +37,7 @@ constexpr float kNearShaftRowBelowTheSun = 100.0f;
 constexpr float kMinNearShaftShare = 0.75f;
 constexpr float kSunBehindTheShoulders = 1.6f;
 constexpr float kCharacterEdgeMargin = 2.0f;
+constexpr DWORD kScreenShadowSettlesMs = 500;
 
 struct CharacterPart
 {
@@ -272,6 +273,8 @@ Image Render(Harness& h, const SunView& v, float godRays, Occluders occluders, S
     Image image;
     for (int frame = 0; frame < 2; ++frame)
     {
+        if (frame == 1)
+            Sleep(kScreenShadowSettlesMs);
         h.BeginFrame();
         h.DrawScene(v.eye, v.view, v.proj, kWorld);
         DrawSky(h, v, sky);

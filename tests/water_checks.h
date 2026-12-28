@@ -2236,6 +2236,57 @@ void CheckHiddenLightDropsTheGlint(Harness& h, const Config& base)
           "farthest occluder");
 }
 
+IDirect3DTexture9* UniformShadowMap(IDirect3DDevice9* dev, float depth)
+{
+    IDirect3DTexture9* map = nullptr;
+    D3DLOCKED_RECT locked = {};
+    if (SUCCEEDED(dev->CreateTexture(1, 1, 1, 0, D3DFMT_R32F, D3DPOOL_MANAGED, &map, nullptr)) &&
+        SUCCEEDED(map->LockRect(0, &locked, nullptr, 0)))
+    {
+        std::memcpy(locked.pBits, &depth, sizeof(depth));
+        map->UnlockRect(0);
+    }
+    return map;
+}
+
+void CheckShadowsFallOnTheWater(Harness& h, const Config& base)
+{
+    constexpr float kNothingInTheWay = 1.0e9f;
+    Config on = WaterConfig(base);
+    on.waterShadows = 1.0f;
+    Config faint = on;
+    faint.waterShadows = 0.5f;
+    WaterFrame lake;
+    BasinClient client(h, DefaultWaterView());
+    IDirect3DTexture9* const maps[2] = {UniformShadowMap(h.dev, kNothingInTheWay),
+                                        UniformShadowMap(h.dev, -kNothingInTheWay)};
+    const bool created = maps[0] && maps[1];
+    Image images[4];
+    bool rendered = created;
+    for (int shot = 0; shot < 4 && created; ++shot)
+    {
+        WorldShadowMaps held;
+        std::fill_n(held.textures, kShadowCascades, maps[shot == 1 ? 0 : 1]);
+        vf_test_hold_world_shadows(shot == 0 ? nullptr : &held);
+        vf_test_set_config(shot == 3 ? &faint : &on);
+        const WaterFrameResult result = client.Render(lake);
+        rendered = rendered && result.began;
+        images[shot] = result.image;
+    }
+    vf_test_hold_world_shadows(nullptr);
+    vf_test_set_config(&on);
+    for (IDirect3DTexture9* map : maps)
+        if (map)
+            map->Release();
+    const float luma[4] = {rendered ? MeanLuma(images[0]) : 0.0f, rendered ? MeanLuma(images[1]) : 0.0f,
+                           rendered ? MeanLuma(images[2]) : 0.0f, rendered ? MeanLuma(images[3]) : 0.0f};
+    std::printf("     water without shadow maps %.4f, in the open %.4f, in the shadow %.4f, in a half shadow %.4f\n",
+                luma[0], luma[1], luma[2], luma[3]);
+    Check(rendered && SameImage(images[0], images[1]) && luma[2] < luma[3] && luma[3] < luma[1],
+          "a shadow of the client's shadow maps takes the sun from the water, by WaterShadows, and water in the open "
+          "keeps it");
+}
+
 bool MatchesColour(const unsigned char* bgr, DWORD colour)
 {
     const int expected[3] = {static_cast<int>(colour & 0xFF), static_cast<int>((colour >> 8) & 0xFF),
@@ -2817,6 +2868,7 @@ void CheckWaterPass(Harness& h, const std::wstring& outDir, const std::string& w
     CheckInteriorIgnoresSun(h, base);
     CheckWaterFollowsTheDirectLight(h, base);
     CheckHiddenLightDropsTheGlint(h, base);
+    CheckShadowsFallOnTheWater(h, base);
     CheckGrazingReflectionsMissTheShore(h, base, outDir);
     CheckCalmReflectionsAreLessGrainy(h, base, outDir);
     CheckScreenReflectionsReplaceTheSyntheticSky(h, base);

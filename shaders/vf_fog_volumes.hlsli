@@ -4,6 +4,7 @@ float4 cFogGrids[kFogGrids] : register(c54);
 float4 cFogVolumeNoise[2] : register(c57);
 float4 cFogVolumeCurve : register(c59);
 float4 cFogVolumeReach : register(c60);
+float4 cFogVolumeShare : register(c61);
 sampler3D sFogVolumes : register(s11);
 
 static const float kFogGridSide = 64;
@@ -70,23 +71,21 @@ float FogVolumeNoiseOctave(int octave, float3 worldPosition, float stepLength)
 
 float FogVolumeNoiseCurve(float noise)
 {
-    float pivot = cFogVolumeCurve.x;
-    float shape = cFogVolumeCurve.y;
-    bool below = noise < pivot;
+    bool below = noise < cFogVolumeCurve.x;
     float x = below ? noise : 1 - noise;
-    float reach = (below ? pivot : 1 - pivot) * shape + x;
+    float reach = (below ? cFogVolumeCurve.y : cFogVolumeCurve.z) + x;
     reach = reach >= 0 ? max(reach, kMinNoiseReach) : min(reach, -kMinNoiseReach);
-    float curve = x * x * (shape + 1) / reach;
+    float curve = x * x * cFogVolumeCurve.w / reach;
     return saturate(below ? curve : 1 - curve);
 }
 
 float FogVolumeNoise(float3 worldPosition, float stepLength)
 {
-    [branch] if (cFogVolumeCurve.w <= 0)
+    [branch] if (cFogVolumeShare.y <= 0)
         return 1;
     float noise = 0.5 * (FogVolumeNoiseOctave(0, worldPosition, stepLength) +
                          FogVolumeNoiseOctave(1, worldPosition, stepLength));
-    return lerp(1, FogVolumeNoiseCurve(noise) * cFogVolumeCurve.z, cFogVolumeCurve.w);
+    return lerp(1, FogVolumeNoiseCurve(noise) * cFogVolumeShare.x, cFogVolumeShare.y);
 }
 
 float FogVolumeSampleYards(float stepLength)

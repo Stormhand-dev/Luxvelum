@@ -107,7 +107,7 @@ float SaturatedSlabRadiance(IDirect3DDevice9* device, const FogIntegrationResour
     constants[11][1] = constants[11][3] = 1000.0f;
     constants[11][2] = 850.0f;
     std::memcpy(constants[12], &fog.layers[0], sizeof(FogLayer));
-    device->SetPixelShaderConstantF(0, &constants[0][0], 99);
+    march_registers::Upload(device, constants);
     const float quad[4][4] = {{-0.5f, -0.5f, 0, 1}, {7.5f, -0.5f, 0, 1}, {-0.5f, 7.5f, 0, 1}, {7.5f, 7.5f, 0, 1}};
     device->BeginScene();
     device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));

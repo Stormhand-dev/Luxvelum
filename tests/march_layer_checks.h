@@ -178,7 +178,7 @@ bool RenderMarch(IDirect3DDevice9* device, const Resources& resources, IDirect3D
     const float quad[4][4] = {{-0.5f, -0.5f, 0, 1}, {kSize - 0.5f, -0.5f, 0, 1},
                              {-0.5f, kSize - 0.5f, 0, 1}, {kSize - 0.5f, kSize - 0.5f, 0, 1}};
     device->SetPixelShader(shader);
-    device->SetPixelShaderConstantF(0, &constants[0][0], kConstantRegisters);
+    march_registers::Upload(device, constants);
     if (FAILED(device->BeginScene()))
         return false;
     const HRESULT draw = device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
@@ -193,7 +193,7 @@ bool RenderMarch(IDirect3DDevice9* device, const Resources& resources, IDirect3D
     return SUCCEEDED(resources.readback->UnlockRect());
 }
 
-void CheckUnrolledMarchMatchesLoopedMarch(IDirect3DDevice9* device)
+void CheckMarchMatchesPerLayerLoop(IDirect3DDevice9* device)
 {
     Resources resources;
     const bool ready = CreateResources(device, resources);
@@ -201,13 +201,13 @@ void CheckUnrolledMarchMatchesLoopedMarch(IDirect3DDevice9* device)
     if (!ready)
         return;
     BindResources(device, resources);
-    const BYTE* unrolled[3] = {g_ps_march_low, g_ps_march_mid, g_ps_march_high};
+    const BYTE* marches[3] = {g_ps_march_low, g_ps_march_mid, g_ps_march_high};
     const BYTE* looped[3] = {g_ps_lit_march_low, g_ps_lit_march_mid, g_ps_lit_march_high};
     for (int quality = 0; quality < 3; ++quality)
     {
         IDirect3DPixelShader9* shaders[2] = {};
         const bool created =
-            SUCCEEDED(device->CreatePixelShader(reinterpret_cast<const DWORD*>(unrolled[quality]), &shaders[0])) &&
+            SUCCEEDED(device->CreatePixelShader(reinterpret_cast<const DWORD*>(marches[quality]), &shaders[0])) &&
             SUCCEEDED(device->CreatePixelShader(reinterpret_cast<const DWORD*>(looped[quality]), &shaders[1]));
         float worst = 0.0f;
         int partial = 0;
@@ -229,7 +229,7 @@ void CheckUnrolledMarchMatchesLoopedMarch(IDirect3DDevice9* device)
                 shader->Release();
         char label[224];
         std::snprintf(label, sizeof(label),
-                      "quality %d: the unrolled march (shared step noise, stop past the last layer) matches the "
+                      "quality %d: the march (shared step noise, stop past the last layer) matches the "
                       "per-layer loop with clipped, empty and shadowed layers, sky and horizon rays (%.2g, %d "
                       "partly fogged)",
                       quality + 1, worst, partial);

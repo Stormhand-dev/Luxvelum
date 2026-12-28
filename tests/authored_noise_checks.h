@@ -634,7 +634,7 @@ MarchedPixel MarchNoisyLayer(IDirect3DDevice9* device, const FogIntegrationResou
     constants[17][2] = kLayerLength;
     std::memcpy(constants[36], noiseRegisters, 4 * sizeof(constants[36]));
     constants[38][3] = alpha;
-    device->SetPixelShaderConstantF(0, &constants[0][0], 99);
+    march_registers::Upload(device, constants);
     const float quad[4][4] = {{-0.5f, -0.5f, 0, 1}, {7.5f, -0.5f, 0, 1}, {-0.5f, 7.5f, 0, 1}, {7.5f, 7.5f, 0, 1}};
     device->BeginScene();
     device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
@@ -1001,6 +1001,7 @@ void CheckRendererDrawsStormNoise(Harness& harness)
     config.godRays = 0.0f;
     config.dataMode = 1;
     config.localLights = false;
+    config.fogVolumes = 0.0f;
     const D3DVIEWPORT9 world = {0, 0, 128, 96, 0, 1};
     const Vec3 at = Add(kHarbourEye, {100, 100, -5});
     float view[16];

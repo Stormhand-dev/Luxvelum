@@ -13,6 +13,7 @@
 #include "luxvelum_switch.h"
 #include "overlay.h"
 #include "terrain_lighting.h"
+#include "world_shadows.h"
 #include "transparent_fog.h"
 #include "water_classify.h"
 #include "water_renderer.h"
@@ -433,6 +434,26 @@ void CopyFromClient(Value& value, uintptr_t address)
     std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof(value));
 }
 
+void FollowClientShadows()
+{
+    const Config& cfg = GlobalConfig().Get();
+    if (WorldShadowsAwaited() || DrawnWorldShadows() || !cfg.enable || LuxvelumSwitchedOff() ||
+        !(cfg.fogShadows > 0.0f || cfg.waterShadows > 0.0f))
+        return;
+    int paused = 0;
+    int level = 0;
+    CopyFromClient(paused, engine::kClientShadowsPaused);
+    CopyFromClient(level, engine::kClientShadowLevel);
+    if (paused || level < engine::kFirstCascadedShadowLevel)
+        return;
+    WorldShadowTransforms transforms;
+    TerrainView view;
+    CopyFromClient(transforms, engine::kClientShadowTransforms);
+    CopyFromClient(view.origin, engine::kTerrainShaderOrigin);
+    CopyFromClient(view.rotation, engine::kTerrainShaderConstants);
+    AwaitWorldShadows(transforms, view);
+}
+
 void LightTerrainChunk(uintptr_t renderChunk)
 {
     ClearTerrainChunkLights();
@@ -500,6 +521,7 @@ void OnFrameBegin()
     StartWaterFrame(g_worldClient->device());
     ResetTransparentFogFrame();
     GatherTerrainLights();
+    ReleaseWorldShadows();
     if (FogDrawsInPlaceOfStockFog())
         PushStockFogOutOfRange();
 }
@@ -1875,6 +1897,7 @@ static void __cdecl TerrainShaderThunk(uintptr_t renderChunk, int layers, int sp
     reinterpret_cast<TerrainShaderFn>(engine::kTerrainShaderTarget)(renderChunk, layers, specular);
     __try
     {
+        FollowClientShadows();
         LightTerrainChunk(renderChunk);
     }
     __except (TerrainLightGuardFilter(GetExceptionCode()))
@@ -1882,12 +1905,14 @@ static void __cdecl TerrainShaderThunk(uintptr_t renderChunk, int layers, int sp
         g_terrainLights.failed = true;
         g_terrainLights.lit = false;
         ClearTerrainChunkLights();
+        StopAwaitingWorldShadows();
     }
 }
 
 extern "C" void __cdecl vf_on_opaque_begin()
 {
     ClearTerrainChunkLights();
+    StopAwaitingWorldShadows();
     g_drawingWorldModels = true;
 }
 

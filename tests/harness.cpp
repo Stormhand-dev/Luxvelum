@@ -17,6 +17,7 @@
 #include "soft_particle_shader.h"
 #include "terrain_light_shader.h"
 #include "terrain_lights.h"
+#include "world_shadows.h"
 #include "engine.h"
 #include "fog_data.h"
 #include "fog_data_choice.h"
@@ -33,6 +34,7 @@
 #include "light_on_screen.h"
 #include "local_light_stabiliser.h"
 #include "log.h"
+#include "march_constants.h"
 #include "msaa_depth.h"
 #include "noise_volume.h"
 #include "underwater_edges.h"
@@ -109,6 +111,7 @@ extern "C" __declspec(dllimport) void __cdecl vf_test_fail_water_in_window(int);
 extern "C" __declspec(dllimport) void __cdecl vf_test_water_abort();
 extern "C" __declspec(dllimport) void __cdecl vf_test_force_water_summary();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_data_loaded();
+extern "C" __declspec(dllimport) void __cdecl vf_test_hold_world_shadows(const WorldShadowMaps* maps);
 extern "C" __declspec(dllimport) unsigned __cdecl vf_test_water_resources_held();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_mask_pool();
 extern "C" __declspec(dllimport) void __cdecl vf_test_use_water_hook_client(const FrameInputs*, const WaterInputs*);
@@ -3325,6 +3328,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 
 #include "authored_fog_checks.h"
 #include "fog_layer_fold_checks.h"
+#include "march_registers.h"
 #include "fog_integration_checks.h"
 #include "local_lights_checks.h"
 #include "local_light_stabiliser_checks.h"
@@ -3349,6 +3353,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "local_light_gpu_checks.h"
 #include "silhouette_quality_checks.h"
 #include "authored_noise_checks.h"
+#include "world_shadow_checks.h"
 #include "grazing_upsample_checks.h"
 #include "god_ray_quality_checks.h"
 #include "display_dither_checks.h"
@@ -3703,6 +3708,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     grass_parting_checks::CheckStillClutterKeepsItsPlace();
     soft_particle_checks::CheckSoftParticles();
     terrain_light_checks::CheckTerrainLights();
+    world_shadow_checks::CheckWorldShadows();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
         client_glue_checks::CheckLoginAndLoadingScreensFollowTheClientState();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
@@ -3804,6 +3810,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     grass_parting_checks::CheckStillClutterKeepsItsPlace();
     soft_particle_checks::CheckSoftParticles();
     terrain_light_checks::CheckTerrainLights();
+    world_shadow_checks::CheckWorldShadows();
     client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
     client_glue_checks::CheckLoginAndLoadingScreensFollowTheClientState();
     camera_focus_checks::CheckTheFocusFollowsTheClientStores();
@@ -3812,7 +3819,8 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     CheckNoiseVariation(h.dev);
     authored_noise::CheckAuthoredNoiseOnTheGpu(h.dev);
     classic_phase::CheckIsotropicSlabSaturation(h.dev);
-    march_layers::CheckUnrolledMarchMatchesLoopedMarch(h.dev);
+    march_layers::CheckMarchMatchesPerLayerLoop(h.dev);
+    world_shadow_checks::CheckWorldShadowsInTheFog(h.dev);
     celestial_shadow::CheckTheScreenShadowPass(h.dev);
     celestial_shadow::CheckHaloOfAHiddenLight(h.dev);
     local_light_gpu::CheckLocalLightIntegration(h.dev);
