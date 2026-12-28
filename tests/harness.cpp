@@ -3336,6 +3336,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "draw_order_survey_checks.h"
 #include "grass_wind_checks.h"
 #include "shader_interpreter.h"
+#include "grass_parting_checks.h"
 #include "soft_particle_checks.h"
 #include "terrain_light_checks.h"
 #include "client_glue_checks.h"
@@ -3699,6 +3700,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
     draw_order_survey_checks::CheckPlantsAreMovedBehindTheGround();
     grass_wind_checks::CheckGrassWind();
+    grass_parting_checks::CheckStillClutterKeepsItsPlace();
     soft_particle_checks::CheckSoftParticles();
     terrain_light_checks::CheckTerrainLights();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
@@ -3799,6 +3801,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     draw_order_survey_checks::CheckTheOwnCharacterIsMovedToTheEndOfTheOpaqueList();
     draw_order_survey_checks::CheckPlantsAreMovedBehindTheGround();
     grass_wind_checks::CheckGrassWind();
+    grass_parting_checks::CheckStillClutterKeepsItsPlace();
     soft_particle_checks::CheckSoftParticles();
     terrain_light_checks::CheckTerrainLights();
     client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();

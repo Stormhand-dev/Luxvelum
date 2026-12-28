@@ -73,6 +73,12 @@ float Computed(uint32_t opcode, const float* a, const float* b, const float* c, 
         return std::min(a[i], b[i]);
     case kMax:
         return std::max(a[i], b[i]);
+    case kSlt:
+        return a[i] < b[i] ? 1.0f : 0.0f;
+    case kFrc:
+        return a[i] - std::floor(a[i]);
+    case kSinCos:
+        return i == 0 ? std::cos(a[0]) : i == 1 ? std::sin(a[0]) : 0.0f;
     case kCmp:
         return a[i] >= 0.0f ? b[i] : c[i];
     case kRcp:

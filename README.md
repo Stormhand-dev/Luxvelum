@@ -2143,14 +2143,21 @@ swayed like jelly (a player's report of 2026-12-19 from the Dead Scar; the owner
 Northshire Abbey on 2026-12-21). A blade that is a solid stays still: fewer than a quarter of its edges, its corners
 joined within 1 mm as above, belong to a single triangle, not counting open edges within the bottom 10% of its height,
 so a stone left open underneath counts (the owner's stone shards at Northshire Abbey, 2026-12-21, which a closed-only
-test of test.4 had missed), and its signed volume, summed over the tetrahedra its triangles span with the corner of its
-bounding box, exceeds 5% of that box. A grass card drawn from both sides closes every edge with its back faces but holds
-no volume, so it still sways. In the Dead Scar the bones are open, curved shapes no different from grass blades, and
-they share one 256×256 texture with the skulls, whose vertices fall on only 36 texels of the weight map, so a skull's
-texels also average in the bones' weights (owner's log of 2026-12-21: 5 to 41 solid parts among 147 to 377 blades per
-draw, while every grass texture there and in Northshire held none). A texture whose surveyed blades are at least 1%
-solid therefore keeps all of its clutter still: its weight map is zero throughout. The "grass blades:" line counts the
-solid parts kept still and says when the whole texture stays still.
+test of test.4 had missed), and its signed volume, summed over the tetrahedra its triangles span with the corner of
+its bounding box, exceeds 5% of that box. A grass card drawn from both sides closes every edge with its back faces but
+holds no volume, so it still sways. In the Dead Scar the bones are open, curved shapes no different from grass blades,
+and they share one 256×256 texture with the skulls, whose vertices fall on only 36 texels of the weight map, so a
+skull's texels also average in the bones' weights (owner's log of 2026-12-21: 5 to 41 solid parts among 147 to 377
+blades per draw, while every grass texture there and in Northshire held none). A texture whose surveyed blades are at
+least 1% solid therefore keeps all of its clutter still: its weight map is −1 throughout. The "grass blades:" line
+counts the solid parts kept still and says when the whole texture stays still.
+
+Until 2.0.0-test.4 the map stilled the wind alone: the parting around the unit has a weight of its own, the height
+above the unit's feet, so the ribs of the Dead Scar still leaned away from anyone walking through them (a player's
+report of 2026-12-21, confirmed by the owner on 2026-12-27). Below zero the map now stops the parting as well.
+
+The rule also stills plants whose texture they share with a stone or a closed bud. Of the 95 textures of the owner's
+ground clutter patch, 21 hold solids, and most of them are atlases of grass and flowers.
 
 v1.4.1 froze the client for about ten seconds after each loading screen (a player's log of 2026-12-07: 48 surveys, one
 every 0.3 to 0.4 s, from 22:00:10 to 22:00:19). The grass vertex and index buffers are dynamic (usage 0x208), and a

@@ -24,3 +24,5 @@
 - **Soft particles.** Smoke, fire and spell effects fade where they touch the ground or a wall instead of ending in a
   hard line. New setting: Soft particles.
 - **Better waves.** The crests and troughs of rough water have different colours, and steep waves reflect the horizon.
+- **Bones that stay put.** The ribs and skulls of the Dead Scar no longer lean away like grass when you walk through
+  them.

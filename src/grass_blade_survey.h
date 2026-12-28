@@ -11,6 +11,7 @@ constexpr float kSolidBoundaryEdgeShare = 0.25f;
 constexpr float kSolidFilledShare = 0.05f;
 constexpr float kSolidOpenBaseShare = 0.1f;
 constexpr float kStillClutterSolidShare = 0.01f;
+constexpr float kStillClutterWeight = -1.0f;
 constexpr int kGrassWeightMapSize = 256;
 constexpr DWORD kGrassWeightSampler = D3DVERTEXTEXTURESAMPLER0;
 

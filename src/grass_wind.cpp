@@ -92,7 +92,9 @@ const char* const kStockWeighting = "    add r5.z, c13.y, -v3.y\n"
 const char* const kSampledWeighting = "    mov r5, c13.x\n"
                                       "    mov r5.xy, v3\n"
                                       "    texldl r5, r5, s0\n"
-                                      "    mov r5.z, r5.x\n";
+                                      "    slt r4.w, r5.x, c13.x\n"
+                                      "    mad r2.xy, r2, -r4.w, r2\n"
+                                      "    max r5.z, r5.x, c13.x\n";
 
 const char* const kWeightSamplerDeclaration = "    dcl_2d s0\n";
 constexpr uint32_t kWeightSamplerDeclarationTokens[] = {0x0200001Fu, 0x90000000u, 0xA00F0800u};

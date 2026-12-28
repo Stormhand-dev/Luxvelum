@@ -633,9 +633,9 @@ bool HoldsStillClutter(const GrassWeightMap& map)
 
 std::vector<float> GrassWeightTexels(const GrassWeightMap& map)
 {
-    std::vector<float> texels(map.weightSums.size(), 0.0f);
     if (HoldsStillClutter(map))
-        return texels;
+        return std::vector<float>(map.weightSums.size(), kStillClutterWeight);
+    std::vector<float> texels(map.weightSums.size(), 0.0f);
     for (int row = 0; row < kGrassWeightMapSize; ++row)
         for (int column = 0; column < kGrassWeightMapSize; ++column)
         {
