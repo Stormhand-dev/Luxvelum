@@ -155,7 +155,8 @@ struct ReflectedThing
     Vec3 hullHigh = {};
 };
 
-void CheckWhereAThingIsReflected(Harness& h, const Config& base, const std::wstring& outDir, const ReflectedThing& thing)
+void CheckWhereAThingIsReflected(Harness& h, const Config& base, const std::wstring& outDir,
+                                 const ReflectedThing& thing)
 {
     using namespace water_checks;
     constexpr double kLeastShare = 0.98;
