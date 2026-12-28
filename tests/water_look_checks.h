@@ -139,6 +139,106 @@ void CheckThePierIsReflectedBelowItself(Harness& h, const Config& base, const st
     }
 }
 
+struct ReflectedThing
+{
+    const char* claim;
+    const wchar_t* image;
+    Vec3 eye;
+    Vec3 target;
+    Vec3 low;
+    Vec3 high;
+    float waterNearX;
+    float waterFarX;
+    float waterHalfWidth;
+    bool reflected;
+    Vec3 hullLow = {};
+    Vec3 hullHigh = {};
+};
+
+void CheckWhereAThingIsReflected(Harness& h, const Config& base, const std::wstring& outDir, const ReflectedThing& thing)
+{
+    using namespace water_checks;
+    constexpr double kLeastShare = 0.98;
+    const WaterView view = MakeWaterView(thing.eye, thing.target);
+    BasinClient client(h, view);
+    std::vector<SceneVertex> scene = BuildBasinScene();
+    AddBox(scene, thing.low, thing.high, kPierColour);
+    if (thing.hullHigh.x > thing.hullLow.x)
+        AddBox(scene, thing.hullLow, thing.hullHigh, kPierColour);
+    client.UseScene(scene);
+    Config cfg = WaterConfig(base);
+    cfg.waterDebugView = kReflectionView;
+    cfg.density = 0.0f;
+    cfg.waterReflectionMemory = 0.0f;
+    vf_test_set_config(&cfg);
+    WaterFrame mask;
+    mask.calls = WaterCalls::None;
+    mask.opaqueMask = true;
+    const WaterFrameResult water = client.Render(mask);
+    const WaterFrameResult reflected = client.Render(WaterFrame());
+    SaveImage(outDir, thing.image, reflected.image);
+    size_t considered = 0;
+    size_t shown = 0;
+    for (UINT y = 0; y < water.image.h; ++y)
+        for (UINT x = 0; x < water.image.w; ++x)
+        {
+            if (!IsMaskPixel(water.image, x, y))
+                continue;
+            const Vec3 ray = PixelRay(view, x + 0.5f, y + 0.5f);
+            const float depth = ViewDepthOfPlane(view, ray, kWaterSurfaceZ);
+            const float worldX = view.eye.x - kGameLikeWorldOffset.x + ray.x * depth;
+            const float worldY = view.eye.y - kGameLikeWorldOffset.y + ray.y * depth;
+            if (depth <= 0.0f || worldX < thing.waterNearX || worldX > thing.waterFarX ||
+                std::fabs(worldY) > thing.waterHalfWidth)
+                continue;
+            ++considered;
+            shown += NearColour(reflected.image.At(x, y), kPierColour, 16) ? 1 : 0;
+        }
+    const double share = considered ? static_cast<double>(shown) / static_cast<double>(considered) : 0.0;
+    std::printf("     %.2f%% of %zu water pixels show the thing\n", 100.0 * share, considered);
+    Check(reflected.began && considered > 0 && (thing.reflected ? share >= kLeastShare : share <= 1.0 - kLeastShare),
+          thing.claim);
+}
+
+void CheckBoatsAndSterns(Harness& h, const Config& base, const std::wstring& outDir)
+{
+    const ReflectedThing boat = {"a small boat is reflected at its own height, not down to the edge of the screen",
+                                 L"water-boat",
+                                 {20, 0, 9},
+                                 {32, 0, 0},
+                                 {44, -3, -0.5f},
+                                 {48, 3, 0.8f},
+                                 25.0f,
+                                 39.0f,
+                                 4.0f,
+                                 false};
+    const ReflectedThing stern = {"the water under a ship's stern reflects the stern, not the sky behind the ship",
+                                  L"water-stern",
+                                  {20, 0, 8},
+                                  {40, 0, 5},
+                                  {40, -10, 2.5f},
+                                  {80, 10, 9},
+                                  41.0f,
+                                  48.5f,
+                                  7.0f,
+                                  true};
+    CheckWhereAThingIsReflected(h, base, outDir, boat);
+    const ReflectedThing hull = {"no sky shows in the water between a hull's reflection and that of the stern over it",
+                                 L"water-hull",
+                                 {18, 0, 5},
+                                 {40, 0, 4},
+                                 {36, -6.5f, 2.2f},
+                                 {80, 6.5f, 9},
+                                 29.0f,
+                                 39.0f,
+                                 3.5f,
+                                 true,
+                                 {40, -4, water_checks::kBasinFloorZ},
+                                 {80, 4, 3}};
+    CheckWhereAThingIsReflected(h, base, outDir, stern);
+    CheckWhereAThingIsReflected(h, base, outDir, hull);
+}
+
 void CheckTheWaterRemembersWhatLeftTheScreen(Harness& h, const Config& base, const std::wstring& outDir)
 {
     constexpr int kFramesToLearn = 12;
@@ -280,6 +380,7 @@ void CheckWaterLook(Harness& h, const std::wstring& outDir, const std::string& w
     vf_test_set_water_seconds(kStillSeconds);
     CheckReflectionsBlurWithTheWaves(h, base, outDir);
     CheckThePierIsReflectedBelowItself(h, base, outDir);
+    CheckBoatsAndSterns(h, base, outDir);
     CheckTheWaterRemembersWhatLeftTheScreen(h, base, outDir);
     CheckWavesStandOutOfTheSurface(h, base, outDir);
     CheckReliefLeavesNoCutsAtTheShore(h, base, outDir);

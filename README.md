@@ -710,8 +710,12 @@ lake's floor in hard-edged patches and a bright strip of sky along the edge (own
 from 2026-12-02, v1.5.2). Now only what stands at least 0.2 yd over the water can be reflected. A ray that goes behind
 something nearer than nine tenths and stays there until it leaves the screen, or comes out through the same surface, as
 through a deck from below, has met its underside, which no screen holds: it takes the colour of the outline above it,
-the last narrowing steps telling a surface (the ray within a tenth of its depth) from an outline. A ray that passes the
-outline on the other side, as beside the player's character, goes on to what lies behind it.
+the last narrowing steps telling a surface (the ray within a fifth of its depth, which allows for the deck's thickness)
+from an outline. A ray that comes out past an outline goes on to what lies behind, as beside the player's character,
+unless it was hidden over more than 3 yd of height by something that hangs, with no part of it below where the ray went
+in: a stern is as deep as it is tall. Without that rule the sky showed in the water between a ship's stern and its
+reflection, and a ray that had passed over a boat kept the boat's colour down to the edge of the screen (test.10,
+owner's video of 2026-12-28); a ray that goes on over open water now forgets what it passed.
 
 **Ripples.** Units in the water drive Forever's local displacement recurrence, `next = 0.97·edge·(0.5·(L + D + R + U) −
 C.g)`, output `(next, C.r)` (R the height, G the previous one, edge `saturate(16·min(u, 1 − u, v, 1 − v))`), on a

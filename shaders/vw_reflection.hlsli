@@ -58,7 +58,9 @@ static const float kThinOccluderTexels = 3;
 static const float kLeastHeightOverWater = 0.2;
 static const float kLeastOutlineDepthRatio = 1.25;
 static const float kMostSurfaceBend = 0.3;
-static const float kThroughSurfaceDepthRatio = 0.9;
+static const float kThroughSurfaceDepthRatio = 0.8;
+static const float kLeastBulkYards = 3;
+static const float kLeastOverhangYards = 1;
 
 struct ReflectionRay
 {
@@ -170,6 +172,22 @@ bool RoseThroughTheSurface(ReflectionRay ray, float2 stretch)
     return CopiedViewDepth(sSceneDepth, RayUv(ray, last)) > kThroughSurfaceDepthRatio * RayViewZ(ray, last);
 }
 
+bool StandsBelow(ReflectionRay ray, float2 entry)
+{
+    float2 below = float2(RayUv(ray, entry.y).x, RayUv(ray, entry.x).y);
+    float belowZ = CopiedViewDepth(sSceneDepth, below);
+    float entryZ = CopiedViewDepth(sSceneDepth, RayUv(ray, entry.y));
+    return SeenOverWater(ray, entry.x, belowZ) && belowZ < entryZ + kLeastOverhangYards;
+}
+
+bool HangsInBulk(ReflectionRay ray, float2 entry, float last, float lastZ)
+{
+    bool bulk = (ray.sightRise.y - ray.sightRise.x) * (last - entry.y) * lastZ > kLeastBulkYards;
+    [branch] if (bulk)
+        bulk = !StandsBelow(ray, entry);
+    return bulk;
+}
+
 ReflectionRay ReflectionRayFrom(WaterPixel w, float2 pixel, float3 R, float3 viewDirection)
 {
     ReflectionRay ray;
@@ -207,18 +225,20 @@ float TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hit
             bool far = sceneZ > nearestReflectedZ;
             bool covered = RayCovered(ray, s, sceneZ);
             bool overWater = SeenOverWater(ray, s, sceneZ);
-            bool sameSurface = wasCovered;
+            bool sameSurface = false;
             [branch] if (wasCovered && covered)
                 sameSurface = !OutlineBetween(ray, float2(previous, s), float2(previousZ, sceneZ));
-            [branch] if (wasCovered && !covered)
-                sameSurface = RoseThroughTheSurface(ray, float2(previous, s));
+            [branch] if (wasCovered && !sameSurface)
+                sameSurface = RoseThroughTheSurface(ray, float2(previous, s)) ||
+                              HangsInBulk(ray, cover, previous, previousZ);
             float thickness = max(kReflectionThicknessYards, sceneZ * kReflectionRelativeThickness);
             bool entered = covered && !sameSurface;
             met = entered && far && RayViewZ(ray, previous) < sceneZ + thickness;
             [flatten] if (met || (entered && !roofed))
                 cover = float2(wasCovered && !met ? s : previous, s);
             roofed = roofed || (far && covered) || (sameSurface && !covered);
-            open = overWater && far && !covered ? s : open;
+            [flatten] if (RayViewZ(ray, s) <= sceneZ)
+                open = overWater ? s : kNoReflectionHit;
             done = met || (sameSurface && !covered);
             wasCovered = covered;
             previousZ = sceneZ;
@@ -226,13 +246,15 @@ float TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hit
         }
     }
     float weight = smoothstep(kMinReflectionViewZ, kAwayFromCameraFadeEnd, viewDirection.z);
+    [branch] if (wasCovered && !roofed)
+        roofed = open == kNoReflectionHit || HangsInBulk(ray, cover, previous, previousZ);
     bool passed = !met && !roofed && open != kNoReflectionHit;
-    [branch] if (passed || cover.y == kNoReflectionHit)
+    [branch] if (passed)
     {
         hitUv = RayUv(ray, open);
-        return open == kNoReflectionHit ? 0 : weight * ScreenEdgeFade(hitUv);
+        return weight * ScreenEdgeFade(hitUv);
     }
-    [branch] if (!met && !roofed && !wasCovered)
+    [branch] if (!met && !roofed)
         return 0;
     hitUv = RayUv(ray, NarrowedTo(ray, cover, true, met ? nearestReflectedZ : 0));
     return weight * ScreenEdgeFade(hitUv);
