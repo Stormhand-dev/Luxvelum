@@ -7,6 +7,7 @@
 #include "fog_data.h"
 #include "engine_actors.h"
 #include "engine_lights.h"
+#include "engine_ships.h"
 #include "water_types.h"
 #include "zone_halo.h"
 
@@ -51,6 +52,7 @@ struct WaterInputs
     uint32_t oceanColors[kWaterColorPair];
     bool stockFogApplies;
     WaterContactFrame contacts;
+    WaterShipFrame ships;
     float rainIntensity;
 };
 

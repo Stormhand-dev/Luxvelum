@@ -1,0 +1,155 @@
+#pragma once
+
+namespace water_look_checks
+{
+using water_checks::BasinClient;
+using water_checks::MakeWaterView;
+using water_checks::MeanLuma;
+using water_checks::SameImage;
+using water_checks::SaveImage;
+using water_checks::WaterConfig;
+using water_checks::WaterFrame;
+using water_checks::WaterFrameResult;
+using water_checks::WaterView;
+
+constexpr int kReflectionView = 4;
+constexpr double kStillSeconds = 12.5;
+
+size_t HardEdges(const Image& image)
+{
+    constexpr int kHardStep = 12;
+    size_t edges = 0;
+    for (UINT y = 0; y < image.h; ++y)
+        for (UINT x = 1; x < image.w; ++x)
+            edges += std::abs(static_cast<int>(image.At(x, y)[1]) - static_cast<int>(image.At(x - 1, y)[1])) > kHardStep
+                         ? 1
+                         : 0;
+    return edges;
+}
+
+double MeanChange(const Image& a, const Image& b)
+{
+    double sum = 0.0;
+    for (UINT y = 0; y < a.h; ++y)
+        for (UINT x = 0; x < a.w; ++x)
+            sum += std::abs(static_cast<int>(a.At(x, y)[1]) - static_cast<int>(b.At(x, y)[1]));
+    return sum / (static_cast<double>(a.w) * a.h);
+}
+
+void CheckReflectionsBlurWithTheWaves(Harness& h, const Config& base, const std::wstring& outDir)
+{
+    Config cfg = WaterConfig(base);
+    cfg.waterDebugView = kReflectionView;
+    cfg.waterReflectionWaviness = 1.0f;
+    cfg.waterWaves = 2.0f;
+    BasinClient client(h, MakeWaterView({0, 0, 6}, {200, 0, 3}));
+    Image images[2];
+    bool drawn = true;
+    for (int blurred = 0; blurred < 2; ++blurred)
+    {
+        cfg.waterReflectionBlur = blurred ? 4.0f : 0.0f;
+        vf_test_set_config(&cfg);
+        const WaterFrameResult result = client.Render(WaterFrame());
+        drawn = drawn && result.began;
+        images[blurred] = result.image;
+        SaveImage(outDir, blurred ? L"water-reflection-blurred" : L"water-reflection-sharp", result.image);
+    }
+    const size_t sharp = HardEdges(images[0]);
+    const size_t soft = HardEdges(images[1]);
+    std::printf("     hard edges in the reflection view: %zu sharp, %zu blurred; mean luma %.4f and %.4f\n", sharp,
+                soft, MeanLuma(images[0]), MeanLuma(images[1]));
+    Check(drawn && soft < sharp && std::fabs(MeanLuma(images[0]) - MeanLuma(images[1])) < 0.02f,
+          "reflections blur with the distance of what they show and keep their brightness");
+}
+
+void CheckTheWaterRemembersWhatLeftTheScreen(Harness& h, const Config& base, const std::wstring& outDir)
+{
+    constexpr int kFramesToLearn = 12;
+    Config cfg = WaterConfig(base);
+    cfg.waterWaves = 0.0f;
+    cfg.waterDebugView = kReflectionView;
+    const WaterView ahead = MakeWaterView({0, 0, 12}, {110, -36, 20});
+    const WaterView down = MakeWaterView({0, 0, 12}, {110, -36, -30});
+    Image images[4];
+    bool drawn = true;
+    for (int kind = 0; kind < 4; ++kind)
+    {
+        cfg.waterReflectionMemory = kind % 2 ? 1.0f : 0.0f;
+        vf_test_set_config(&cfg);
+        BasinClient client(h, ahead);
+        for (int frame = 0; frame < kFramesToLearn; ++frame)
+            drawn = client.Render(WaterFrame()).began && drawn;
+        WaterView turned = down;
+        turned.in.mapId += kind / 2;
+        client.UseView(turned);
+        const WaterFrameResult result = client.Render(WaterFrame());
+        drawn = drawn && result.began;
+        images[kind] = result.image;
+    }
+    SaveImage(outDir, L"water-remembered", images[1]);
+    SaveImage(outDir, L"water-not-remembered", images[0]);
+    const double remembered = MeanChange(images[0], images[1]);
+    const double elsewhere = MeanChange(images[2], images[3]);
+    std::printf("     looking down after looking ahead: the remembered wall changes the reflection by %.2f/255 on "
+                "average, on another map by %.2f/255\n",
+                remembered, elsewhere);
+    Check(drawn && remembered > 1.0 && elsewhere == 0.0,
+          "the water reflects the wall that has just left the screen, and forgets it on another map");
+}
+
+void CheckSurroundingsAreForgotten()
+{
+    SurroundingsMemory memory;
+    const float start[3] = {0.0f, 0.0f, 0.0f};
+    const float walked[3] = {kSurroundingsHalfLifeYards * 0.5f, 0.0f, 0.0f};
+    const float jumped[3] = {500.0f, 0.0f, 0.0f};
+    memory.Keep(0, start, 0.0);
+    const float still = memory.Keep(0, start, 0.01);
+    const float moved = memory.Keep(0, walked, 0.02);
+    const bool sameMap = memory.Continues(0, walked, 0.03);
+    const bool otherMap = memory.Continues(1, walked, 0.03);
+    const bool teleported = memory.Continues(0, jumped, 0.03);
+    Check(still == 1.0f && std::fabs(moved - std::exp2(-0.5f)) < 0.01f && sameMap && !otherMap && !teleported,
+          "remembered surroundings fade as the camera moves and are dropped on another map or after a jump");
+}
+
+void CheckWavesStandOutOfTheSurface(Harness& h, const Config& base, const std::wstring& outDir)
+{
+    Config cfg = WaterConfig(base);
+    cfg.waterWaves = 2.0f;
+    BasinClient client(h, MakeWaterView({0, 0, 5}, {60, 10, 0}));
+    Image images[3];
+    bool drawn = true;
+    const float reliefs[3] = {0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < 3; ++i)
+    {
+        cfg.waterRelief = reliefs[i];
+        vf_test_set_config(&cfg);
+        const WaterFrameResult result = client.Render(WaterFrame());
+        drawn = drawn && result.began;
+        images[i] = result.image;
+    }
+    SaveImage(outDir, L"water-flat-surface", images[0]);
+    SaveImage(outDir, L"water-relief", images[2]);
+    const double change = MeanChange(images[0], images[2]);
+    std::printf("     waves of twice their height: their relief changes the view by %.2f/255 on average, its mean luma "
+                "%.4f and %.4f\n",
+                change, MeanLuma(images[0]), MeanLuma(images[2]));
+    Check(drawn && SameImage(images[0], images[1]) && change > 0.2 &&
+              std::fabs(MeanLuma(images[0]) - MeanLuma(images[2])) < 0.02f,
+          "waves stand out of the surface with WaterRelief and leave its brightness alone");
+}
+
+void CheckWaterLook(Harness& h, const std::wstring& outDir, const std::string& waterDataPath)
+{
+    Check(vf_test_load_water_data(waterDataPath.c_str()) != 0, "the converted water data loads for the water's look");
+    Config base;
+    vf_test_get_config(&base);
+    vf_test_set_water_seconds(kStillSeconds);
+    CheckReflectionsBlurWithTheWaves(h, base, outDir);
+    CheckTheWaterRemembersWhatLeftTheScreen(h, base, outDir);
+    CheckWavesStandOutOfTheSurface(h, base, outDir);
+    vf_test_set_config(&base);
+    vf_test_set_water_seconds(water_checks::kRealTime);
+}
+}

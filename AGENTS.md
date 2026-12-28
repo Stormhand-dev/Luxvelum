@@ -90,34 +90,34 @@ reverse-engineering evidence.
 - `src/` — `d3d9_wrap` (device wrapper, INTZ depth), `msaa_depth` (multisampled depth copy into INTZ: NVAPI, RESZ,
   self-test), `dxvk_vendor` (`DxvkAmdVendor`: DXVK asked through `DXVK_CONFIG` to report AMD, so it offers RESZ),
   `hooks` (call-site thunks), `engine` (client addresses and frame inputs), `engine_actors` (unit walk for water
-  contacts), `engine_lights` (point-light table walk, view-frustum test, ranked candidate pool, twin lights merged),
-  `local_light_stabiliser` (eight slots with hysteresis, fades and holds across captures), `client_code` (client code
-  views and byte guards), `client_light_stay` (the in-memory lightstay byte), `client_map` (the map id the far clip
-  setter reads, the loading screen's as fallback), `client_glue` (the game initialised byte and the loading screen's
-  draw layer, which tell the login, character and loading screens), `client_camera_focus` (the position of the unit the
-  camera follows, the camera position as fallback), `fog_data` (Classic fog data), `fog_data_choice` (the `fogdata*.bin`
-  whose band probes match the client's loaded `LightIntBand`), `client_light_bands` (that table's records in the
-  client), `fog_layer_fold` (the layers of several lights and weathers folded into one), `fog_model` (layer parameters),
-  `march_constants` (what every pixel of the march shares, folded on the CPU), `world_shadows` (the client's four
-  shadow maps and their matrices, kept at its terrain draws for the fog and the water),
-  `fog_volumes` (the local fog banks added up in three grids around the camera, and their noise), `fog_volume_pass`
-  (their volume texture and registers), `renderer` (passes), `light_on_screen` (the sun's or moon's position on
-  screen), `celestial_occlusion` (the smoothed share of the sun's or moon's sight line that the world hides, with the
-  farthest occluder, and the timing of the on-screen share), `character_on_screen` (the own character's cylinder
-  around the camera focus and its box on screen, kept out of the god rays), `character_last` (the own character's
-  elements drawn last in the opaque M2 pass, where the god rays take their source, and the alpha-keyed ones before
-  them, where the foam takes the depth of the ground), `draw_order_survey` (the logged order of the M2 batches),
-  `fullscreen_triangle` (the triangle every full-screen pass
-  draws, its edges outside the viewport), `transparent_fog` (linear stock fog fitted to the volumetric fog for
-  see-through models after the early composite), `vertex_shader_survey` (each new vertex shader's length logged),
-  `shader_tokens` (reading, assembling and redirecting shader model 3 tokens), `soft_particle_shader` and
-  `soft_particles` (the depth fade spliced into the client's particle shaders, bound for the particle draws),
-  `terrain_light_shader`, `terrain_lights` and `terrain_lighting` (the terrain lit by torches at every pixel: the
-  splices, the lights of each map chunk, the draws), `grass_wind` (WarcraftXL's grass sway spliced into the bytecode
-  of the client's grass shaders, known by their tokens, its constants c14..c21 kept by the device wrapper),
-  `grass_blade_survey` (each grass texture's blades, weighed by height into a uv weight map that the motion samples as
-  a vertex texture), `still_clutter` (the bones, stones and shells among the client's ground clutter, known by its
-  model names and found again in the draws by their texture coordinates), `overlay` (ImGui settings window: input
+  contacts), `engine_ships` (the client's sailing ships and their hulls at the waterline), `engine_lights` (point-light
+  table walk, view-frustum test, ranked candidate pool, twin lights merged), `local_light_stabiliser` (eight slots with
+  hysteresis, fades and holds across captures), `client_code` (client code views and byte guards), `client_light_stay`
+  (the in-memory lightstay byte), `client_map` (the map id the far clip setter reads, the loading screen's as fallback),
+  `client_glue` (the game initialised byte and the loading screen's draw layer, which tell the login, character and
+  loading screens), `client_camera_focus` (the position of the unit the camera follows, the camera position as
+  fallback), `fog_data` (Classic fog data), `fog_data_choice` (the `fogdata*.bin` whose band probes match the client's
+  loaded `LightIntBand`), `client_light_bands` (that table's records in the client), `fog_layer_fold` (the layers of
+  several lights and weathers folded into one), `fog_model` (layer parameters), `march_constants` (what every pixel of
+  the march shares, folded on the CPU), `world_shadows` (the client's four shadow maps and their matrices, kept at its
+  terrain draws for the fog and the water), `fog_volumes` (the local fog banks added up in three grids around the
+  camera, and their noise), `fog_volume_pass` (their volume texture and registers), `renderer` (passes),
+  `light_on_screen` (the sun's or moon's position on screen), `celestial_occlusion` (the smoothed share of the sun's or
+  moon's sight line that the world hides, with the farthest occluder, and the timing of the on-screen share),
+  `character_on_screen` (the own character's cylinder around the camera focus and its box on screen, kept out of the god
+  rays), `character_last` (the own character's elements drawn last in the opaque M2 pass, where the god rays take their
+  source, and the alpha-keyed ones before them, where the foam takes the depth of the ground), `draw_order_survey` (the
+  logged order of the M2 batches), `fullscreen_triangle` (the triangle every full-screen pass draws, its edges outside
+  the viewport), `transparent_fog` (linear stock fog fitted to the volumetric fog for see-through models after the early
+  composite), `vertex_shader_survey` (each new vertex shader's length logged), `shader_tokens` (reading, assembling and
+  redirecting shader model 3 tokens), `soft_particle_shader` and `soft_particles` (the depth fade spliced into the
+  client's particle shaders, bound for the particle draws), `terrain_light_shader`, `terrain_lights` and
+  `terrain_lighting` (the terrain lit by torches at every pixel: the splices, the lights of each map chunk, the draws),
+  `grass_wind` (WarcraftXL's grass sway spliced into the bytecode of the client's grass shaders, known by their tokens,
+  its constants c14..c21 kept by the device wrapper), `grass_blade_survey` (each grass texture's blades, weighed by
+  height into a uv weight map that the motion samples as a vertex texture), `still_clutter` (the bones, stones and
+  shells among the client's ground clutter, known by its model names and found again in the draws by their texture
+  coordinates), `lava_motion` (the client's lava and slime drawn flowing), `overlay` (ImGui settings window: input
   chaining, `OverlayKey` and `ToggleKey`, drawing at `Present`), `settings_panel` (its widgets), `luxvelum_switch` (the
   off and on request of `ToggleKey` and the window, taken once per world frame by the hooks), `config`, `install_paths`
   (the client folder's `Logs`, `WTF` and `Data\Luxvelum`, the DLL's folder as fallback), `zone_halo` (the sun and moon
@@ -126,18 +126,19 @@ reverse-engineering evidence.
   tiles, foam masks), `water_flow` (the river flow maps and the window of them around the camera), `water_regions` (the
   Forever water type of each map chunk), `water_classify` (liquid classes), `water_spectrum` and `water_fft` (GPU FFT
   waves), `water_contacts` (contact tracker, ring impulses at the client's ripple events), `water_ripples` (ripple map
-  simulation), `water_rain` (raindrops on that map), `water_wind` (the wind that wanders and changes with the rain),
-  `water_light_colours` (the water a few lights bring), `underwater_edges` (how dark the screen's edges get with the
-  depth), `client_ripple_sprites` (hold on the client's `waterRipples` splash and wake sprites), `water_renderer`
-  (copies, stencil tagging, shading, the medium under water); look: `forever_look` (Forever glow byte before the fog
-  composite, grading decisions at world done and frame end), `grading_renderer` (colour grading pass), `zone_picture`
-  (contrast and saturation of the zone's light), `world_image` (brightness, contrast and gamma of the 3D view, applied
-  in the grading pass, and to the whole screen on the login, character and loading screens).
+  simulation), `ship_wakes` (hulls pressed into a second, wider map), `water_surroundings` (the panorama of what has
+  left the screen, for the reflections), `water_rain` (raindrops on that map), `water_wind` (the wind that wanders and
+  changes with the rain), `water_light_colours` (the water a few lights bring), `underwater_edges` (how dark the
+  screen's edges get with the depth), `client_ripple_sprites` (hold on the client's `waterRipples` splash and wake
+  sprites), `water_renderer` (copies, stencil tagging, shading, the medium under water); look: `forever_look` (Forever
+  glow byte before the fog composite, grading decisions at world done and frame end), `grading_renderer` (colour grading
+  pass), `zone_picture` (contrast and saturation of the zone's light), `world_image` (brightness, contrast and gamma of
+  the 3D view, applied in the grading pass, and to the whole screen on the login, character and loading screens).
 - `shaders/` — the ps_3_0 passes: `vf_*` fog (march, temporal, composite and its multisampled silhouette split, god rays
   and their late composite after an early one, the on-screen halo shadow, depth probe and depth-copy check), `vw_*`
-  water (FFT, ripple step, depth copy, the shadows on it, shading, the medium under water) and `vp_grade` (colour
-  grading). Among the includes, `vf_pixel_noise` holds the pixel noise of the step jitter and the display dither and
-  `vf_world_shadow` the client's shadow maps.
+  water (FFT, ripple step, depth copy, the shadows on it, the remembered surroundings, shading, the medium under water),
+  `vl_lava` and `vp_grade` (colour grading). Among the includes, `vf_pixel_noise` holds the pixel noise of the step
+  jitter and the display dither and `vf_world_shadow` the client's shadow maps.
 - `tests/harness.cpp` — the offline D3D9 harness; `--scene harbour` renders a logged in-game frame, `--scene ripples`
   units wading through the basin. `tests/shaders/` holds a copy of the client's M2 fog shader for the transparent fog
   checks.

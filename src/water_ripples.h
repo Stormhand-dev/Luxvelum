@@ -11,10 +11,21 @@ constexpr double kWaterRippleStepsPerSecond = 30.0;
 constexpr double kWaterRippleStepSeconds = 1.0 / kWaterRippleStepsPerSecond;
 constexpr int kMaxWaterRippleStepsPerFrame = 4;
 constexpr uint32_t kMaxWaterRippleDisturbances = 48;
-constexpr uint32_t kWaterRippleStepPixelConstants = 1 + 2 * kMaxWaterRippleDisturbances;
+constexpr uint32_t kWaterRippleStepPixelConstants = 2 + 2 * kMaxWaterRippleDisturbances;
 constexpr int kWaterRippleTexelsLow = 256;
-constexpr int kWaterRippleTexels = 512;
+constexpr int kWaterRippleTexels = 832;
 constexpr uint32_t kWaterRippleQuietSteps = 450;
+
+struct WaterRippleGrid
+{
+    float texelYards = kWaterRippleTexelYards;
+    float damping = 0.97f;
+    float foamKept = 0.0f;
+    int texelsLow = kWaterRippleTexelsLow;
+    int texels = kWaterRippleTexels;
+};
+
+constexpr WaterRippleGrid kShipWakeGrid = {0.5f, 0.99f, 0.994f, 1024, 1024};
 
 enum class WaterRippleFault
 {
@@ -63,6 +74,7 @@ struct WaterRippleWindow
 class WaterRipples
 {
 public:
+    explicit WaterRipples(const WaterRippleGrid& grid = {}) : m_grid(grid) {}
     ~WaterRipples();
 
     void ReleaseDefaultPool();
@@ -77,6 +89,7 @@ public:
 
     bool Running() const { return m_running; }
     bool Visible() const { return m_running && m_mapsCleared; }
+    const WaterRippleGrid& Grid() const { return m_grid; }
     bool HoldsDeviceResources() const { return m_maps[0] || m_maps[1]; }
     int Texels() const { return m_texels; }
     D3DFORMAT Format() const { return m_format; }
@@ -103,6 +116,7 @@ private:
     uint32_t UploadDisturbances(IDirect3DDevice9* dev, WindowShift shift, const WaterRippleDisturbance* disturbances,
                                 uint32_t count);
 
+    WaterRippleGrid m_grid;
     IDirect3DDevice9* m_device = nullptr;
     IDirect3DVertexShader9* m_vs = nullptr;
     IDirect3DVertexDeclaration9* m_decl = nullptr;

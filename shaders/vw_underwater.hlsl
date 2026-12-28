@@ -151,7 +151,7 @@ float UndersideShade(float cosIncident)
 float3 SceneAt(float2 uv)
 {
     float viewZ = CopiedViewDepth(sSceneDepth, uv);
-    float3 copied = tex2Dlod(sSceneColour, float4(uv, 0, 0)).rgb;
+    float3 copied = SceneColourAt(uv, 0).rgb;
     return GammaToLinear(WithoutStockFog(copied, viewZ));
 }
 

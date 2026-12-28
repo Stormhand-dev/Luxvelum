@@ -972,6 +972,9 @@ Config WaterConfig(const Config& base)
     cfg.temporal = 0.0f;
     cfg.godRays = 0.0f;
     cfg.noiseAmount = 0.0f;
+    cfg.waterRelief = 0.0f;
+    cfg.waterReflectionBlur = 0.0f;
+    cfg.waterReflectionMemory = 0.0f;
     return cfg;
 }
 

@@ -23,6 +23,7 @@ struct WaterRippleDisturbance
     float radius = 0.0f;
     float amplitude = 0.0f;
     bool held = false;
+    float foam = 0.0f;
 };
 
 struct WaterEntryState

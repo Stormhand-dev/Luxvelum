@@ -26,6 +26,14 @@
   Shadows in the fog.
 - **Shadows on the water.** Trees, bridges and buildings now throw their shadows on lakes, rivers and the sea. New
   setting: Shadows on the water.
+- **Ships leave a wake.** Sailing ships push waves and foam. New setting: Ship wakes.
+- **Waves with relief.** Waves stand out of the water, and its edge moves with them along the shore. New setting: Wave
+  relief.
+- **Better reflections.** Reflections blur with distance, and the water keeps reflecting mountains and trees that have
+  just left the screen. New settings: Blurred reflections and Reflections remembered.
+- **Moving lava.** Lava and slime flow and glow instead of repeating the same picture. New setting: Moving lava.
+- **Ripples reach farther.** Wakes of players and creatures and the rings of raindrops now reach about 40 yards around
+  you instead of 24.
 - **Soft particles.** Smoke, fire and spell effects fade where they touch the ground or a wall instead of ending in a
   hard line. New setting: Soft particles.
 - **Better waves.** The crests and troughs of rough water have different colours, and steep waves reflect the horizon.

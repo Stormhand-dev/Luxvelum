@@ -3,6 +3,11 @@ static const float kSkyUpperBandElevation = 0.15;
 static const float kSkyMiddleElevation = 0.35;
 static const float kSkyTopElevation = 0.8;
 static const float kSkyHitDepthFraction = 0.99;
+static const float kMostReflectionBlur = 5;
+static const float kInverseTurn = 0.15915494;
+static const float kFilteredLevel = 0.01;
+static const float kLeastCertainty = 0.004;
+static const float kSurroundingsRows = 256;
 
 float3 ReflectedDirection(float3 V, float3 N)
 {
@@ -21,6 +26,20 @@ float3 SkyColour(float elevation)
     colour = lerp(colour, cSkyUpperBand.rgb, smoothstep(kSkyLowerBandElevation, kSkyUpperBandElevation, elevation));
     colour = lerp(colour, cSkyMiddle.rgb, smoothstep(kSkyUpperBandElevation, kSkyMiddleElevation, elevation));
     return lerp(colour, cSkyTop.rgb, smoothstep(kSkyMiddleElevation, kSkyTopElevation, elevation));
+}
+
+float ReflectionBlurLevel(WaterPixel w, float spread, float hitZ)
+{
+    float focalPixels = 0.5 * ViewportSize().y * ViewToNdcScale().y;
+    float beyond = saturate(1 - w.waterZ / max(hitZ, w.waterZ));
+    return clamp(log2(max(spread * focalPixels * beyond, 1)), 0, kMostReflectionBlur);
+}
+
+float4 RememberedSurroundings(float3 R)
+{
+    float row = clamp(sqrt(saturate(R.z)), 0.5 / kSurroundingsRows, 1 - 0.5 / kSurroundingsRows);
+    float column = frac(atan2(R.y, R.x) * kInverseTurn);
+    return tex2Dlod(sSceneColour, float4(column, lerp(SceneRowsShare(), 1, row), 0, kFilteredLevel));
 }
 
 #if SSR_STEPS > 0
@@ -112,13 +131,13 @@ bool RayBehindReflectableScene(ReflectionRay ray, float s, float nearestReflecte
     return behind;
 }
 
-float4 ScreenReflectionAt(ReflectionRay ray, float s, float weight, out float2 hitUv)
+float ScreenReflectionShare(ReflectionRay ray, float s, float weight, out float2 hitUv)
 {
     hitUv = RayUv(ray, s);
-    return float4(GammaToLinear(tex2Dlod(sSceneColour, float4(hitUv, 0, 0)).rgb), weight * ScreenEdgeFade(hitUv));
+    return weight * ScreenEdgeFade(hitUv);
 }
 
-float4 TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hitUv)
+float TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hitUv)
 {
     hitUv = 0;
     float3 viewDirection = WorldToViewDirection(R);
@@ -160,7 +179,7 @@ float4 TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hi
     {
         [branch] if (hidden == kNoReflectionHit && lastReflectable == kNoReflectionHit)
             return 0;
-        return ScreenReflectionAt(ray, hidden == kNoReflectionHit ? lastReflectable : hidden, weight, hitUv);
+        return ScreenReflectionShare(ray, hidden == kNoReflectionHit ? lastReflectable : hidden, weight, hitUv);
     }
     [loop] for (int refinement = 0; refinement < kReflectionRefinements; ++refinement)
     {
@@ -169,10 +188,10 @@ float4 TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hi
         front = middleBehind ? front : middle;
         behind = middleBehind ? middle : behind;
     }
-    return ScreenReflectionAt(ray, behind, weight, hitUv);
+    return ScreenReflectionShare(ray, behind, weight, hitUv);
 }
 #else
-float4 TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hitUv)
+float TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hitUv)
 {
     hitUv = 0;
     return 0;
@@ -319,11 +338,24 @@ float GlintFogTransmittance(WaterPixel w, float3 L)
     return ReflectedPathFog(SkyReflectionPath(w, L)).a;
 }
 
-float3 FoggedScreenReflection(WaterPixel w, float3 R, float3 colour, float2 hitUv)
+float3 SkyReflection(WaterPixel w, float3 R)
 {
+    float3 sky = FoggedSkyReflection(w, R, SkyColour(R.z));
+    [branch] if (SurroundingsRemembered() > 0)
+    {
+        float4 remembered = RememberedSurroundings(R);
+        float3 seen = GammaToLinear(remembered.rgb / max(remembered.a, kLeastCertainty));
+        sky = lerp(sky, seen, remembered.a * SurroundingsRemembered());
+    }
+    return sky;
+}
+
+float3 FoggedScreenReflection(WaterPixel w, float3 R, float spread, float2 hitUv)
+{
+    float hitZ = CopiedViewDepth(sSceneDepth, hitUv);
+    float3 colour = GammaToLinear(SceneColourAt(hitUv, ReflectionBlurLevel(w, spread, hitZ)).rgb);
     [branch] if (!ReflectionFogActive())
         return colour;
-    float hitZ = CopiedViewDepth(sSceneDepth, hitUv);
     ReflectedPath path = SkyReflectionPath(w, R);
     [flatten] if (hitZ < kSkyHitDepthFraction * MaxFogDistance())
         path = SurfaceReflectionPath(w, R, hitUv, hitZ);

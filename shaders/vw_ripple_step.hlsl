@@ -1,13 +1,14 @@
 float4 cRippleStep : register(c0);
-float4 cRippleSegments[48] : register(c1);
-float4 cRippleShapes[48] : register(c49);
+float4 cRippleMemory : register(c1);
+float4 cRippleSegments[48] : register(c2);
+float4 cRippleShapes[48] : register(c50);
 
 sampler2D sRippleState : register(s0);
 
 static const int kMaxDisturbances = 48;
-static const float kDamping = 0.97;
 static const float kEdgeRampPerUv = 16;
 static const float kNeighbourWeight = 0.5;
+static const float kFoamSpread = 0.15;
 static const float kFootprintCore = 0.20;
 static const float kFootprintRim = 0.79;
 
@@ -26,9 +27,19 @@ float DisturbanceCount()
     return cRippleStep.w;
 }
 
-float2 State(float2 uv)
+float Damping()
 {
-    return tex2Dlod(sRippleState, float4(uv, 0, 0)).rg;
+    return cRippleMemory.x;
+}
+
+float FoamKept()
+{
+    return cRippleMemory.y;
+}
+
+float3 State(float2 uv)
+{
+    return tex2Dlod(sRippleState, float4(uv, 0, 0)).rgb;
 }
 
 float EdgeRamp(float2 uv)
@@ -37,16 +48,14 @@ float EdgeRamp(float2 uv)
     return saturate(min(inward.x, inward.y));
 }
 
-float2 Propagate(float2 uv)
+float3 Propagate(float2 uv)
 {
     float texel = InverseTexels();
-    float2 centre = State(uv);
-    float left = State(uv - float2(texel, 0)).r;
-    float down = State(uv - float2(0, texel)).r;
-    float right = State(uv + float2(texel, 0)).r;
-    float up = State(uv + float2(0, texel)).r;
-    float next = kDamping * EdgeRamp(uv) * (kNeighbourWeight * (left + down + right + up) - centre.g);
-    return float2(next, centre.r);
+    float3 centre = State(uv);
+    float2 around = State(uv - float2(texel, 0)).rb + State(uv - float2(0, texel)).rb +
+                    State(uv + float2(texel, 0)).rb + State(uv + float2(0, texel)).rb;
+    float next = Damping() * EdgeRamp(uv) * (kNeighbourWeight * around.x - centre.g);
+    return float3(next, centre.r, FoamKept() * lerp(centre.b, around.y / 4, kFoamSpread));
 }
 
 float SegmentDistance(float2 p, float2 from, float2 to)
@@ -62,22 +71,22 @@ float Footprint(float distance, float inverseRadius)
     return 1 - smoothstep(kFootprintCore, kFootprintRim, distance * inverseRadius);
 }
 
-float2 Disturb(float2 state, float2 texelCentre, float4 segment, float4 shape)
+float3 Disturb(float3 state, float2 texelCentre, float4 segment, float4 shape)
 {
     float weight = Footprint(SegmentDistance(texelCentre, segment.xy, segment.zw), shape.x);
     float held = weight * shape.z;
     float height = lerp(state.x, shape.y, held) + shape.y * (weight - held);
-    return float2(height, lerp(state.y, height, held));
+    return float3(height, lerp(state.y, height, held), max(state.z, weight * shape.w));
 }
 
 float4 main(float2 pixel : VPOS) : COLOR0
 {
     float2 texel = floor(pixel);
-    float2 state = Propagate((texel + WindowShift() + 0.5) * InverseTexels());
+    float3 state = Propagate((texel + WindowShift() + 0.5) * InverseTexels());
     [unroll] for (int i = 0; i < kMaxDisturbances; i++)
     {
         [branch] if (i < DisturbanceCount())
             state = Disturb(state, texel + 0.5, cRippleSegments[i], cRippleShapes[i]);
     }
-    return float4(state, 0, 0);
+    return float4(state, 0);
 }

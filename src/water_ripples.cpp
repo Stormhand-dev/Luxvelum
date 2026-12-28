@@ -12,11 +12,13 @@
 
 namespace
 {
-constexpr D3DFORMAT kMapFormats[] = {D3DFMT_G16R16F, D3DFMT_A16B16G16R16F};
+constexpr D3DFORMAT kHeightFormats[] = {D3DFMT_G16R16F, D3DFMT_A16B16G16R16F};
+constexpr D3DFORMAT kHeightAndFoamFormats[] = {D3DFMT_A16B16G16R16F, D3DFMT_A32B32G32R32F};
 constexpr DWORD kAllChannels = 0xF;
 constexpr DWORD kMaxRenderTargets = 4;
 constexpr UINT kStepConstant = 0;
-constexpr UINT kFirstSegmentConstant = 1;
+constexpr UINT kMemoryConstant = 1;
+constexpr UINT kFirstSegmentConstant = 2;
 constexpr UINT kFirstShapeConstant = kFirstSegmentConstant + kMaxWaterRippleDisturbances;
 static_assert(kFirstShapeConstant + kMaxWaterRippleDisturbances == kWaterRippleStepPixelConstants,
               "the ripple step's segment and shape arrays end at its exported constant span");
@@ -81,9 +83,9 @@ void SetTarget(IDirect3DDevice9* dev, IDirect3DTexture9* texture)
     }
 }
 
-int WindowOrigin(float centre, int texels)
+int WindowOrigin(float centre, float texelYards, int texels)
 {
-    return static_cast<int>(std::floor(static_cast<double>(centre) / kWaterRippleTexelYards)) - texels / 2;
+    return static_cast<int>(std::floor(static_cast<double>(centre) / texelYards)) - texels / 2;
 }
 
 bool UsableWindowCentre(const float centre[2])
@@ -167,7 +169,7 @@ bool WaterRipples::CheckCapabilities(IDirect3DDevice9* dev)
         return SUCCEEDED(d3d->CheckDeviceFormat(creation.AdapterOrdinal, creation.DeviceType, mode.Format, usage,
                                                 D3DRTYPE_TEXTURE, format));
     };
-    for (D3DFORMAT format : kMapFormats)
+    for (D3DFORMAT format : m_grid.foamKept > 0.0f ? kHeightAndFoamFormats : kHeightFormats)
         if (supports(D3DUSAGE_RENDERTARGET, format) && supports(D3DUSAGE_QUERY_FILTER, format))
         {
             m_format = format;
@@ -181,8 +183,8 @@ bool WaterRipples::CheckCapabilities(IDirect3DDevice9* dev)
         unsupported = "shader model 3 unavailable";
     else if (m_format == D3DFMT_UNKNOWN)
         unsupported = "no filterable 16-bit floating-point render targets";
-    else if (caps.MaxTextureWidth < static_cast<DWORD>(kWaterRippleTexels) ||
-             caps.MaxTextureHeight < static_cast<DWORD>(kWaterRippleTexels))
+    else if (caps.MaxTextureWidth < static_cast<DWORD>(m_grid.texels) ||
+             caps.MaxTextureHeight < static_cast<DWORD>(m_grid.texels))
         unsupported = "textures smaller than the ripple map";
     if (!unsupported)
         return true;
@@ -252,8 +254,8 @@ bool WaterRipples::Prepare(IDirect3DDevice9* dev, int texels)
     if (!Supported(dev))
         return false;
     m_failure = "";
-    if (texels != kWaterRippleTexels && texels != kWaterRippleTexelsLow)
-        return Fail("ripple map size is not 256 or 512");
+    if (texels != m_grid.texels && texels != m_grid.texelsLow)
+        return Fail("ripple map size is not one of the grid's");
     return (m_capabilitiesChecked || CheckCapabilities(dev)) && EnsureShaders(dev) && EnsureMaps(dev, texels);
 }
 
@@ -313,8 +315,8 @@ void WaterRipples::SetStepState(IDirect3DDevice9* dev)
 WaterRipples::WindowShift WaterRipples::Recentre(IDirect3DDevice9* dev, const float centre[2])
 {
     const bool usable = UsableWindowCentre(centre);
-    const int desired[2] = {usable ? WindowOrigin(centre[0], m_texels) : m_origin[0],
-                            usable ? WindowOrigin(centre[1], m_texels) : m_origin[1]};
+    const int desired[2] = {usable ? WindowOrigin(centre[0], m_grid.texelYards, m_texels) : m_origin[0],
+                            usable ? WindowOrigin(centre[1], m_grid.texelYards, m_texels) : m_origin[1]};
     WindowShift shift = {desired[0] - m_origin[0], desired[1] - m_origin[1]};
     if (!m_mapsCleared || std::abs(shift.x) >= m_texels || std::abs(shift.y) >= m_texels)
     {
@@ -335,15 +337,15 @@ uint32_t WaterRipples::UploadDisturbances(IDirect3DDevice9* dev, WindowShift shi
     for (uint32_t i = 0; i < count && used < kMaxWaterRippleDisturbances; ++i)
     {
         const WaterRippleDisturbance& d = disturbances[i];
-        const float radius = d.radius / kWaterRippleTexelYards;
+        const float radius = d.radius / m_grid.texelYards;
         if (!(radius > 0.0f) || !std::isfinite(d.amplitude) || (d.amplitude == 0.0f && !d.held))
             continue;
         float from[2];
         float to[2];
         for (int axis = 0; axis < 2; ++axis)
         {
-            from[axis] = static_cast<float>(d.from[axis] / kWaterRippleTexelYards - m_origin[axis]);
-            to[axis] = static_cast<float>(d.to[axis] / kWaterRippleTexelYards - m_origin[axis]);
+            from[axis] = static_cast<float>(d.from[axis] / m_grid.texelYards - m_origin[axis]);
+            to[axis] = static_cast<float>(d.to[axis] / m_grid.texelYards - m_origin[axis]);
         }
         if (OutsideWindow(from, to, radius, m_texels))
             continue;
@@ -354,11 +356,14 @@ uint32_t WaterRipples::UploadDisturbances(IDirect3DDevice9* dev, WindowShift shi
         shapes[used][0] = 1.0f / radius;
         shapes[used][1] = d.amplitude;
         shapes[used][2] = d.held ? kHeldFootprint : kAddedImpulse;
+        shapes[used][3] = d.foam;
         ++used;
     }
     const float step[4] = {static_cast<float>(shift.x), static_cast<float>(shift.y), 1.0f / m_texels,
                            static_cast<float>(used)};
     dev->SetPixelShaderConstantF(kStepConstant, step, 1);
+    const float memory[4] = {m_grid.damping, m_grid.foamKept, 0.0f, 0.0f};
+    dev->SetPixelShaderConstantF(kMemoryConstant, memory, 1);
     if (used)
     {
         dev->SetPixelShaderConstantF(kFirstSegmentConstant, &segments[0][0], used);
@@ -389,9 +394,9 @@ void WaterRipples::Step(IDirect3DDevice9* dev, const float centre[2], const Wate
 WaterRippleWindow WaterRipples::Window(double seconds) const
 {
     WaterRippleWindow window;
-    window.origin[0] = static_cast<float>(m_origin[0] * static_cast<double>(kWaterRippleTexelYards));
-    window.origin[1] = static_cast<float>(m_origin[1] * static_cast<double>(kWaterRippleTexelYards));
-    window.extent = m_texels * kWaterRippleTexelYards;
+    window.origin[0] = static_cast<float>(m_origin[0] * static_cast<double>(m_grid.texelYards));
+    window.origin[1] = static_cast<float>(m_origin[1] * static_cast<double>(m_grid.texelYards));
+    window.extent = m_texels * m_grid.texelYards;
     window.texels = m_texels;
     const double progress = (seconds - m_epoch) * kWaterRippleStepsPerSecond - static_cast<double>(m_stepsDone);
     window.weight = static_cast<float>(std::clamp(progress, 0.0, 1.0));

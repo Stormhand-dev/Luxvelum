@@ -23,6 +23,12 @@ static const float kRapidsRise = 3.030303;
 static const float kRapidsSecondTapShift = 0.1;
 static const float kHeightFadeEndYards = 16;
 static const float kHeightFadeYards = 12;
+static const float kWakeFullDetailTexels = 4;
+static const float kWakeDetailFadeTexels = 4;
+static const float2 kWakeFoamAndAir = float2(1, 0.5);
+static const float kLeastReliefRise = 0.15;
+static const float kMostRelief = 1.5;
+static const int kReliefSteps = 2;
 
 struct WaterPixel
 {
@@ -51,6 +57,12 @@ struct WaveState
     float4 moments;
     float2 foam;
     float height;
+};
+
+struct ShipWake
+{
+    float2 slope;
+    float foam;
 };
 
 struct RippleSample
@@ -112,7 +124,7 @@ float2 FlowVector(WaterPixel w)
     float2 tile = floor(tilePosition);
     float2 texel = (tile - FlowWindowFirstTile()) * kFlowTileTexels + 0.5 +
                    (tilePosition - tile) * (kFlowTileTexels - 1);
-    float2 redGreen = tex2Dlod(sFlow, float4(texel / kFlowWindowTexels, 0, 0)).ra;
+    float2 redGreen = tex2Dlod(sFlowOrWakes, float4(texel / kFlowWindowTexels, 0, 0)).ra;
     return redGreen * kFlowDecode - 1;
 }
 
@@ -203,6 +215,82 @@ RippleSample SampleRipples(WaterPixel w)
     return ripples;
 }
 
+float2 WakeHeightAndFoam(float2 uv)
+{
+    float3 state = tex2Dlod(sFlowOrWakes, float4(uv, 0, 0)).rgb;
+    return float2(lerp(state.g, state.r, WakeWeight()), state.b);
+}
+
+ShipWake ShipWakeAt(WaterPixel w)
+{
+    ShipWake wake = (ShipWake)0;
+    [branch] if (WakeGain() > 0)
+    {
+        float2 uv = (w.position.xy - WakeOrigin()) * WakeInverseExtent();
+        float2 fromCentre = abs(uv - 0.5) / WakeInverseExtent();
+        float window = saturate((WakeFadeEnd() - max(fromCentre.x, fromCentre.y)) * WakeInverseFadeWidth());
+        [branch] if (window > 0)
+        {
+            float step = WakeTexelUv();
+            float2 here = WakeHeightAndFoam(uv);
+            float dx = WakeHeightAndFoam(uv + float2(step, 0)).x - here.x;
+            float dy = WakeHeightAndFoam(uv + float2(0, step)).x - here.x;
+            float footprintTexels = max(length(w.footprintX), length(w.footprintY)) * WakeInverseExtent() / step;
+            float detail = saturate(1 - (footprintTexels - kWakeFullDetailTexels) / kWakeDetailFadeTexels);
+            wake.slope = float2(dx, dy) * rsqrt((1 + dx * dx) * (1 + dy * dy)) * kRippleSlopeScale * WakeGain() *
+                         window * detail;
+            wake.foam = here.y * saturate(WakeGain()) * window;
+        }
+    }
+    return wake;
+}
+
+float4 TileWeights(float columnDepth)
+{
+    return float4(ShallowTileWeight(cInverseTileSizes.x, columnDepth),
+                  ShallowTileWeight(cInverseTileSizes.y, columnDepth),
+                  ShallowTileWeight(cInverseTileSizes.z, columnDepth),
+                  ShallowTileWeight(cInverseTileSizes.w, columnDepth));
+}
+
+float WaveHeightAt(float2 position, float4 weight)
+{
+    return dot(weight, float4(SampleFoamAndHeight(sFoamState0, position, cInverseTileSizes.x).z,
+                              SampleFoamAndHeight(sFoamState1, position, cInverseTileSizes.y).z,
+                              SampleFoamAndHeight(sFoamState2, position, cInverseTileSizes.z).z,
+                              SampleFoamAndHeight(sFoamState3, position, cInverseTileSizes.w).z));
+}
+
+float FlowingWaveHeight(WaterFlow flow, float2 offset, float4 weight)
+{
+    float height = WaveHeightAt(flow.firstTap + offset, weight);
+    [branch] if (flow.speed > 0)
+        height = lerp(height, WaveHeightAt(flow.secondTap + offset, weight), flow.secondWeight);
+    return height;
+}
+
+void RaiseSurface(inout WaterPixel w, inout WaterFlow flow)
+{
+    float relief = WaveRelief() * HeightDetail(w);
+    [branch] if (relief > 0)
+    {
+        float rise = max(w.toCamera.z, kLeastReliefRise);
+        float4 weight = TileWeights(w.columnDepth);
+        float height = 0;
+        [unroll] for (int i = 0; i < kReliefSteps; ++i)
+            height = clamp(relief * FlowingWaveHeight(flow, w.toCamera.xy * height / rise, weight), -kMostRelief,
+                           kMostRelief);
+        float2 offset = w.toCamera.xy * height / rise;
+        float nearer = height / rise;
+        w.waterZ -= nearer * w.waterZ / max(w.cameraDistance, kMinFoamFade);
+        w.cameraDistance -= nearer;
+        w.position += float3(offset, height);
+        w.columnDepth = max(0, w.columnDepth + height);
+        flow.firstTap += offset;
+        flow.secondTap += offset;
+    }
+}
+
 WaveState SampleWavesAt(WaterPixel w, float2 position, float4 weight)
 {
     float4 inverseSize = cInverseTileSizes;
@@ -222,11 +310,7 @@ WaveState SampleWavesAt(WaterPixel w, float2 position, float4 weight)
 
 WaveState SampleWaves(WaterPixel w, WaterFlow flow, float2 rippleSlope)
 {
-    float4 inverseSize = cInverseTileSizes;
-    float4 weight = float4(ShallowTileWeight(inverseSize.x, w.columnDepth),
-                           ShallowTileWeight(inverseSize.y, w.columnDepth),
-                           ShallowTileWeight(inverseSize.z, w.columnDepth),
-                           ShallowTileWeight(inverseSize.w, w.columnDepth));
+    float4 weight = TileWeights(w.columnDepth);
     WaveState waves = SampleWavesAt(w, flow.firstTap, weight);
     [branch] if (flow.speed > 0)
     {

@@ -1601,7 +1601,6 @@ struct Fallback
 {
     const char* name;
     Config cfg;
-    bool cameraInLiquid;
     bool unbindDepth;
 };
 
@@ -1613,20 +1612,16 @@ void CheckWholeFrameFallbacks(Harness& h)
     sunMarker.sunMarker = true;
     Config stockFogKept = HookConfig(true);
     stockFogKept.stockFog = 0;
-    Config underwater = HookConfig(true);
-    underwater.underwater = true;
     const Fallback fallbacks[] = {
-        {"DebugView=2", debugView, false, false},
-        {"SunMarker=1", sunMarker, false, false},
-        {"StockFog=0", stockFogKept, false, false},
-        {"camera under water with Underwater=1", underwater, true, false},
-        {"early composite failed (depth not bound)", HookConfig(true), false, true},
+        {"DebugView=2", debugView, false},
+        {"SunMarker=1", sunMarker, false},
+        {"StockFog=0", stockFogKept, false},
+        {"early composite failed (depth not bound)", HookConfig(true), true},
     };
     bool allFallBack = true;
     for (const Fallback& f : fallbacks)
     {
         View v;
-        v.in.inLiquid = f.cameraInLiquid;
         FrameOptions options;
         options.unbindDepthAtLiquidEnd = f.unbindDepth;
         const HookedFrame frame = RenderSettledHookedFrame(h, v, f.cfg, options);
@@ -1641,8 +1636,8 @@ void CheckWholeFrameFallbacks(Harness& h)
         allFallBack = allFallBack && fellBack;
     }
     Check(allFallBack,
-          "with TransparentFog=1 a debug view, the sun marker, StockFog=0, a camera under water or an early "
-          "composite whose depth is not bound fall back to the single composite after the world with the M2 batch "
+          "with TransparentFog=1 a debug view, the sun marker, StockFog=0 or an early composite whose depth is not "
+          "bound fall back to the single composite after the world with the M2 batch "
           "fog unarmed and the glare drawn once at its own call, as with TransparentFog=0");
 }
 

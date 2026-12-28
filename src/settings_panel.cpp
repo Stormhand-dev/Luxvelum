@@ -486,10 +486,7 @@ bool DrawWorld(Config& c)
     const Section section("World");
     if (!section)
         return false;
-    bool changed = Toggle("Fog under water", c.underwater,
-                          "Keep the fog of the air while the camera is under water; only while Water under water is "
-                          "off");
-    changed |= Toggle("Fog effects at their own distance", c.transparentFog,
+    bool changed = Toggle("Fog effects at their own distance", c.transparentFog,
                       "On by default. Particles, spell effects and other see-through models are fogged by their own "
                       "distance, as the stock client does, with a linear fog fitted to the volumetric fog within "
                       "100 yd, or in thin fog over a longer range up to where the fog halves the light, never past "
@@ -501,6 +498,8 @@ bool DrawWorld(Config& c)
     changed |= Slider("Soft particles", c.softParticles, 0.0f, 5.0f, "%.2f yd",
                       "Smoke, fire and other blended particles thin out over this distance before a surface instead "
                       "of cutting a hard line into it. 0 = hard edges as in the stock client");
+    changed |= Slider("Moving lava", c.lavaMotion, 0.0f, 2.0f, "%.2f",
+                      "Lava and slime flow and glow unevenly instead of repeating one picture. 0 = the client's look");
     changed |= Toggle("Water writes depth", c.liquidDepth,
                       "Let water surfaces write depth so water is fogged by its own distance; always on while Modern "
                       "water is drawn");
@@ -552,6 +551,9 @@ bool DrawWater(Config& c)
     changed |= Choice("Water quality", c.waterQuality, 1, kWaterQualityNames,
                       "Size of the wave simulation and detail of the reflections");
     changed |= Slider("Waves", c.waterWaves, 0.0f, 2.0f, "%.2f", "Wave height, 0 = flat water");
+    changed |= Slider("Wave relief", c.waterRelief, 0.0f, 2.0f, "%.2f",
+                      "Waves stand out of the flat surface: crests hide what is behind them and the water's edge moves "
+                      "with them. 1 = their own height, 0 = a flat surface");
     changed |= Slider("Wind", c.waterWind, 0.5f, 10.0f, "%.2f",
                       "Wind that drives the waves; stronger wind makes longer, rougher waves");
     changed |= Slider("Wind changes", c.waterWindChanges, 0.0f, 2.0f, "%.2f",
@@ -566,6 +568,12 @@ bool DrawWater(Config& c)
     changed |= Slider("Reflection waviness", c.waterReflectionWaviness, 0.0f, 1.0f, "%.2f",
                       "How much the waves bend the reflections, without changing the waves themselves: lower is "
                       "calmer and clearer, 0 = a mirror even on rough water, 1 = every wave bends them");
+    changed |= Slider("Blurred reflections", c.waterReflectionBlur, 0.0f, 4.0f, "%.2f",
+                      "Reflections blur with the distance of what they show and with the waves too small to see. 1 = "
+                      "as in the modern client, 0 = sharp");
+    changed |= Slider("Reflections remembered", c.waterReflectionMemory, 0.0f, 1.0f, "%.2f",
+                      "The water keeps reflecting mountains, trees and buildings farther than 25 yd that you have just "
+                      "seen and that are now off the screen. 0 = only the sky's colours there");
     changed |= Slider("Shadows on the water", c.waterShadows, 0.0f, 1.0f, "%.2f",
                       "Shadows of trees, bridges, buildings and mountains on the water: how much of the sun's or "
                       "moon's light and highlight it loses there. 0 = none. Needs the game's highest shadow quality");
@@ -608,6 +616,8 @@ bool DrawWater(Config& c)
     changed |= Slider("Ripples", c.waterRipples, 0.0f, 2.0f, "%.2f",
                       "Wakes of players, creatures, pets and mounts in the water: a thin V behind a unit that runs or "
                       "swims, one ring as it starts or stops, a calm surface while it stands. 0.5 = default, 0 = none");
+    changed |= Slider("Ship wakes", c.waterShipWakes, 0.0f, 2.0f, "%.2f",
+                      "Waves and foam behind sailing ships, within 240 yd of you. 0 = none");
     changed |= Slider("Rain on the water", c.waterRain, 0.0f, 4.0f, "%.2f",
                       "Rings where raindrops fall on the water while it rains, on top of Ripples. 1 = as in the "
                       "modern client, 0 = none");

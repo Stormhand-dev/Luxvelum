@@ -5,6 +5,7 @@
 #include "fog_model.h"
 #include "gpu_timing.h"
 #include "msaa_depth.h"
+#include "ship_wakes.h"
 #include "water_contacts.h"
 #include "water_data.h"
 #include "water_fft.h"
@@ -12,6 +13,7 @@
 #include "water_rain.h"
 #include "water_regions.h"
 #include "water_ripples.h"
+#include "water_surroundings.h"
 #include "water_wind.h"
 #include "water_types.h"
 
@@ -139,6 +141,9 @@ private:
         Float4 rapidsFoam;
         Float4 clientSunEncoded;
         Float4 skyScatter;
+        Float4 wakeWindow;
+        Float4 wakeShape;
+        Float4 reflectionLook;
     };
 
     struct FoamMaskTexture
@@ -171,6 +176,12 @@ private:
     bool EnsureCopies(IDirect3DDevice9* dev, IDirect3DSurface9* target, UINT w, UINT h);
     bool CreateSceneColourCopy(IDirect3DDevice9* dev, IDirect3DSurface9* target, D3DFORMAT format, UINT w, UINT h);
     bool DrawShadowsOntoTheCopy(IDirect3DDevice9* dev);
+    bool CreateSceneCopyTexture(IDirect3DDevice9* dev, D3DFORMAT format, UINT w, UINT h, UINT memoryRows);
+    void BlurSceneCopy(IDirect3DDevice9* dev);
+    bool PlaceSurroundings(IDirect3DDevice9* dev, double seconds);
+    void RememberSurroundings(IDirect3DDevice9* dev, double seconds);
+    bool RemembersSurroundings() const;
+    float SurroundingsShare(WaterClass waterClass) const;
     bool EnsureFlatTexture(IDirect3DDevice9* dev);
     void EnsureFlowWindow(IDirect3DDevice9* dev);
     bool FillFlowTexture(const FlowWindow& window);
@@ -216,13 +227,15 @@ private:
     void RestartRipples();
     void ReleaseRipples();
     bool SimulateRipples(IDirect3DDevice9* dev, double seconds);
+    bool SimulateShipWakes(IDirect3DDevice9* dev, double seconds);
+    bool ShipWakesDrawnOn(WaterClass waterClass) const { return m_wakesShaded && waterClass == WaterClass::Ocean; }
     void FillRippleConstants(double seconds);
     void LogWaveState();
     void ShadeClasses(IDirect3DDevice9* dev, IDirect3DSurface9* target, IDirect3DSurface9* depthSurface,
                       double seconds);
     void DrawUnderwaterMedium(IDirect3DDevice9* dev, IDirect3DSurface9* target, const WaterPreset& preset,
                               WaterClass waterClass, bool zoneFog);
-    void BindClassTextures(IDirect3DDevice9* dev, const WaterPreset& preset);
+    void BindClassTextures(IDirect3DDevice9* dev, const WaterPreset& preset, WaterClass waterClass);
     Float4 DepthDecode() const;
     void FillClassConstants(ShadingConstants& c, const WaterPreset& preset, WaterClass waterClass,
                             double seconds) const;
@@ -238,6 +251,11 @@ private:
     IDirect3DVertexDeclaration9* m_decl = nullptr;
     IDirect3DPixelShader9* m_depthCopy = nullptr;
     IDirect3DPixelShader9* m_shadow = nullptr;
+    IDirect3DPixelShader9* m_surroundingsShader = nullptr;
+    WaterSurroundings m_surroundings;
+    bool m_surroundingsPlaced = false;
+    UINT m_memoryRows = 0;
+    UINT m_blurLevels = 0;
     bool m_colourCopyHoldsShadows = false;
     bool m_shadowed = false;
     IDirect3DPixelShader9* m_packedDepthCopy = nullptr;
@@ -315,6 +333,11 @@ private:
     uint32_t m_summaryDroppedSteps = 0;
     double m_lastSeconds = -1.0;
     WaterRipples m_ripples;
+    WaterRipples m_shipWaves{kShipWakeGrid};
+    bool m_wakesShaded = false;
+    uint32_t m_summaryShips = 0;
+    double m_lastWakeSeconds = -1.0;
+    int m_wakeMapId = 0;
     WaterRain m_rain;
     WaterWind m_wind;
     AuthoredWater m_lightWater = {};
@@ -322,6 +345,8 @@ private:
     Float4 m_rippleWindow = {};
     Float4 m_rippleShape = {};
     Float4 m_rippleFade = {};
+    Float4 m_wakeWindow = {};
+    Float4 m_wakeShape = {};
     int m_rippleMapId = 0;
     double m_lastRippleSeconds = -1.0;
     uint32_t m_rippleRestarts = 0;

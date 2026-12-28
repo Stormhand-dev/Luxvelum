@@ -42,6 +42,7 @@ struct Config
     float farFog = 1.0f;
     int stockFog = 1;
     bool transparentFog = true;
+    float lavaMotion = 1.0f;
     float softParticles = 0.5f;
     float fogShadows = 1.0f;
     bool terrainLights = true;
@@ -92,7 +93,6 @@ struct Config
     float farClipMax = kFarClipMaxKeepsClientCap;
     float maxDistance = 5000.0f;
     float temporal = 0.85f;
-    bool underwater = false;
     bool liquidDepth = true;
     bool multisampling = true;
     bool dxvkAmdVendor = true;
@@ -121,6 +121,10 @@ struct Config
     float waterRipples = 0.5f;
     float waterRain = 1.0f;
     float waterShadows = 0.75f;
+    float waterRelief = 1.0f;
+    float waterReflectionBlur = 1.0f;
+    float waterReflectionMemory = 1.0f;
+    float waterShipWakes = 1.0f;
     bool waterClientSplashes = false;
     bool underwaterMedium = true;
     float underwaterDensity = 1.0f;

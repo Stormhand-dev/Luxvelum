@@ -38,6 +38,7 @@ void ForgetGodRaySourceBeforeTheCharacter(FogDevice* device);
 void StopSoftParticles(FogDevice* device);
 SoftParticleStats TakeSoftParticleStats(FogDevice* device);
 void StartWaterFrame(FogDevice* device);
+void ArmLavaMotion(FogDevice* device, float strength);
 bool WaterWantsGroundDepth(FogDevice* device);
 bool KeepWaterGroundDepth(FogDevice* device);
 StockFogFit LastStockFogFit(FogDevice* device);

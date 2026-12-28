@@ -64,7 +64,7 @@ Refraction RefractScene(WaterPixel w, float2 slope)
     float2 colourUv = unrefracted ? w.uv : refractedUv;
     float colourZ = unrefracted ? w.sceneZ : refractedZ;
     Refraction r;
-    r.copied = tex2Dlod(sSceneColour, float4(colourUv, 0, 0)).rgb;
+    r.copied = SceneColourAt(colourUv, 0).rgb;
     r.scene = GammaToLinear(WithoutStockFog(r.copied, colourZ));
     r.pathDepth = max(0, max(refractedZ, w.sceneZ) - w.waterZ);
     return r;

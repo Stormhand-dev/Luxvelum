@@ -12,6 +12,7 @@
 #include "log.h"
 #include "luxvelum_switch.h"
 #include "overlay.h"
+#include "ship_wakes.h"
 #include "terrain_lighting.h"
 #include "world_shadows.h"
 #include "transparent_fog.h"
@@ -522,6 +523,7 @@ void OnFrameBegin()
     ResetTransparentFogFrame();
     GatherTerrainLights();
     ReleaseWorldShadows();
+    ArmLavaMotion(g_worldClient->device(), LuxvelumSwitchedOff() ? 0.0f : GlobalConfig().Get().lavaMotion);
     if (FogDrawsInPlaceOfStockFog())
         PushStockFogOutOfRange();
 }
@@ -686,6 +688,7 @@ struct WaterClient
     bool (*waterInputs)(WaterInputs& water);
     void (*contacts)(const FrameInputs& in, WaterContactFrame& out);
     bool (*contactsSupported)();
+    void (*ships)(const FrameInputs& in, WaterShipFrame& out);
     WaterClass (*classify)(const void* liquidSettings);
     WaterClass (*cameraLiquid)();
 };
@@ -712,11 +715,17 @@ void GameWaterContacts(const FrameInputs& in, WaterContactFrame& out)
     engine::CaptureWaterContacts(in.camTarget, out);
 }
 
+void GameWaterShips(const FrameInputs& in, WaterShipFrame& out)
+{
+    engine::CaptureWaterShips(in.camTarget, kShipWakeRange, out);
+}
+
 const WaterClient kGameWaterClient = {&GameFogDevice,
                                       &GameWaterFrameInputs,
                                       &GameWaterInputs,
                                       &GameWaterContacts,
                                       &engine::WaterContactsSupported,
+                                      &GameWaterShips,
                                       &engine::ClassifyWaterSettings,
                                       &engine::ClassifyCameraLiquid};
 
@@ -749,6 +758,11 @@ bool TestWaterContactsSupported()
     return !g_testWaterContactsRefused;
 }
 
+void TestWaterShips(const FrameInputs&, WaterShipFrame& out)
+{
+    out = g_testWaterInputs.ships;
+}
+
 WaterClass TestWaterClass(const void* liquidSettings)
 {
     return liquidSettings ? static_cast<WaterClass>(*static_cast<const int*>(liquidSettings)) : WaterClass::None;
@@ -760,8 +774,8 @@ WaterClass TestCameraLiquid()
 }
 
 const WaterClient kTestWaterClient = {&LatestFogDevice,   &TestWaterFrameInputs,       &TestWaterInputs,
-                                      &TestWaterContacts, &TestWaterContactsSupported, &TestWaterClass,
-                                      &TestCameraLiquid};
+                                      &TestWaterContacts, &TestWaterContactsSupported, &TestWaterShips,
+                                      &TestWaterClass,    &TestCameraLiquid};
 const WaterClient* g_waterClient = &kGameWaterClient;
 
 void RecordFogFrame(bool rendered, bool cameraUnderLiquid, const char* skip)
@@ -810,7 +824,7 @@ WorldFogInputs ReadWorldFogInputs(const Config& cfg)
     if (g_stockFogPushed)
         UseClientFogRangeInsteadOfPushed(world.in);
     UseDeliveredGlow(world.in);
-    world.cameraUnderLiquid = world.valid && world.in.inLiquid && (!cfg.underwater || cfg.underwaterMedium);
+    world.cameraUnderLiquid = world.valid && world.in.inLiquid;
     return world;
 }
 
@@ -1478,6 +1492,9 @@ WaterArming ArmWaterPass(FogDevice* device, const Config& cfg, const char** reas
     water.contacts = {};
     if (cfg.waterRipples > 0.0f)
         g_waterClient->contacts(in, water.contacts);
+    water.ships = {};
+    if (cfg.waterShipWakes > 0.0f)
+        g_waterClient->ships(in, water.ships);
     const char* skip = "";
     if (BeginWaterPass(device, in, water, cfg, &skip))
         return WaterArming::Armed;

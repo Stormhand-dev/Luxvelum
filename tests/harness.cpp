@@ -18,6 +18,10 @@
 #include "terrain_light_shader.h"
 #include "terrain_lights.h"
 #include "world_shadows.h"
+#include "engine_ships.h"
+#include "lava_motion.h"
+#include "ship_wakes.h"
+#include "water_surroundings.h"
 #include "engine.h"
 #include "fog_data.h"
 #include "fog_data_choice.h"
@@ -3374,6 +3378,9 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "water_checks.h"
 #include "water_ripple_pass_checks.h"
 #include "water_wake_checks.h"
+#include "ship_wake_checks.h"
+#include "water_look_checks.h"
+#include "lava_checks.h"
 #include "ripple_scene.h"
 #include "client_sprite_checks.h"
 #include "forever_look_checks.h"
@@ -3709,6 +3716,9 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     soft_particle_checks::CheckSoftParticles();
     terrain_light_checks::CheckTerrainLights();
     world_shadow_checks::CheckWorldShadows();
+    ship_wake_checks::CheckShipWakes();
+    lava_checks::CheckTheClientsLavaIsKnown();
+    water_look_checks::CheckSurroundingsAreForgotten();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
         client_glue_checks::CheckLoginAndLoadingScreensFollowTheClientState();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
@@ -4171,6 +4181,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     vf_test_set_config(&restored);
     water_checks::CheckWaterRipplePass(h, outDir);
     vf_test_set_config(&restored);
+    lava_checks::CheckTheMovingLavaIsAccepted(h.dev);
     water_wake_checks::CheckWakes(h);
     vf_test_set_config(&restored);
     client_sprite_checks::CheckClientSprites(h);
@@ -4179,6 +4190,9 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     luxvelum_switch_checks::CheckSwitchedOffGivesBackTheSpriteGate(h);
     vf_test_set_config(&restored);
     water_checks::CheckWaterPass(h, outDir, waterDataPath);
+    vf_test_set_config(&restored);
+    ship_wake_checks::CheckAShipLeavesAWakeOnTheSea(h, outDir, waterDataPath);
+    water_look_checks::CheckWaterLook(h, outDir, waterDataPath);
     vf_test_set_config(&restored);
     ripple_scene::CheckWakesShowInShadedWater(h, outDir, waterDataPath);
     vf_test_set_config(&restored);

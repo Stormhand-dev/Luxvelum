@@ -197,6 +197,10 @@ add_library(Luxvelum SHARED
     src/soft_particles.cpp
     src/status_log.cpp
     src/still_clutter.cpp
+    src/engine_ships.cpp
+    src/ship_wakes.cpp
+    src/lava_motion.cpp
+    src/water_surroundings.cpp
     src/terrain_light_shader.cpp
     src/terrain_lighting.cpp
     src/terrain_lights.cpp
@@ -241,7 +245,8 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/draw_order_survey.cpp src/character_last.cpp
                src/grass_blade_survey.cpp src/grass_wind.cpp src/shader_tokens.cpp src/still_clutter.cpp
                src/soft_particle_shader.cpp src/terrain_light_shader.cpp src/terrain_lights.cpp
-               src/world_image.cpp src/world_shadows.cpp)
+               src/world_image.cpp src/world_shadows.cpp
+               src/engine_ships.cpp src/ship_wakes.cpp src/water_surroundings.cpp src/lava_motion.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})
 target_compile_definitions(vfog_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(vfog_harness PRIVATE Luxvelum user32 ole32 windowscodecs)

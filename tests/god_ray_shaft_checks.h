@@ -37,7 +37,7 @@ constexpr float kNearShaftRowBelowTheSun = 100.0f;
 constexpr float kMinNearShaftShare = 0.75f;
 constexpr float kSunBehindTheShoulders = 1.6f;
 constexpr float kCharacterEdgeMargin = 2.0f;
-constexpr DWORD kScreenShadowSettlesMs = 500;
+constexpr DWORD kScreenShadowSettlesMs = static_cast<DWORD>(kScreenShadowMaxGapSeconds * 1050.0);
 
 struct CharacterPart
 {

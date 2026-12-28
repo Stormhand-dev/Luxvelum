@@ -37,6 +37,9 @@ float4 cFlowWindow : register(c72);
 float4 cRapidsFoam : register(c73);
 float4 cClientSunEncoded : register(c74);
 float4 cSkyScatter : register(c75);
+float4 cWakeWindow : register(c76);
+float4 cWakeShape : register(c77);
+float4 cReflectionLook : register(c78);
 
 sampler2D sSceneColour : register(s0);
 sampler2D sSceneDepth : register(s1);
@@ -51,7 +54,7 @@ sampler2D sFoamState2 : register(s9);
 sampler2D sFoamState3 : register(s10);
 sampler2D sWaveFoamMasks : register(s11);
 sampler2D sRipples : register(s12);
-sampler2D sFlow : register(s13);
+sampler2D sFlowOrWakes : register(s13);
 sampler2D sShoreFoamMask : register(s14);
 sampler2D sDepthFoamMask : register(s15);
 
@@ -60,6 +63,67 @@ static const int kMidFoamSlot = 1;
 static const int kLowFoamSlot = 2;
 static const int kShoreFoamSlot = 3;
 static const int kDepthFoamSlot = 4;
+
+float SceneRowsShare()
+{
+    return cReflectionLook.x;
+}
+
+float ReflectionSpread()
+{
+    return cReflectionLook.y;
+}
+
+float SurroundingsRemembered()
+{
+    return cReflectionLook.z;
+}
+
+float WaveRelief()
+{
+    return cReflectionLook.w;
+}
+
+float4 SceneColourAt(float2 uv, float level)
+{
+    float2 mirrored = 1 - abs(1 - abs(uv));
+    return tex2Dlod(sSceneColour, float4(mirrored.x, mirrored.y * SceneRowsShare(), 0, level));
+}
+
+float2 WakeOrigin()
+{
+    return cWakeWindow.xy;
+}
+
+float WakeInverseExtent()
+{
+    return cWakeWindow.z;
+}
+
+float WakeTexelUv()
+{
+    return cWakeWindow.w;
+}
+
+float WakeWeight()
+{
+    return cWakeShape.x;
+}
+
+float WakeGain()
+{
+    return cWakeShape.y;
+}
+
+float WakeFadeEnd()
+{
+    return cWakeShape.z;
+}
+
+float WakeInverseFadeWidth()
+{
+    return cWakeShape.w;
+}
 
 float3 ToLight()
 {
@@ -83,7 +147,7 @@ float SunShareAt(float2 uv)
     float shadows = cClientSunEncoded.w;
     [branch] if (shadows <= 0)
         return 1;
-    return lerp(1, tex2Dlod(sSceneColour, float4(uv, 0, 0)).a, shadows);
+    return lerp(1, SceneColourAt(uv, 0).a, shadows);
 }
 
 float3 SunColour()

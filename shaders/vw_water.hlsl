@@ -59,9 +59,12 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     float2 pixel = pixelIndex + 0.5;
     WaterPixel w = ReconstructWaterPixel(pixel);
     gSunShare = SunShareAt(w.uv);
-    RippleSample ripples = SampleRipples(w);
     WaterFlow flow = FlowAt(w);
-    WaveState waves = SampleWaves(w, flow, ripples.slope);
+    RaiseSurface(w, flow);
+    RippleSample ripples = SampleRipples(w);
+    ShipWake wake = ShipWakeAt(w);
+    WaveState waves = SampleWaves(w, flow, ripples.slope + wake.slope);
+    waves.foam += wake.foam * kWakeFoamAndAir;
     float4 foamAlbedo = FoamAlbedo(w, flow, waves);
 
     float3 N = normalize(float3(-waves.moments.xy, 1));
@@ -80,13 +83,14 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
 
     float3 R = ReflectedDirection(V, ReflectionRayNormal(waves.moments.xy));
     float2 hitUv;
-    float4 screenReflection = TraceScreenReflection(w, pixel, R, hitUv);
+    float onScreen = TraceScreenReflection(w, pixel, R, hitUv);
     float3 sky = 0;
-    [branch] if (screenReflection.a < 1)
-        sky = FoggedSkyReflection(w, R, SkyColour(R.z));
-    [branch] if (screenReflection.a > 0)
-        screenReflection.rgb = FoggedScreenReflection(w, R, screenReflection.rgb, hitUv);
-    float3 reflected = lerp(sky, screenReflection.rgb, screenReflection.a);
+    float3 seen = 0;
+    [branch] if (onScreen < 1)
+        sky = SkyReflection(w, R);
+    [branch] if (onScreen > 0)
+        seen = FoggedScreenReflection(w, R, ReflectionSpread() * envRoughness * envRoughness, hitUv);
+    float3 reflected = lerp(sky, seen, onScreen);
     float3 environment = reflected * EnvironmentBrdf(envRoughness, NoV) * ReflectionStrength();
     float3 H = normalize(V + L);
     float surfaceAttenuation = 1 - FresnelSchlick(dot(H, V)) * SunAboveHorizon();

@@ -73,6 +73,10 @@ fog lights that flickered or went out:
   shadow maps leave in the light, so shafts of light and dark stand behind trees, buildings and mountains from every
   side (see Shadows in the fog and on the water).
 - **Shadows on the water** (`WaterShadows`, on by default): water in those shadows loses the sun's light and highlight.
+- **Livelier water** (all on by default): ships leave wakes and foam (`WaterShipWakes`), waves stand out of the surface
+  (`WaterRelief`), reflections blur with distance (`WaterReflectionBlur`) and keep what has left the screen
+  (`WaterReflectionMemory`).
+- **Moving lava** (`LavaMotion`, on by default): lava and slime flow and glow unevenly instead of repeating a picture.
 - **Torches on the ground** (`TerrainLights`, on by default): point lights light the terrain at every pixel instead of
   at its vertices, with up to twelve lights on a map chunk (see Torches on the ground).
 - **Authored noise** (on in the shipped INI, off when the key is missing): drifting fog banks where the Classic
@@ -87,7 +91,7 @@ fog lights that flickered or went out:
   absorption and in-scattering, foam on wave crests, along shores and in shallow water, a sun or moon glint, and
   reflections of the scene with the sky as a fallback. The zone's own water colours can tint it (`WaterZoneColors`). The
   rivers of Kalimdor and the Eastern Kingdoms flow downstream, rougher and foaming where they run fast (`WaterFlow`).
-  Magma, slime and custom non-water liquids keep the client's look.
+  Custom non-water liquids keep the client's look; lava and slime get their motion (`LavaMotion`).
 - **Water under water** (`UnderwaterMedium`): with the camera in a lake, river, the sea or an indoor pool, the scene
   fades with distance into the water, which has the colour and density WoW Forever gives it in each zone and at each
   time of day (`UnderwaterDensity`, `UnderwaterBrightness`, `UnderwaterSun`). The surface seen from below moves with
@@ -545,14 +549,14 @@ wrongly fogged.
 **Water under water.** Under water the client keeps the day/night fog and lighting of the place: `[0xCD8794]` holds the
 LiquidType id of the camera's liquid (`0x790A58 A3 94 87 CD 00`, compared against the LiquidType id range at
 `0x7909F3`-`0x790A0E`), and the light blend `0x7F3230` uses that liquid's own `LightID` (`+0x28`, `0x7F3280 39 7B 28`),
-which only magma and slime have. The owner's log of 2026-12-09 shows the stock fog under water equal to the
-fog above (Loch Modan `FF060E1C` from 104 to 661 yd, Sunstrider Isle `FF161626` from 64 to 1057 yd). The screen effect
-blurs a third of the screen while the camera is in liquid (`0x4F8807 C6 45 FF 54`). So at night the scene under water
-was nearly black (Ashenvale), and `Underwater=1` drew the fog of the air, so a lake looked like air with no surface
-above. With `UnderwaterMedium=1` the fog of the air is not drawn under water, whatever `Underwater` says, and after the
-world the water renderer copies the scene and its depth and draws one full-screen pass (`vw_underwater.hlsl`): the stock
-fog is undone with the frame's stock fog colour and range, as on the surface, then each pixel is seen through the water
-up to it.
+which only magma and slime have. The owner's log of 2026-12-09 shows the stock fog under water equal to the fog above
+(Loch Modan `FF060E1C` from 104 to 661 yd, Sunstrider Isle `FF161626` from 64 to 1057 yd). The screen effect blurs a
+third of the screen while the camera is in liquid (`0x4F8807 C6 45 FF 54`). So at night the scene under water was nearly
+black (Ashenvale), and the fog of the air, which a setting could keep until 2.0.0-test.6, made a lake look like air with
+no surface above. The fog of the air is no longer drawn under water. With `UnderwaterMedium=1`, after the world, the
+water renderer copies the scene and its depth and draws one full-screen pass (`vw_underwater.hlsl`): the stock fog is
+undone with the frame's stock fog colour and range, as on the surface, then each pixel is seen through the water up to
+it.
 
 WoW Forever has no separate medium for that. With the camera in liquid it evaluates its volumetric fog from the light
 params in slot 1 of each light (slot 3 in a storm) instead of slot 0 (and 2), and nothing of the water material but the
@@ -699,19 +703,54 @@ in every few steps of the march, and the owner's Crystal Lake screenshots of 202
 on the water below it. Dropping such hits in favour of the sky fallback (test build of 2026-12-14) left the reflections
 of reeds as cyan streaks, so the march now looks past them instead.
 
-**Ripples.** Units in the water drive Forever's local displacement recurrence, `next = 0.97·edge·(0.5·(L + D + R +
-U) − C.g)`, output `(next, C.r)` (R the height, G the previous one, edge `saturate(16·min(u, 1 − u, v, 1 − v))`), on
-a G16R16F ping-pong map that follows the camera target by whole texels. Every step holds the footprint of each unit
-whose world entity reports the liquid surface crossing its body (see Water contacts) along its path, `R = lerp(R,
-level, k)` then `G = lerp(G, R, k)` with `k` fading over the footprint, the level raised with immersion and speed. So a
-standing unit leaves the water still, a unit faster than the ripples drags a V, starting and stopping each release one
-ring, and wading in splashes once. The shading adds Forever's one-map slope (prepass 7552035) of `lerp(G, R, w)`, `w`
-the elapsed fraction of the next step. While it rains harder than a fifth of its strength (see Weather state), drops
-fall on the map at Forever's rate, 20 on 100×100 yd every 33 ms, about 8 on ours at each step, as dents of 0.3 yd and
-0.25 to 0.5 deep that each send out a ring (`WaterRain` scales their depth); units take their places first. With
-`WaterClientSplashes=0`, while ripples can run on shaded water, the DLL
-holds the client's `waterRipples` value at 0, so its `splash.blp` and `wake.blp` sprites stop, and puts the value
+**Ripples.** Units in the water drive Forever's local displacement recurrence, `next = 0.97·edge·(0.5·(L + D + R + U) −
+C.g)`, output `(next, C.r)` (R the height, G the previous one, edge `saturate(16·min(u, 1 − u, v, 1 − v))`), on a
+G16R16F ping-pong map of 832² texels of 0.125 yd (104 yd; 256² with `WaterQuality=1`) that follows the camera target by
+whole texels. Every step holds the footprint of each unit whose world entity reports the liquid surface crossing its
+body (see Water contacts) along its path, `R = lerp(R, level, k)` then `G = lerp(G, R, k)` with `k` fading over the
+footprint, the level raised with immersion and speed. So a standing unit leaves the water still, a unit faster than the
+ripples drags a V, starting and stopping each release one ring, and wading in splashes once. The shading adds Forever's
+one-map slope (prepass 7552035) of `lerp(G, R, w)`, `w` the elapsed fraction of the next step. While it rains harder
+than a fifth of its strength (see Weather state), drops fall on the map at Forever's rate, 20 on 100×100 yd every 33 ms,
+about 21 on ours at each step, as dents of 0.3 yd and 0.25 to 0.5 deep that each send out a ring (`WaterRain` scales
+their depth); units take their places first. With `WaterClientSplashes=0`, while ripples can run on shaded water, the
+DLL holds the client's `waterRipples` value at 0, so its `splash.blp` and `wake.blp` sprites stop, and puts the value
 back when the hold ends.
+
+**Ship wakes.** A second map of the same recurrence, 1024² texels of 0.5 yd, holds the wakes of ships. Its waves run at
+`0.5·√½·30 = 10.6` yd/s, so a ship at 30 yd/s drags a V of about 21 degrees to each side; the damping is 0.99 a step,
+and a third channel holds foam that fades by 0.6% a step. Each frame the DLL reads the client's transports: the list
+head `0xADB754` and link offset `0xADB74C` (`0x74B6E4`, `0x74B71B`), the behaviour object at `+0x1A0`, whose table
+`0xA348C0` marks a ship or zeppelin (`0x7141E1`), its speed at `+0x2C` (`0x70C5EA`) and its placement at `+0x10`, with
+the matrix at `+0x70` (`0x7B67CE`) and the map object at `+0xF4`. The hull is cut once where the sea, at height 0, meets
+the triangles of the object's groups (`0x7AF74D`, `0x7D7F76` to `0x7D7FA0`), in twelve sections along its length, so a
+bowsprit or a sail makes no wave and a zeppelin none at all. Each pair of sections presses the map down as the footprint
+of a unit does. The water shader reads the map in the river flow's sampler, for the ocean class only, which gives up
+the flow while a ship is near.
+
+**Waves with relief.** The surface stays the client's flat polygon. The shader finds the height of the waves where the
+view ray meets it, in two steps, and shades the point the ray would hit on the raised surface, at most 1.5 yd up or
+down, with its own depth, so crests hide troughs and the line where the water meets a shore or a pole moves with the
+waves (`WaterRelief`). The relief fades with the waves' height detail, and outlines against the sky stay straight.
+
+**Blurred reflections.** The copy of the scene holds up to six levels, each half the size of the one before. A
+reflection of the screen reads the level that spans `roughness² · (1 − waterZ/hitZ)` of the view, the roughness being
+the one Forever gives its environment light, `variance^¼ + Float[]`, so it is sharp in calm water nearby and soft far
+away (`WaterReflectionBlur`).
+
+**Remembered surroundings.** A reflected ray that leaves the screen used to find only the sky's colours, so mountains
+vanished from the water as the camera looked down. `WaterSurroundings` keeps a panorama of 256 rows, the direction in
+columns and the square root of its rise in rows, that every frame takes what the screen shows beyond 25 yd, fully from
+60 yd, already fogged for the way from the camera. The water shader reads it in place of the sky by the share it is
+certain. That share halves every 90 s and every 80 yd the camera moves, and the panorama is dropped on another map or
+after a jump. It lies below the scene in the copy's first level, since the water shader has no sampler to spare
+(`WaterReflectionMemory`).
+
+**Lava and slime.** The client draws both with one shader pair and one picture that repeats every few yards. The pixel
+shader is known by what it does: it samples once, multiplies by the vertex light and blends with the fog colour `c4` by
+the vertex fog, in four instructions. `LavaMotion` draws those surfaces with a shader that lets two copies of the
+picture drift apart and fade into each other, bent by the picture itself at a larger scale, and makes large areas and
+the hottest parts glow unevenly. The client's texture, light, fog and geometry stay.
 
 **Antialiasing.** D3D9 textures cannot be multisampled, so with the game's Multisampling option the depth the
 passes read is a copy. `CheckDeviceMultiSampleType` offers the game's sample counts only while `Multisampling=1`
@@ -1899,7 +1938,7 @@ Every 60 s the water adds `water gpu 1.24 ms (median of 3500 frames, 0 skipped),
 time it is classified; idle states (no water in view, camera under water) are logged once and repeats only at
 `LogLevel=2`. Each settled change from the settings window, an INI reload or Revert is logged as one line, for
 example `settings: WaterFoam 1 -> 1.5, WaterWind 2 -> 4`.
-The water line goes on with the ripples (`ripples 512 at 0.125 yd, 30 Hz, up to 3 contacts, 0 steps dropped`, or
+The water line goes on with the ripples (`ripples 832 at 0.125 yd, 30 Hz, up to 3 contacts, 0 steps dropped`, or
 `ripples idle`/`off`), and `water: the client's splash and wake sprites are hidden` or `shown again` reports the hold.
 
 The depth probe logs raw depth, distance and fog opacity at 25 points on frame 60, then every 60 s up to five
@@ -1921,7 +1960,7 @@ from it in `FarClipMax=1583` and, since it took a tester's settings (2026-11-16)
 `Density=0.8`, `Haze=0.4`, `FarFog=0`, `NoiseAmount=0`, `NoiseScale=0.001`, `NoiseWindSpeed=0`, `ClassicNoise=1`,
 `OutlandDensity=0.5`, `NorthrendDensity=0.7`, `AzerothSkyColor=0.5`, `OutlandSkyColor=1`, `NorthrendSkyColor=1`,
 `TBCStartSkyColor=0.5`, `SunScatter=0.44`, `MoonScatter=0.5`, `ClassicExposure=1`, `LocalLightIntensity=1.4`,
-`OutlandLocalLights=4`, `LocalLightPhase=0.4`, `GodRays=4.84`, `ColorGrading=1`, `WaterWaves=0.5`, `WaterWind=1`,
+`OutlandLocalLights=4`, `LocalLightPhase=0.4`, `GodRays=5`, `ColorGrading=1`, `WaterWaves=0.5`, `WaterWind=1`,
 `WaterFoam=0.3`, `WaterReflections=0.5`, `WaterSpecular=1.5` and `WaterClarity=1.4`; since 2026-11-18, at the owner's
 choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering of `Quality=1` with `Temporal=0.85`.
 
@@ -1943,6 +1982,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `StockFog` | 1 | 1 replaces the stock fog with the distance fog, 0 keeps it |
 | `TransparentFog` | 1 | 1 fogs see-through effects at their own distance, 0 at the scene behind (see Transparent fog) |
 | `SoftParticles` | 0.5 | Yards before a surface over which blended particles thin out, 0..10; 0 = hard edges |
+| `LavaMotion` | 1 | How much lava and slime flow and glow unevenly, 0..2; 0 = the client's look |
 | `DataMode` | 1 | 1 Classic layers where available, 0 derived layers everywhere |
 | `AzerothDensity`, `OutlandDensity`, `NorthrendDensity`, `TBCStartDensity` | 1, 0.15, 0.15, 1 | Density per region, on top of `Density` |
 | `AzerothLocalLights`, `OutlandLocalLights`, `NorthrendLocalLights`, `TBCStartLocalLights` | 1, 8, 8, 2.5 | Lamp intensity and reach, 0..128 |
@@ -1973,7 +2013,6 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `FarClipMax` | 0 | Continent view distance up to 1583 yd, within `farclip`; 0 keeps Ascension's 791 cap |
 | `MaxDistance` | 5000 | Fog range: sky integration length and the Classic distance-curve scale |
 | `Temporal` | 0.85 | History weight, 0 = off |
-| `Underwater` | 0 | Keep the fog of the air under water; only with `UnderwaterMedium=0` |
 | `LiquidDepth` | 1 | Water surfaces write depth so fog uses their distance (always while modern water is drawn) |
 | `Multisampling` | 1 | Keep the game's Multisampling when its depth can be copied; 0 = multisampling off (see below) |
 | `DebugView` | 0 | 1 radiance, 2 transmittance, 3 linear depth, 4 full-resolution march, 5 god-ray occluders |
@@ -1988,6 +2027,9 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterRiverFoam` | 1 | Foam strength of rivers, lakes and indoor water 0..4. Forever's sea foams up to 15 yd of depth and its rivers up to 1 yd, so one strength cannot suit both |
 | `WaterReflections` | 1 | Reflection strength 0..2 |
 | `WaterReflectionWaviness` | 0.35 | How far the wave slope bends the reflection rays 0..1; 0 = a mirror, 1 = the full wave normal. It leaves the waves alone, unlike `WaterWaves`; first labelled "Reflection distortion", renamed after the owner took it for a second wave height (2026-11-25), and not "ripple" because `WaterRipples` are the units' wakes |
+| `WaterRelief` | 1 | How far the waves stand out of the flat surface, 0..2; 0 = flat |
+| `WaterReflectionBlur` | 1 | Blur of the reflections by roughness and distance, 0..4; 1 = Forever's roughness, 0 = sharp. Not with `WaterQuality=1` |
+| `WaterReflectionMemory` | 1 | How much the water reflects what has left the screen, 0..1; 0 = the sky's colours there. Not with `WaterQuality=1` |
 | `WaterShadows` | 0.75 | How much those shadows take from the sun's or moon's light and glint on the water, 0..1; 0 = none |
 | `WaterSpecular` | 1 | Sun or moon glint 0..4 |
 | `WaterMoonGlint` | 6 (shipped 1.5, the owner's value of 2026-11-30) | The moon's glint 0..10, on top of `WaterSpecular`: the night's direct light the water is lit by is dim (and scaled by 0.35), while the moon's disc is bright, so at 1 the moon's path on the lake was barely visible (owner, Mulgore, 2026-11-24) |
@@ -1997,6 +2039,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterLightColors` | 1 | Water colours of the few places Forever paints by hand, in place of the zone's, 0..1; 0 = none |
 | `WaterFlow` | 1 | How fast the rivers of Kalimdor and the Eastern Kingdoms flow 0..2; 0 = still rivers, 1 = as in the modern client. Needs `Data\Luxvelum\waterflow.bin` |
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
+| `WaterShipWakes` | 1 | Waves and foam behind sailing ships, 0..2; 0 = none, and the ships are not read. Not with `WaterQuality=1` |
 | `WaterRain` | 1 | Rings of raindrops on the water while it rains 0..4, on top of `WaterRipples`; 1 = Forever's depth, 0 = none |
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
 | `UnderwaterMedium` | 1 | Under water, draw the water with the colour and density WoW Forever gives it in each zone; 0 = the client's fog under water |
@@ -2085,20 +2128,23 @@ from Classic.
   fog up to the 3.3.5 far clip, which is far shorter than the modern client's.
 - `FarClipMax` raises memory use (about four times the loaded terrain in a 32-bit process); Ascension's reason
   for the continent cap is unknown. Without the key in the INI it stays off.
-- Modern water: the rivers of Outland and Northrend have no flow maps and stay still; the surface stays flat and only
-  its shading moves; reflections are screen-space, so what is off screen falls back to the sky colours; interiors are
+- Modern water: the rivers of Outland and Northrend have no flow maps and stay still; the surface stays a
+  flat polygon, so waves have no outline against the sky; what has not been on the screen yet is not reflected, and
+  what the water remembers has no parallax; interiors are
   detected by liquid type only; water changes its type at the edges of map chunks, as in Forever.
 - The noise volume follows Forever's lattice, not its texels, and `ClassicPhase`'s normalisation is inferred;
   `ClassicPhase` stays 0: the tester's settings set 1, but the shipped INI keeps 0, as 1 burnt the harbour's sunset
   halo to white.
-- The local fog banks, soft particles and the torches on the ground are harness-checked only.
+- The owner approved the local fog banks, soft particles, torches on the ground, the shadows in the fog and on the water
+  and the still bones and stones in the game on 2026-12-27. Ship wakes, wave relief, blurred and remembered
+  reflections and the moving lava are harness-checked only.
 - Switching Luxvelum off and on (`ToggleKey`) is harness-checked only. Switched off, the game is drawn by the client
   but on Luxvelum's device setup, with the far clip of `FarClipMax` and `LightStay`, so it can differ from a start
   without Luxvelum where those matter (a game that asked for multisampling Luxvelum could not keep, for example).
 - Ripples are harness-checked only; walkers (2.5 yd/s) push a mound rather than a V, and every unit is stamped round.
 - The ripple step, texel, window, footprint, fades, splash and contact limits are choices, not recovered values.
-- The sprite hold is global: units past the 32 nearest, the 24 yd window or the modern water get no wake at all.
-- The client's footstep spray (`0x723A50`) is not hooked, and game objects such as boats make no ripples.
+- The sprite hold is global: units past the 32 nearest, the 41 yd window or the modern water get no wake at all.
+- The client's footstep spray (`0x723A50`) is not hooked, and small boats and rafts make no ripples; ships do.
 - The zone lights' edges follow the modern client's rule, `(depth + 50)/100` clamped to 0..1 with the depth signed
   inward from the outline and the height range, eased; up to v1.5.2 they faded in over the 100 yd inside.
 

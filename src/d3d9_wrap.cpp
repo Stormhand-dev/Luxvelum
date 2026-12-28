@@ -5,6 +5,7 @@
 #include "forever_look.h"
 #include "grass_blade_survey.h"
 #include "grass_wind.h"
+#include "lava_motion.h"
 #include "log.h"
 #include "luxvelum_switch.h"
 #include "msaa_depth.h"
@@ -149,6 +150,7 @@ public:
     bool Render(const FrameInputs& in, const Config& cfg, FogPass pass, const char** skip);
     bool RenderGodRaysAfterWorld(const char** skip);
     bool TakeGodRaySourceBeforeTheCharacter(const char** skip);
+    void ArmLavaMotion(float strength, double seconds) { m_lavaMotion.Arm(strength, seconds); }
     void StopSoftParticles() { m_softParticles.Disarm(); }
     SoftParticleStats TakeSoftParticleStats() { return m_softParticles.TakeStats(); }
     void ForgetGodRaySourceBeforeTheCharacter() { m_renderer.ForgetGodRaySourceBeforeTheCharacter(); }
@@ -437,10 +439,13 @@ public:
         if (WorldShadowsAwaited())
             m_worldShadows.Capture(m_real);
         const bool lit = TerrainChunkLit() && m_terrainLighting.Begin(m_real);
+        const bool moving = m_lavaMotion.Begin(m_real);
         const bool softened = !lit && m_softParticles.Begin(m_real);
         const HRESULT drawn = m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
         if (softened)
             m_softParticles.End(m_real);
+        if (moving)
+            m_lavaMotion.End(m_real);
         if (lit)
             m_terrainLighting.End(m_real);
         return drawn;
@@ -567,10 +572,15 @@ public:
             m_softParticles.Forget(*out);
             m_terrainLighting.Forget(*out);
             m_worldShadows.Forget(*out);
+            m_lavaMotion.NoteCreated(*out);
         }
         return hr;
     }
-    HRESULT STDMETHODCALLTYPE SetPixelShader(IDirect3DPixelShader9* s) override { return m_real->SetPixelShader(s); }
+    HRESULT STDMETHODCALLTYPE SetPixelShader(IDirect3DPixelShader9* s) override
+    {
+        m_lavaMotion.NoteBound(s);
+        return m_real->SetPixelShader(s);
+    }
     HRESULT STDMETHODCALLTYPE GetPixelShader(IDirect3DPixelShader9** out) override
     {
         return m_real->GetPixelShader(out);
@@ -747,6 +757,7 @@ private:
     SoftParticles m_softParticles;
     TerrainLighting m_terrainLighting;
     WorldShadowCapture m_worldShadows;
+    LavaMotion m_lavaMotion;
     WaterRenderer m_water;
     GradingRenderer m_grading;
     std::unordered_map<IDirect3DVertexShader9*, bool> m_grassShaders;
@@ -1139,6 +1150,7 @@ FogDevice::~FogDevice()
     m_softParticles.Release();
     m_terrainLighting.Release();
     m_worldShadows.Release();
+    m_lavaMotion.Release();
     m_renderer.ReleaseAll();
     ReleaseDepth();
     ReleaseGrassWeightTextures();
@@ -1621,6 +1633,12 @@ void StopSoftParticles(FogDevice* device)
 SoftParticleStats TakeSoftParticleStats(FogDevice* device)
 {
     return device ? device->TakeSoftParticleStats() : SoftParticleStats{};
+}
+
+void ArmLavaMotion(FogDevice* device, float strength)
+{
+    if (device)
+        device->ArmLavaMotion(strength, WaterClockSeconds());
 }
 
 void StartWaterFrame(FogDevice* device)
