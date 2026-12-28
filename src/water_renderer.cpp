@@ -1645,6 +1645,16 @@ bool WaterRenderer::SimulateShipWakes(IDirect3DDevice9* dev, double seconds)
     return m_shipWaves.Visible();
 }
 
+void WaterRenderer::FillShipConstants(ShadingConstants& c) const
+{
+    for (uint32_t i = 0; i < m_water.ships.count; ++i)
+    {
+        const ShipFootprint ship = FootprintOf(m_water.ships.ships[i]);
+        c.ships[2 * i] = {ship.centre[0], ship.centre[1], ship.forward[0], ship.forward[1]};
+        c.ships[2 * i + 1] = {ship.halfLength, ship.halfBeam, 0.0f, 0.0f};
+    }
+}
+
 void WaterRenderer::FillRippleConstants(double seconds)
 {
     const WaterRippleWindow wakes = m_shipWaves.Window(seconds);
@@ -1815,6 +1825,8 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& o
     c.reflectionLook = {static_cast<float>(m_copyH) / static_cast<float>(m_copyH + m_memoryRows),
                         m_blurLevels > 1 ? m_cfg.waterReflectionBlur : 0.0f, SurroundingsShare(waterClass),
                         m_wavesSimulated ? m_cfg.waterRelief : 0.0f};
+    if (!noSun)
+        FillShipConstants(c);
     const bool flows = FlowDrawn() && !wakes && waterClass != WaterClass::Interior;
     c.flowWindow = {static_cast<float>(m_flowWindow.first.x), static_cast<float>(m_flowWindow.first.y),
                     flows ? m_cfg.waterFlow : 0.0f, static_cast<float>(seconds - std::floor(seconds))};

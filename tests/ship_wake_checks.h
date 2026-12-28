@@ -97,6 +97,19 @@ double ShareAbove(const Image& image, int level)
     return static_cast<double>(above) / (static_cast<double>(image.w) * image.h);
 }
 
+void CheckTheFootprintCoversTheHull()
+{
+    const WaterShipFrame frame = ShipAt(100.0f, 50.0f);
+    const ShipFootprint footprint = FootprintOf(frame.ships[0]);
+    const float centreAlongTheHull = -0.5f * kHullLength + 4.5f * (kHullLength + 20.0f) / kHullSections;
+    Check(std::fabs(footprint.centre[0] - 100.0f) < 0.01f &&
+              std::fabs(footprint.centre[1] - (50.0f + centreAlongTheHull)) < 0.01f &&
+              std::fabs(std::fabs(footprint.forward[1]) - 1.0f) < kNear &&
+              std::fabs(footprint.halfLength - 4.5f * (kHullLength + 20.0f) / kHullSections) < 0.01f &&
+              std::fabs(footprint.halfBeam - kHullHalfBeam) < kNear && FootprintOf(WaterShip()).halfLength == 0.0f,
+          "a ship's footprint covers its hull at the waterline and leaves the bowsprit out");
+}
+
 double Speckle(const Image& image)
 {
     double sum = 0.0;
@@ -162,15 +175,54 @@ void CheckAShipLeavesAWakeOnTheSea(Harness& h, const std::wstring& outDir, const
     vf_test_set_water_seconds(kRealTime);
     std::printf("     foam on %.2f%% of the view without a ship and %.2f%% behind one sailing at 25 yd/s for 3 s\n",
                 100.0 * foam[0], 100.0 * foam[1]);
-    std::printf("     normals from pixel to pixel: %.3f/255 on calm water, %.3f/255 with the ship's waves\n", speckle[0],
+    std::printf("     normals from pixel to pixel: %.3f/255 on calm water, %.3f/255 with the waves\n", speckle[0],
                 speckle[1]);
     Check(drawn && foam[1] > foam[0] + 0.01, "a sailing ship leaves a trail of foam on the sea");
     Check(speckle[1] < speckle[0] + kMostWaveSpeckle, "the waves of a ship are smooth, without the grid of their map");
+}
+
+void CheckFoamStaysNarrowOnAHull(Harness& h, const std::wstring& outDir, const std::string& waterDataPath)
+{
+    using namespace water_checks;
+    constexpr float kHullX = 110.0f;
+    const WaterStrip sea[] = {{-kBasinHalfWidth, kBasinHalfWidth, kOceanClass, kStockWaterColour}};
+    Config saved;
+    vf_test_get_config(&saved);
+    Config cfg = WaterConfig(saved);
+    cfg.waterWaves = 0.0f;
+    cfg.waterDebugView = 2;
+    cfg.waterShipWakes = 0.0f;
+    vf_test_set_config(&cfg);
+    WaterView view = MakeWaterView({60, 0, 12}, {kHullX, 0, 0});
+    std::vector<SceneVertex> scene = BuildBasinScene();
+    AddSlope(scene, kHullX - 12.0f, kBasinFloorZ + 0.4f, kHullX, 0.6f, 30.0f, kBoxColour);
+    WaterFrame frame;
+    frame.strips = sea;
+    double foam[2] = {};
+    bool drawn = vf_test_load_water_data(waterDataPath.c_str()) != 0;
+    for (int known = 0; known < 2; ++known)
+    {
+        view.water.ships = {};
+        if (known)
+            view.water.ships = ShipAt(kGameLikeWorldOffset.x + kHullX - 6.0f, kGameLikeWorldOffset.y);
+        BasinClient client(h, view);
+        client.UseScene(scene);
+        const WaterFrameResult result = client.Render(frame);
+        drawn = drawn && result.began;
+        foam[known] = ShareAbove(result.image, 60);
+        SaveImage(outDir, known ? L"ship-hull-foam" : L"ship-beach-foam", result.image);
+    }
+    vf_test_set_config(&saved);
+    std::printf("     foam over a slanting plank: %.2f%% of the view as a beach, %.2f%% as a ship's hull\n",
+                100.0 * foam[0], 100.0 * foam[1]);
+    Check(drawn && foam[1] < foam[0], "the foam at a ship's hull stays near the waterline instead of ending in a cut "
+                                      "where the hull ends under water");
 }
 
 void CheckShipWakes()
 {
     CheckTheHullIsCutAtTheWaterline();
     CheckTheShipIsPlacedInTheWorld();
+    CheckTheFootprintCoversTheHull();
 }
 }

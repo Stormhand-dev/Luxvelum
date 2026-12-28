@@ -729,7 +729,11 @@ behaviour object at `+0x1A0`, whose table `0xA348C0` marks a ship or zeppelin (`
 hull is cut once where the sea, at height 0, meets the triangles of the object's groups (`0x7AF74D`, `0x7D7F76` to
 `0x7D7FA0`), in twelve sections along its length, so a bowsprit or a sail makes no wave and a zeppelin none at all. Each
 pair of sections presses the map down as the footprint of a unit does. The water shader reads the map in the river
-flow's sampler, for the ocean class only, which gives up the flow while a ship is near.
+flow's sampler, for the ocean class only, which gives up the flow while a ship is near. Foam grows where the ground lies
+little below the water, up to 15 yd in the sea, so it covered the whole hull under water and ended in a cut along its
+outline (owner's screenshot of 2026-12-28). Over the footprint of a ship, docked ones too, the foam takes the depth
+twelvefold and stays near the waterline, which fades out over 10 yd around it; ships that are part of the map, not
+transports, keep the wide foam.
 
 **Waves with relief.** The surface stays the client's flat polygon. The shader finds the height of the waves where the
 view ray meets it, in two steps, and shades the point the ray would hit on the raised surface, at most 1.5 yd up or
@@ -2045,7 +2049,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterLightColors` | 1 | Water colours of the few places Forever paints by hand, in place of the zone's, 0..1; 0 = none |
 | `WaterFlow` | 1 | How fast the rivers of Kalimdor and the Eastern Kingdoms flow 0..2; 0 = still rivers, 1 = as in the modern client. Needs `Data\Luxvelum\waterflow.bin` |
 | `WaterRipples` | 0.5 | Wakes of units in the water 0..2; 0 = no unit reads and no ripple simulation |
-| `WaterShipWakes` | 1 | Waves and foam behind sailing ships, 0..2; 0 = none, and the ships are not read. Not with `WaterQuality=1` |
+| `WaterShipWakes` | 1 | Waves and foam behind sailing ships, 0..2; 0 = none. Not with `WaterQuality=1` |
 | `WaterRain` | 1 | Rings of raindrops on the water while it rains 0..4, on top of `WaterRipples`; 1 = Forever's depth, 0 = none |
 | `WaterClientSplashes` | 0 | 1 keeps the client's splash and wake sprites; 0 hides them for all units while wakes run |
 | `UnderwaterMedium` | 1 | Under water, draw the water with the colour and density WoW Forever gives it in each zone; 0 = the client's fog under water |

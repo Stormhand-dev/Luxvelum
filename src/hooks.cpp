@@ -1493,8 +1493,7 @@ WaterArming ArmWaterPass(FogDevice* device, const Config& cfg, const char** reas
     if (cfg.waterRipples > 0.0f)
         g_waterClient->contacts(in, water.contacts);
     water.ships = {};
-    if (cfg.waterShipWakes > 0.0f)
-        g_waterClient->ships(in, water.ships);
+    g_waterClient->ships(in, water.ships);
     const char* skip = "";
     if (BeginWaterPass(device, in, water, cfg, &skip))
         return WaterArming::Armed;

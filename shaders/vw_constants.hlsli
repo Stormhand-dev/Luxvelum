@@ -40,6 +40,7 @@ float4 cSkyScatter : register(c75);
 float4 cWakeWindow : register(c76);
 float4 cWakeShape : register(c77);
 float4 cReflectionLook : register(c78);
+float4 cShips[8] : register(c80);
 
 sampler2D sSceneColour : register(s0);
 sampler2D sSceneDepth : register(s1);

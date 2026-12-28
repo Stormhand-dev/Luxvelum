@@ -32,6 +32,9 @@ static const float kCrestPerDepth = 0.5;
 static const float kTroughPerDepth = 0.5;
 static const float kShoreTrough = 0.12;
 static const int kReliefSteps = 2;
+static const int kMostShips = 4;
+static const float kShipMargin = 10;
+static const float kShipFoamDepthScale = 12;
 
 struct WaterPixel
 {
@@ -395,14 +398,41 @@ float RapidsAmount(float speed)
     return t * t * (3 - 2 * t) * RapidsFoamIntensity();
 }
 
+float3 GroundUnderWater(WaterPixel w)
+{
+    return CameraPositionWorld() - w.toCamera * w.cameraDistance * (w.groundZ / max(w.waterZ, kMinFoamFade));
+}
+
+float OpenGroundShare(WaterPixel w)
+{
+    float2 ground = GroundUnderWater(w).xy;
+    float away = kShipMargin;
+    [loop] for (int i = 0; i < kMostShips; ++i)
+    {
+        float4 placed = cShips[2 * i];
+        float2 fromCentre = ground - placed.xy;
+        float2 beyond = abs(float2(dot(fromCentre, placed.zw), dot(fromCentre, float2(-placed.w, placed.z)))) -
+                        cShips[2 * i + 1].xy;
+        away = cShips[2 * i + 1].x > 0 ? min(away, max(beyond.x, beyond.y)) : away;
+    }
+    return smoothstep(0, kShipMargin, away);
+}
+
+float GroundFoamFade(float depth, float fadeDistance, float openGround)
+{
+    return lerp(FoamFade(kShipFoamDepthScale * depth, fadeDistance), FoamFade(depth, fadeDistance), openGround);
+}
+
 float4 FoamAlbedo(WaterPixel w, WaterFlow flow, WaveState waves)
 {
+    float openGround = OpenGroundShare(w);
     float2 adtUv = AdtUv(w.position, waves.moments.xy);
     float2 dx = -w.footprintX.yx * kAdtTilesPerYard;
     float2 dy = -w.footprintY.yx * kAdtTilesPerYard;
     float f = max(waves.foam.x, 0);
-    float shoreWeight = cShoreFoam.x * FoamFade(w.columnDepth * ShoreDistancePerDepth(), cShoreFoam.z);
-    float depthWeight = cDepthFadeFoam.x * FoamFade(w.groundZ - w.waterZ, cDepthFadeFoam.z);
+    float shoreDistance = w.columnDepth * ShoreDistancePerDepth();
+    float shoreWeight = cShoreFoam.x * GroundFoamFade(shoreDistance, cShoreFoam.z, openGround);
+    float depthWeight = cDepthFadeFoam.x * GroundFoamFade(w.groundZ - w.waterZ, cDepthFadeFoam.z, openGround);
     float4 foam = 0;
     [branch] if (f * WaveFoamIntensity() > 0)
         foam = WaveFoam(adtUv, dx, dy, f);

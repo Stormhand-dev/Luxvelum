@@ -144,6 +144,8 @@ private:
         Float4 wakeWindow;
         Float4 wakeShape;
         Float4 reflectionLook;
+        Float4 surroundings;
+        Float4 ships[2 * kMaxWaterShips];
     };
 
     struct FoamMaskTexture
@@ -230,6 +232,7 @@ private:
     bool SimulateShipWakes(IDirect3DDevice9* dev, double seconds);
     bool ShipWakesDrawnOn(WaterClass waterClass) const { return m_wakesShaded && waterClass == WaterClass::Ocean; }
     void FillRippleConstants(double seconds);
+    void FillShipConstants(ShadingConstants& c) const;
     void LogWaveState();
     void ShadeClasses(IDirect3DDevice9* dev, IDirect3DSurface9* target, IDirect3DSurface9* depthSurface,
                       double seconds);

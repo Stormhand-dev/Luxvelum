@@ -30,6 +30,14 @@ struct WaterShip
     float halfBeams[kHullSections] = {};
 };
 
+struct ShipFootprint
+{
+    float centre[2] = {};
+    float forward[2] = {};
+    float halfLength = 0.0f;
+    float halfBeam = 0.0f;
+};
+
 struct WaterShipFrame
 {
     WaterShip ships[kMaxWaterShips] = {};
@@ -53,6 +61,7 @@ private:
 };
 
 float ShipWaterline(const float* localToWorld);
+ShipFootprint FootprintOf(const WaterShip& ship);
 WaterShip PlacedShip(uint64_t guid, float speed, const HullOutline& outline, const float* localToWorld);
 
 namespace engine

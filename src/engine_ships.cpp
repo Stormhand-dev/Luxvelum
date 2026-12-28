@@ -293,6 +293,33 @@ float ShipWaterline(const float* localToWorld)
                                             : std::numeric_limits<float>::infinity();
 }
 
+ShipFootprint FootprintOf(const WaterShip& ship)
+{
+    ShipFootprint footprint;
+    int first = kHullSections;
+    int last = -1;
+    for (int i = 0; i < kHullSections; ++i)
+    {
+        if (ship.halfBeams[i] <= 0.0f)
+            continue;
+        first = std::min(first, i);
+        last = i;
+        footprint.halfBeam = std::max(footprint.halfBeam, ship.halfBeams[i]);
+    }
+    if (last <= first)
+        return {};
+    const float along[2] = {ship.sections[last][0] - ship.sections[first][0],
+                            ship.sections[last][1] - ship.sections[first][1]};
+    const float length = std::hypot(along[0], along[1]);
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        footprint.centre[axis] = 0.5f * (ship.sections[first][axis] + ship.sections[last][axis]);
+        footprint.forward[axis] = along[axis] / length;
+    }
+    footprint.halfLength = 0.5f * length * static_cast<float>(last - first + 1) / static_cast<float>(last - first);
+    return footprint;
+}
+
 WaterShip PlacedShip(uint64_t guid, float speed, const HullOutline& outline, const float* localToWorld)
 {
     WaterShip ship;
