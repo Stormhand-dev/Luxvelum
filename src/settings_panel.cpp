@@ -573,7 +573,8 @@ bool DrawWater(Config& c)
                       "as in the modern client, 0 = sharp");
     changed |= Slider("Reflections remembered", c.waterReflectionMemory, 0.0f, 1.0f, "%.2f",
                       "The water keeps reflecting mountains, trees and buildings farther than 25 yd that you have just "
-                      "seen and that are now off the screen. 0 = only the sky's colours there");
+                      "seen and that are now off the screen, and the hulls of ships nearby. 0 = only the sky's colours "
+                      "there");
     changed |= Slider("Shadows on the water", c.waterShadows, 0.0f, 1.0f, "%.2f",
                       "Shadows of trees, bridges, buildings and mountains on the water: how much of the sun's or "
                       "moon's light and highlight it loses there. 0 = none. Needs the game's highest shadow quality");

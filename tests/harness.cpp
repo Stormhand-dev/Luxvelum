@@ -4193,6 +4193,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     vf_test_set_config(&restored);
     ship_wake_checks::CheckAShipLeavesAWakeOnTheSea(h, outDir, waterDataPath);
     ship_wake_checks::CheckFoamStaysNarrowOnAHull(h, outDir, waterDataPath);
+    ship_wake_checks::CheckAShipOffTheScreenStaysInTheWater(h, outDir, waterDataPath);
     water_look_checks::CheckWaterLook(h, outDir, waterDataPath);
     vf_test_set_config(&restored);
     ripple_scene::CheckWakesShowInShadedWater(h, outDir, waterDataPath);

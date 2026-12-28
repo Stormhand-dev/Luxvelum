@@ -712,10 +712,13 @@ something nearer than nine tenths and stays there until it leaves the screen, or
 through a deck from below, has met its underside, which no screen holds: it takes the colour of the outline above it,
 the last narrowing steps telling a surface (the ray within a fifth of its depth, which allows for the deck's thickness)
 from an outline. A ray that comes out past an outline goes on to what lies behind, as beside the player's character,
-unless it was hidden over more than 3 yd of height by something that hangs, with no part of it below where the ray went
-in: a stern is as deep as it is tall. Without that rule the sky showed in the water between a ship's stern and its
-reflection, and a ray that had passed over a boat kept the boat's colour down to the edge of the screen (test.10,
-owner's video of 2026-12-28); a ray that goes on over open water now forgets what it passed.
+unless it was hidden over more than 3 yd of height by something that hangs, with nothing of it at the foot of the
+water's own point, a twentieth of the ray below it: a stern is as deep as it is tall, and a pole stands in the water.
+Looking for that foot just below the outline (test.11) took a slanting edge for a pole wherever a step fell close to it,
+which drew thin lines of sky below the stern (owner's video of 2026-12-28). Without that rule the sky showed in the
+water between a ship's stern and its reflection, and a ray that had passed over a boat kept the boat's colour down to
+the edge of the screen (test.10, owner's video of 2026-12-28); a ray that goes on over open water now forgets what it
+passed.
 
 **Ripples.** Units in the water drive Forever's local displacement recurrence, `next = 0.97·edge·(0.5·(L + D + R + U) −
 C.g)`, output `(next, C.r)` (R the height, G the previous one, edge `saturate(16·min(u, 1 − u, v, 1 − v))`), on a
@@ -767,7 +770,10 @@ columns and the square root of its rise in rows, that every frame takes what the
 60 yd, already fogged for the way from the camera. The water shader reads it in place of the sky by the share it is
 certain. That share halves every 90 s and every 80 yd the camera moves, and the panorama is dropped on another map or
 after a jump. It lies below the scene in the copy's first level, since the water shader has no sampler to spare
-(`WaterReflectionMemory`).
+(`WaterReflectionMemory`). Things nearer than 25 yd stand elsewhere in the panorama with every step of the camera, so it
+leaves them out; a ship beside the water faded out of it as the camera looked down. The footprints of the ships near,
+which the foam uses, stand in for them: a ray that the screen cannot answer and that crosses one below 5 to 9 yd of
+height takes the sky as dark as a hull.
 
 **Lava and slime.** The client draws both with one shader pair and one picture that repeats every few yards. The pixel
 shader is known by what it does: it samples once, multiplies by the vertex light and blends with the fog colour `c4` by
@@ -2053,7 +2059,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterReflectionWaviness` | 0.35 | How far the wave slope bends the reflection rays 0..1; 0 = a mirror, 1 = the full wave normal. It leaves the waves alone, unlike `WaterWaves`; first labelled "Reflection distortion", renamed after the owner took it for a second wave height (2026-11-25), and not "ripple" because `WaterRipples` are the units' wakes |
 | `WaterRelief` | 1 | How far the waves stand out of the flat surface, 0..2; 0 = flat |
 | `WaterReflectionBlur` | 1 | Blur of the reflections by roughness and distance, 0..4; 1 = Forever's roughness, 0 = sharp. Not with `WaterQuality=1` |
-| `WaterReflectionMemory` | 1 | How much the water reflects what has left the screen, 0..1; 0 = the sky's colours there. Not with `WaterQuality=1` |
+| `WaterReflectionMemory` | 1 | How much the water reflects what has left the screen, ships nearby included, 0..1; 0 = the sky's colours there. Not with `WaterQuality=1` |
 | `WaterShadows` | 0.75 | How much those shadows take from the sun's or moon's light and glint on the water, 0..1; 0 = none |
 | `WaterSpecular` | 1 | Sun or moon glint 0..4 |
 | `WaterMoonGlint` | 6 (shipped 1.5, the owner's value of 2026-11-30) | The moon's glint 0..10, on top of `WaterSpecular`: the night's direct light the water is lit by is dim (and scaled by 0.35), while the moon's disc is bright, so at 1 the moon's path on the lake was barely visible (owner, Mulgore, 2026-11-24) |

@@ -219,6 +219,76 @@ void CheckFoamStaysNarrowOnAHull(Harness& h, const std::wstring& outDir, const s
                                       "where the hull ends under water");
 }
 
+double MeanLumaOfTheWaterBeside(const water_checks::WaterView& view, const Image& mask, const Image& image, float nearX,
+                                float farX)
+{
+    using namespace water_checks;
+    double sum = 0.0;
+    size_t considered = 0;
+    for (UINT y = 0; y < mask.h; ++y)
+        for (UINT x = 0; x < mask.w; ++x)
+        {
+            if (!IsMaskPixel(mask, x, y))
+                continue;
+            const Vec3 ray = PixelRay(view, x + 0.5f, y + 0.5f);
+            const float depth = ViewDepthOfPlane(view, ray, kWaterSurfaceZ);
+            const float worldX = view.eye.x - kGameLikeWorldOffset.x + ray.x * depth;
+            const float worldY = view.eye.y - kGameLikeWorldOffset.y + ray.y * depth;
+            if (depth <= 0.0f || worldX < nearX || worldX > farX || std::fabs(worldY) > 8.0f)
+                continue;
+            ++considered;
+            sum += image.At(x, y)[1] / 255.0;
+        }
+    return considered ? sum / static_cast<double>(considered) : -1.0;
+}
+
+void CheckAShipOffTheScreenStaysInTheWater(Harness& h, const std::wstring& outDir, const std::string& waterDataPath)
+{
+    using namespace water_checks;
+    constexpr float kShipX = 110.0f;
+    const WaterStrip sea[] = {{-kBasinHalfWidth, kBasinHalfWidth, kOceanClass, kStockWaterColour}};
+    Config saved;
+    vf_test_get_config(&saved);
+    Config cfg = WaterConfig(saved);
+    cfg.waterDebugView = 4;
+    cfg.waterShipWakes = 0.0f;
+    cfg.waterReflectionMemory = 1.0f;
+    vf_test_set_config(&cfg);
+    std::vector<SceneVertex> scene = BuildBasinScene();
+    AddBox(scene, {kShipX - kHullHalfBeam, -0.5f * kHullLength, -2.0f},
+           {kShipX + kHullHalfBeam, 0.5f * kHullLength, 8.0f}, 0xFF302418);
+    const Vec3 targets[] = {{104, 0, 4}, {81.5f, 0, 0}, {81.5f, 0, 0}};
+    const wchar_t* const names[] = {L"ship-reflected", L"ship-off-screen", L"ship-off-screen-unknown"};
+    double luma[3] = {};
+    bool drawn = vf_test_load_water_data(waterDataPath.c_str()) != 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        WaterView view = MakeWaterView({70, 0, 9}, targets[i]);
+        view.water.ships = {};
+        if (i < 2)
+            view.water.ships = ShipAt(kGameLikeWorldOffset.x + kShipX, kGameLikeWorldOffset.y);
+        BasinClient client(h, view);
+        client.UseScene(scene);
+        WaterFrame mask;
+        mask.calls = WaterCalls::None;
+        mask.opaqueMask = true;
+        const WaterFrameResult water = client.Render(mask);
+        WaterFrame frame;
+        frame.strips = sea;
+        client.Render(frame);
+        const WaterFrameResult result = client.Render(frame);
+        drawn = drawn && result.began;
+        luma[i] = MeanLumaOfTheWaterBeside(view, water.image, result.image, 91.0f, 98.0f);
+        SaveImage(outDir, names[i], result.image);
+    }
+    vf_test_set_config(&saved);
+    std::printf("     reflection beside a ship: %.3f with the ship on the screen, %.3f with it above the screen, "
+                "%.3f when the ship is not known\n",
+                luma[0], luma[1], luma[2]);
+    Check(drawn && std::fabs(luma[1] - luma[0]) < 0.35 * (luma[2] - luma[0]),
+          "the water beside a ship stays dark when the ship leaves the screen");
+}
+
 void CheckShipWakes()
 {
     CheckTheHullIsCutAtTheWaterline();

@@ -8,6 +8,12 @@ static const float kInverseTurn = 0.15915494;
 static const float kFilteredLevel = 0.01;
 static const float kLeastCertainty = 0.004;
 static const float kSurroundingsRows = 256;
+static const float kLeastHeading = 1e-4;
+static const float kShipOutlineBlur = 2;
+static const float kShipOverhang = 1;
+static const float kLowDeck = 5;
+static const float kHighDeck = 9;
+static const float3 kShipShade = float3(0.14, 0.11, 0.08);
 
 float3 ReflectedDirection(float3 V, float3 N)
 {
@@ -61,6 +67,7 @@ static const float kMostSurfaceBend = 0.3;
 static const float kThroughSurfaceDepthRatio = 0.8;
 static const float kLeastBulkYards = 3;
 static const float kLeastOverhangYards = 1;
+static const float kFootOfWhatStands = -0.05;
 
 struct ReflectionRay
 {
@@ -172,17 +179,17 @@ bool RoseThroughTheSurface(ReflectionRay ray, float2 stretch)
     return CopiedViewDepth(sSceneDepth, RayUv(ray, last)) > kThroughSurfaceDepthRatio * RayViewZ(ray, last);
 }
 
-bool StandsBelow(ReflectionRay ray, float2 entry)
+bool StandsBelow(ReflectionRay ray, float entry)
 {
-    float2 below = float2(RayUv(ray, entry.y).x, RayUv(ray, entry.x).y);
-    float belowZ = CopiedViewDepth(sSceneDepth, below);
-    float entryZ = CopiedViewDepth(sSceneDepth, RayUv(ray, entry.y));
-    return SeenOverWater(ray, entry.x, belowZ) && belowZ < entryZ + kLeastOverhangYards;
+    float2 entryUv = RayUv(ray, entry);
+    float footZ = CopiedViewDepth(sSceneDepth, float2(entryUv.x, RayUv(ray, kFootOfWhatStands).y));
+    return SeenOverWater(ray, kFootOfWhatStands, footZ) &&
+           abs(footZ - CopiedViewDepth(sSceneDepth, entryUv)) < kLeastOverhangYards;
 }
 
-bool HangsInBulk(ReflectionRay ray, float2 entry, float last, float lastZ)
+bool HangsInBulk(ReflectionRay ray, float entry, float last, float lastZ)
 {
-    bool bulk = (ray.sightRise.y - ray.sightRise.x) * (last - entry.y) * lastZ > kLeastBulkYards;
+    bool bulk = (ray.sightRise.y - ray.sightRise.x) * (last - entry) * lastZ > kLeastBulkYards;
     [branch] if (bulk)
         bulk = !StandsBelow(ray, entry);
     return bulk;
@@ -230,7 +237,7 @@ float TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hit
                 sameSurface = !OutlineBetween(ray, float2(previous, s), float2(previousZ, sceneZ));
             [branch] if (wasCovered && !sameSurface)
                 sameSurface = RoseThroughTheSurface(ray, float2(previous, s)) ||
-                              HangsInBulk(ray, cover, previous, previousZ);
+                              HangsInBulk(ray, cover.y, previous, previousZ);
             float thickness = max(kReflectionThicknessYards, sceneZ * kReflectionRelativeThickness);
             bool entered = covered && !sameSurface;
             met = entered && far && RayViewZ(ray, previous) < sceneZ + thickness;
@@ -247,7 +254,7 @@ float TraceScreenReflection(WaterPixel w, float2 pixel, float3 R, out float2 hit
     }
     float weight = smoothstep(kMinReflectionViewZ, kAwayFromCameraFadeEnd, viewDirection.z);
     [branch] if (wasCovered && !roofed)
-        roofed = open == kNoReflectionHit || HangsInBulk(ray, cover, previous, previousZ);
+        roofed = open == kNoReflectionHit || HangsInBulk(ray, cover.y, previous, previousZ);
     bool passed = !met && !roofed && open != kNoReflectionHit;
     [branch] if (passed)
     {
@@ -407,6 +414,32 @@ float GlintFogTransmittance(WaterPixel w, float3 L)
     return ReflectedPathFog(SkyReflectionPath(w, L)).a;
 }
 
+float ShipAcross(float3 from, float3 R, float4 placed, float2 halfSize)
+{
+    float2 across = float2(-placed.w, placed.z);
+    float2 offset = from.xy - placed.xy;
+    float2 start = float2(dot(offset, placed.zw), dot(offset, across));
+    float2 heading = float2(dot(R.xy, placed.zw), dot(R.xy, across));
+    float2 side = heading < 0 ? -1 : 1;
+    float2 pace = side * max(abs(heading), kLeastHeading);
+    float2 enter = (-side * halfSize - start) / pace;
+    float2 leave = (side * halfSize - start) / pace;
+    float met = max(max(enter.x, enter.y), 0);
+    float inside = min(leave.x, leave.y) - met;
+    return smoothstep(0, kShipOutlineBlur, inside) * (1 - smoothstep(kLowDeck, kHighDeck, met * R.z));
+}
+
+float ShipInTheWay(float3 from, float3 R)
+{
+    float share = 0;
+    [loop] for (int i = 0; i < kMostShips; ++i)
+    {
+        [branch] if (cShips[2 * i + 1].x > 0)
+            share = max(share, ShipAcross(from, R, cShips[2 * i], cShips[2 * i + 1].xy + kShipOverhang));
+    }
+    return share;
+}
+
 float3 SkyReflection(WaterPixel w, float3 R)
 {
     float3 sky = FoggedSkyReflection(w, R, SkyColour(R.z));
@@ -415,6 +448,7 @@ float3 SkyReflection(WaterPixel w, float3 R)
         float4 remembered = RememberedSurroundings(R);
         float3 seen = GammaToLinear(remembered.rgb / max(remembered.a, kLeastCertainty));
         sky = lerp(sky, seen, remembered.a * SurroundingsRemembered());
+        sky *= lerp(1, kShipShade, ShipInTheWay(w.position, R) * SurroundingsRemembered());
     }
     return sky;
 }

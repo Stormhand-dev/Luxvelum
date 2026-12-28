@@ -189,8 +189,9 @@ void CheckWhereAThingIsReflected(Harness& h, const Config& base, const std::wstr
             const float depth = ViewDepthOfPlane(view, ray, kWaterSurfaceZ);
             const float worldX = view.eye.x - kGameLikeWorldOffset.x + ray.x * depth;
             const float worldY = view.eye.y - kGameLikeWorldOffset.y + ray.y * depth;
+            const bool nearTheScreensEdge = x < water.image.w / 8 || x > water.image.w - water.image.w / 8;
             if (depth <= 0.0f || worldX < thing.waterNearX || worldX > thing.waterFarX ||
-                std::fabs(worldY) > thing.waterHalfWidth)
+                std::fabs(worldY) > thing.waterHalfWidth || nearTheScreensEdge)
                 continue;
             ++considered;
             shown += NearColour(reflected.image.At(x, y), kPierColour, 16) ? 1 : 0;
@@ -236,6 +237,15 @@ void CheckBoatsAndSterns(Harness& h, const Config& base, const std::wstring& out
                                  true,
                                  {40, -4, water_checks::kBasinFloorZ},
                                  {80, 4, 3}};
+    ReflectedThing slanted = stern;
+    slanted.claim = "seen askew, the water under a stern shows no lines of sky";
+    slanted.image = L"water-stern-askew";
+    slanted.waterHalfWidth = 8.5f;
+    for (const float side : {-22.0f, -14.0f, 14.0f, 22.0f})
+    {
+        slanted.target = {40, side, 4};
+        CheckWhereAThingIsReflected(h, base, outDir, slanted);
+    }
     CheckWhereAThingIsReflected(h, base, outDir, stern);
     CheckWhereAThingIsReflected(h, base, outDir, hull);
 }
