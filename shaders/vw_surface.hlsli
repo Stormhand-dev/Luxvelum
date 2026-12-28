@@ -28,6 +28,9 @@ static const float kWakeDetailFadeTexels = 4;
 static const float2 kWakeFoamAndAir = float2(1, 0.5);
 static const float kLeastReliefRise = 0.15;
 static const float kMostRelief = 1.5;
+static const float kCrestPerDepth = 0.5;
+static const float kTroughPerDepth = 0.5;
+static const float kShoreTrough = 0.12;
 static const int kReliefSteps = 2;
 
 struct WaterPixel
@@ -233,8 +236,8 @@ ShipWake ShipWakeAt(WaterPixel w)
         {
             float step = WakeTexelUv();
             float2 here = WakeHeightAndFoam(uv);
-            float dx = WakeHeightAndFoam(uv + float2(step, 0)).x - here.x;
-            float dy = WakeHeightAndFoam(uv + float2(0, step)).x - here.x;
+            float dx = (WakeHeightAndFoam(uv + float2(step, 0)).x - WakeHeightAndFoam(uv - float2(step, 0)).x) / 2;
+            float dy = (WakeHeightAndFoam(uv + float2(0, step)).x - WakeHeightAndFoam(uv - float2(0, step)).x) / 2;
             float footprintTexels = max(length(w.footprintX), length(w.footprintY)) * WakeInverseExtent() / step;
             float detail = saturate(1 - (footprintTexels - kWakeFullDetailTexels) / kWakeDetailFadeTexels);
             wake.slope = float2(dx, dy) * rsqrt((1 + dx * dx) * (1 + dy * dy)) * kRippleSlopeScale * WakeGain() *
@@ -276,10 +279,11 @@ void RaiseSurface(inout WaterPixel w, inout WaterFlow flow)
     {
         float rise = max(w.toCamera.z, kLeastReliefRise);
         float4 weight = TileWeights(w.columnDepth);
+        float lowest = -min(kMostRelief, kTroughPerDepth * w.columnDepth + kShoreTrough);
+        float highest = min(kMostRelief, kCrestPerDepth * w.columnDepth);
         float height = 0;
         [unroll] for (int i = 0; i < kReliefSteps; ++i)
-            height = clamp(relief * FlowingWaveHeight(flow, w.toCamera.xy * height / rise, weight), -kMostRelief,
-                           kMostRelief);
+            height = clamp(relief * FlowingWaveHeight(flow, w.toCamera.xy * height / rise, weight), lowest, highest);
         float2 offset = w.toCamera.xy * height / rise;
         float nearer = height / rise;
         w.waterZ -= nearer * w.waterZ / max(w.cameraDistance, kMinFoamFade);

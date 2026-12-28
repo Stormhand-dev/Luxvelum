@@ -21,11 +21,13 @@ struct WaterRippleGrid
     float texelYards = kWaterRippleTexelYards;
     float damping = 0.97f;
     float foamKept = 0.0f;
+    float tension = 0.0f;
+    float viscosity = 0.0f;
     int texelsLow = kWaterRippleTexelsLow;
     int texels = kWaterRippleTexels;
 };
 
-constexpr WaterRippleGrid kShipWakeGrid = {0.5f, 0.99f, 0.994f, 1024, 1024};
+constexpr WaterRippleGrid kShipWakeGrid = {0.5f, 0.985f, 0.994f, 0.35f, 0.25f, 1024, 1024};
 
 enum class WaterRippleFault
 {

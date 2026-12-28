@@ -362,7 +362,7 @@ uint32_t WaterRipples::UploadDisturbances(IDirect3DDevice9* dev, WindowShift shi
     const float step[4] = {static_cast<float>(shift.x), static_cast<float>(shift.y), 1.0f / m_texels,
                            static_cast<float>(used)};
     dev->SetPixelShaderConstantF(kStepConstant, step, 1);
-    const float memory[4] = {m_grid.damping, m_grid.foamKept, 0.0f, 0.0f};
+    const float memory[4] = {m_grid.damping, m_grid.foamKept, m_grid.tension, m_grid.viscosity};
     dev->SetPixelShaderConstantF(kMemoryConstant, memory, 1);
     if (used)
     {

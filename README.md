@@ -717,21 +717,26 @@ their depth); units take their places first. With `WaterClientSplashes=0`, while
 DLL holds the client's `waterRipples` value at 0, so its `splash.blp` and `wake.blp` sprites stop, and puts the value
 back when the hold ends.
 
-**Ship wakes.** A second map of the same recurrence, 1024² texels of 0.5 yd, holds the wakes of ships. Its waves run at
-`0.5·√½·30 = 10.6` yd/s, so a ship at 30 yd/s drags a V of about 21 degrees to each side; the damping is 0.99 a step,
-and a third channel holds foam that fades by 0.6% a step. Each frame the DLL reads the client's transports: the list
-head `0xADB754` and link offset `0xADB74C` (`0x74B6E4`, `0x74B71B`), the behaviour object at `+0x1A0`, whose table
-`0xA348C0` marks a ship or zeppelin (`0x7141E1`), its speed at `+0x2C` (`0x70C5EA`) and its placement at `+0x10`, with
-the matrix at `+0x70` (`0x7B67CE`) and the map object at `+0xF4`. The hull is cut once where the sea, at height 0, meets
-the triangles of the object's groups (`0x7AF74D`, `0x7D7F76` to `0x7D7FA0`), in twelve sections along its length, so a
-bowsprit or a sail makes no wave and a zeppelin none at all. Each pair of sections presses the map down as the footprint
-of a unit does. The water shader reads the map in the river flow's sampler, for the ocean class only, which gives up
-the flow while a ship is near.
+**Ship wakes.** A second map, 1024² texels of 0.5 yd, holds the wakes of ships. The recurrence above has no term for the
+texel itself, so its two interleaved grids drift apart; on this map, whose texels are large on the screen, they showed
+as a chequered pattern behind the ship (owner's screenshots of 2026-12-28). It therefore runs the plain wave equation,
+`next = 0.999·C + 0.985·v + 0.35·(L + D + R + U − 4·C)`, with `v` the height's change, mixed by a quarter with that of
+its neighbours, and the shader takes central differences. Its waves run at `0.5·√0.35·30 = 8.9` yd/s, so a ship at 30
+yd/s drags a V of about 17 degrees to each side. A third channel holds foam that fades by 0.6% a step. Each frame the
+DLL reads the client's transports: the list head `0xADB754` and link offset `0xADB74C` (`0x74B6E4`, `0x74B71B`), the
+behaviour object at `+0x1A0`, whose table `0xA348C0` marks a ship or zeppelin (`0x7141E1`), its speed at `+0x2C`
+(`0x70C5EA`) and its placement at `+0x10`, with the matrix at `+0x70` (`0x7B67CE`) and the map object at `+0xF4`. The
+hull is cut once where the sea, at height 0, meets the triangles of the object's groups (`0x7AF74D`, `0x7D7F76` to
+`0x7D7FA0`), in twelve sections along its length, so a bowsprit or a sail makes no wave and a zeppelin none at all. Each
+pair of sections presses the map down as the footprint of a unit does. The water shader reads the map in the river
+flow's sampler, for the ocean class only, which gives up the flow while a ship is near.
 
 **Waves with relief.** The surface stays the client's flat polygon. The shader finds the height of the waves where the
 view ray meets it, in two steps, and shades the point the ray would hit on the raised surface, at most 1.5 yd up or
 down, with its own depth, so crests hide troughs and the line where the water meets a shore or a pole moves with the
-waves (`WaterRelief`). The relief fades with the waves' height detail, and outlines against the sky stay straight.
+waves (`WaterRelief`). A crest rises by half the water's depth at most and a trough falls by half of it and 0.12 yd,
+since a crest higher than the shallow water ended in a hard cut along the edge of the client's polygon (owner's
+screenshot of 2026-12-28). The relief fades with the waves' height detail, and outlines against the sky stay straight.
 
 **Blurred reflections.** The copy of the scene holds up to six levels, each half the size of the one before. A
 reflection of the screen reads the level that spans `roughness² · (1 − waterZ/hitZ)` of the view, the roughness being
@@ -750,7 +755,8 @@ after a jump. It lies below the scene in the copy's first level, since the water
 shader is known by what it does: it samples once, multiplies by the vertex light and blends with the fog colour `c4` by
 the vertex fog, in four instructions. `LavaMotion` draws those surfaces with a shader that lets two copies of the
 picture drift apart and fade into each other, bent by the picture itself at a larger scale, and makes large areas and
-the hottest parts glow unevenly. The client's texture, light, fog and geometry stay.
+the hottest parts glow unevenly. The darkest crust is lifted to 65% of the picture's mean brightness: in test.7 it was
+darkened with the cool areas and pulsed as black spots. The client's texture, light, fog and geometry stay.
 
 **Antialiasing.** D3D9 textures cannot be multisampled, so with the game's Multisampling option the depth the
 passes read is a copy. `CheckDeviceMultiSampleType` offers the game's sample counts only while `Multisampling=1`

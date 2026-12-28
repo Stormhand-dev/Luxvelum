@@ -8,6 +8,7 @@ constexpr float kDeck = 5.0f;
 constexpr float kHullLength = 58.0f;
 constexpr float kHullHalfBeam = 6.0f;
 constexpr float kSailingSpeed = 25.0f;
+constexpr double kMostWaveSpeckle = 0.03;
 
 void AddBoxSides(HullOutlineBuilder& builder, float x0, float x1, float halfBeam, float z0, float z1)
 {
@@ -96,6 +97,21 @@ double ShareAbove(const Image& image, int level)
     return static_cast<double>(above) / (static_cast<double>(image.w) * image.h);
 }
 
+double Speckle(const Image& image)
+{
+    double sum = 0.0;
+    size_t counted = 0;
+    for (UINT y = image.h / 4; y + 1 < image.h; ++y)
+        for (UINT x = 1; x + 1 < image.w; ++x)
+            for (int channel = 0; channel < 3; ++channel)
+            {
+                const int here = image.At(x, y)[channel];
+                sum += std::abs(2 * here - image.At(x - 1, y)[channel] - image.At(x + 1, y)[channel]);
+                ++counted;
+            }
+    return sum / static_cast<double>(counted);
+}
+
 void CheckAShipLeavesAWakeOnTheSea(Harness& h, const std::wstring& outDir, const std::string& waterDataPath)
 {
     using namespace water_checks;
@@ -114,6 +130,7 @@ void CheckAShipLeavesAWakeOnTheSea(Harness& h, const std::wstring& outDir, const
     WaterFrame frame;
     frame.strips = sea;
     double foam[2] = {};
+    double speckle[2] = {};
     bool drawn = vf_test_load_water_data(waterDataPath.c_str()) != 0;
     for (int sails = 0; sails < 2; ++sails)
     {
@@ -134,12 +151,21 @@ void CheckAShipLeavesAWakeOnTheSea(Harness& h, const std::wstring& outDir, const
         }
         foam[sails] = ShareAbove(result.image, kFoamLevel);
         SaveImage(outDir, sails ? L"ship-wake-foam" : L"ship-wake-none", result.image);
+        Config normals = cfg;
+        normals.waterDebugView = 1;
+        vf_test_set_config(&normals);
+        const WaterFrameResult bent = client.Render(frame);
+        speckle[sails] = Speckle(bent.image);
+        SaveImage(outDir, sails ? L"ship-wake-normals" : L"ship-wake-calm-normals", bent.image);
     }
     vf_test_set_config(&saved);
     vf_test_set_water_seconds(kRealTime);
     std::printf("     foam on %.2f%% of the view without a ship and %.2f%% behind one sailing at 25 yd/s for 3 s\n",
                 100.0 * foam[0], 100.0 * foam[1]);
+    std::printf("     normals from pixel to pixel: %.3f/255 on calm water, %.3f/255 with the ship's waves\n", speckle[0],
+                speckle[1]);
     Check(drawn && foam[1] > foam[0] + 0.01, "a sailing ship leaves a trail of foam on the sea");
+    Check(speckle[1] < speckle[0] + kMostWaveSpeckle, "the waves of a ship are smooth, without the grid of their map");
 }
 
 void CheckShipWakes()

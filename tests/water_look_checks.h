@@ -14,6 +14,7 @@ using water_checks::WaterView;
 
 constexpr int kReflectionView = 4;
 constexpr double kStillSeconds = 12.5;
+constexpr int kMostEdgeStep = 6;
 
 size_t HardEdges(const Image& image)
 {
@@ -140,6 +141,61 @@ void CheckWavesStandOutOfTheSurface(Harness& h, const Config& base, const std::w
           "waves stand out of the surface with WaterRelief and leave its brightness alone");
 }
 
+int LargestStepAtTheEdge(const Image& mask, const Image& water, const Image& ground)
+{
+    int largest = 0;
+    for (UINT y = 1; y + 1 < mask.h; ++y)
+        for (UINT x = 1; x + 1 < mask.w; ++x)
+        {
+            const bool atTheEdge = !water_checks::IsMaskPixel(mask, x - 1, y) ||
+                                   !water_checks::IsMaskPixel(mask, x + 1, y) ||
+                                   !water_checks::IsMaskPixel(mask, x, y - 1) ||
+                                   !water_checks::IsMaskPixel(mask, x, y + 1);
+            if (water_checks::IsMaskPixel(mask, x, y) && atTheEdge)
+                largest = (std::max)(largest, water_checks::ChannelDifference(water.At(x, y), ground.At(x, y)));
+        }
+    return largest;
+}
+
+void CheckReliefLeavesNoCutsAtTheShore(Harness& h, const Config& base, const std::wstring& outDir)
+{
+    constexpr double kMoments[] = {12.5, 14.2, 16.1};
+    Config cfg = WaterConfig(base);
+    cfg.waterWaves = 2.0f;
+    cfg.waterWind = 6.0f;
+    BasinClient client(h, MakeWaterView({372, 0, 5}, {404, 3, 0}));
+    WaterFrame bare;
+    bare.stripCount = 0;
+    bare.otherPass = false;
+    WaterFrame shaded;
+    shaded.otherPass = false;
+    WaterFrame marked = shaded;
+    marked.calls = water_checks::WaterCalls::None;
+    marked.opaqueMask = true;
+    vf_test_set_config(&cfg);
+    const Image ground = client.Render(bare).image;
+    const Image mask = client.Render(marked).image;
+    int steps[2] = {};
+    bool drawn = true;
+    for (int raised = 0; raised < 2; ++raised)
+        for (double moment : kMoments)
+        {
+            cfg.waterRelief = raised ? 1.0f : 0.0f;
+            vf_test_set_config(&cfg);
+            vf_test_set_water_seconds(moment);
+            const WaterFrameResult result = client.Render(shaded);
+            drawn = drawn && result.began;
+            steps[raised] = (std::max)(steps[raised], LargestStepAtTheEdge(mask, result.image, ground));
+            SaveImage(outDir, raised ? L"water-shore-relief" : L"water-shore-flat", result.image);
+        }
+    vf_test_set_water_seconds(kStillSeconds);
+    std::printf("     at the shore the water's last pixels differ from the ground by up to %d/255 without relief and "
+                "%d/255 with it\n",
+                steps[0], steps[1]);
+    Check(drawn && steps[1] <= steps[0] + kMostEdgeStep,
+          "waves with relief end at the shore without a cut, as the flat surface does");
+}
+
 void CheckWaterLook(Harness& h, const std::wstring& outDir, const std::string& waterDataPath)
 {
     Check(vf_test_load_water_data(waterDataPath.c_str()) != 0, "the converted water data loads for the water's look");
@@ -149,6 +205,7 @@ void CheckWaterLook(Harness& h, const std::wstring& outDir, const std::string& w
     CheckReflectionsBlurWithTheWaves(h, base, outDir);
     CheckTheWaterRemembersWhatLeftTheScreen(h, base, outDir);
     CheckWavesStandOutOfTheSurface(h, base, outDir);
+    CheckReliefLeavesNoCutsAtTheShore(h, base, outDir);
     vf_test_set_config(&base);
     vf_test_set_water_seconds(water_checks::kRealTime);
 }

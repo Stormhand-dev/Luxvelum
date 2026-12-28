@@ -10,6 +10,7 @@ constexpr float kHullPressesTo = -0.6f;
 constexpr float kHullFoam = 0.9f;
 constexpr float kFootprintEdge = 0.5f;
 constexpr float kNarrowestSection = 0.5f;
+constexpr float kLeastPressRadius = 3.0f;
 }
 
 float ShipWakeShare(float speed)
@@ -34,7 +35,7 @@ uint32_t ShipWakeDisturbances(const WaterShipFrame& frame, WaterRippleDisturbanc
             hull = {};
             std::copy_n(ship.sections[section], 2, hull.from);
             std::copy_n(ship.sections[section + 1], 2, hull.to);
-            hull.radius = halfBeam / kFootprintEdge;
+            hull.radius = std::max(halfBeam / kFootprintEdge, kLeastPressRadius);
             hull.amplitude = kHullPressesTo * share;
             hull.held = true;
             hull.foam = kHullFoam * share;

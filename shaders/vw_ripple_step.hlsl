@@ -9,6 +9,7 @@ static const int kMaxDisturbances = 48;
 static const float kEdgeRampPerUv = 16;
 static const float kNeighbourWeight = 0.5;
 static const float kFoamSpread = 0.15;
+static const float kLevelKept = 0.999;
 static const float kFootprintCore = 0.20;
 static const float kFootprintRim = 0.79;
 
@@ -37,6 +38,16 @@ float FoamKept()
     return cRippleMemory.y;
 }
 
+float Tension()
+{
+    return cRippleMemory.z;
+}
+
+float Viscosity()
+{
+    return cRippleMemory.w;
+}
+
 float3 State(float2 uv)
 {
     return tex2Dlod(sRippleState, float4(uv, 0, 0)).rgb;
@@ -52,10 +63,15 @@ float3 Propagate(float2 uv)
 {
     float texel = InverseTexels();
     float3 centre = State(uv);
-    float2 around = State(uv - float2(texel, 0)).rb + State(uv - float2(0, texel)).rb +
-                    State(uv + float2(texel, 0)).rb + State(uv + float2(0, texel)).rb;
-    float next = Damping() * EdgeRamp(uv) * (kNeighbourWeight * around.x - centre.g);
-    return float3(next, centre.r, FoamKept() * lerp(centre.b, around.y / 4, kFoamSpread));
+    float3 around = State(uv - float2(texel, 0)) + State(uv - float2(0, texel)) + State(uv + float2(texel, 0)) +
+                    State(uv + float2(0, texel));
+    float next = Damping() * EdgeRamp(uv) * (kNeighbourWeight * around.r - centre.g);
+    [branch] if (Tension() > 0)
+    {
+        float velocity = lerp(centre.r - centre.g, (around.r - around.g) / 4, Viscosity());
+        next = EdgeRamp(uv) * (kLevelKept * centre.r + Damping() * velocity + Tension() * (around.r - 4 * centre.r));
+    }
+    return float3(next, centre.r, FoamKept() * lerp(centre.b, around.b / 4, kFoamSpread));
 }
 
 float SegmentDistance(float2 p, float2 from, float2 to)
