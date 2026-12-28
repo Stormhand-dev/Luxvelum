@@ -57,24 +57,7 @@ float3 DebugColour(WaterPixel w, WaterFlow flow, float3 N, float4 foamAlbedo, fl
     return FlowColour(w, flow);
 }
 
-#if MIRRORED
-float3 Reflected(WaterPixel w, float2 pixel, float3 R, float spread)
-{
-    MirroredSight mirrored = SeeInTheMirror(w, R, spread);
-    float2 hitUv;
-    float onScreen = TraceModels(w, pixel, R, hitUv);
-    [branch] if (onScreen > 0)
-        onScreen *= ScreenOverMirror(w, mirrored, hitUv);
-    float3 seen = 0;
-    [branch] if (onScreen > 0)
-        seen = FoggedScreenReflection(w, R, spread, hitUv);
-    float3 behind = 0;
-    [branch] if (onScreen < 1 && mirrored.share < 1)
-        behind = SkyReflection(w, R);
-    return lerp(lerp(behind, mirrored.colour, mirrored.share), seen, onScreen);
-}
-#else
-float3 Reflected(WaterPixel w, float2 pixel, float3 R, float spread)
+float3 ReflectedFromTheScreen(WaterPixel w, float2 pixel, float3 R, float spread)
 {
     float2 hitUv;
     float onScreen = TraceScreenReflection(w, pixel, R, hitUv);
@@ -85,6 +68,46 @@ float3 Reflected(WaterPixel w, float2 pixel, float3 R, float spread)
     [branch] if (onScreen > 0)
         seen = FoggedScreenReflection(w, R, spread, hitUv);
     return lerp(sky, seen, onScreen);
+}
+
+#if MIRRORED
+float3 FarReflection(WaterPixel w, float3 R, float spread)
+{
+    float2 farUv;
+    float onScreen = FarSightOnScreen(R, farUv);
+    float3 remembered = 0;
+    float3 seen = 0;
+    [branch] if (onScreen < 1)
+        remembered = SkyReflection(w, R);
+    [branch] if (onScreen > 0)
+        seen = FoggedScreenReflection(w, R, spread, farUv);
+    return lerp(remembered, seen, onScreen);
+}
+
+float3 ReflectedFromTheMirror(WaterPixel w, float3 R, float spread)
+{
+    MirroredSight mirrored = SeeInTheMirror(w, R, spread);
+    float3 behind = 0;
+    [branch] if (mirrored.share < 1)
+        behind = FarReflection(w, R, spread);
+    return lerp(behind, mirrored.colour, mirrored.share);
+}
+
+float3 Reflected(WaterPixel w, float2 pixel, float3 R, float spread)
+{
+    float onThePlane = MirrorShare(w.position.z);
+    float3 screen = 0;
+    float3 mirrored = 0;
+    [branch] if (onThePlane < 1)
+        screen = ReflectedFromTheScreen(w, pixel, R, spread);
+    [branch] if (onThePlane > 0)
+        mirrored = ReflectedFromTheMirror(w, R, spread);
+    return lerp(screen, mirrored, onThePlane);
+}
+#else
+float3 Reflected(WaterPixel w, float2 pixel, float3 R, float spread)
+{
+    return ReflectedFromTheScreen(w, pixel, R, spread);
 }
 #endif
 

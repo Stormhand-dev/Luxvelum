@@ -564,10 +564,7 @@ ULONG References(IUnknown* object)
 class BasinClient
 {
 public:
-    BasinClient(Harness& h, const WaterView& v)
-        : m_h(h), m_v(v), m_scene(BuildBasinScene()), m_mirroredScene(m_scene)
-    {
-    }
+    BasinClient(Harness& h, const WaterView& v) : m_h(h), m_v(v), m_scene(BuildBasinScene()) {}
 
     WaterFrameResult Render(const WaterFrame& frame)
     {
@@ -655,9 +652,8 @@ public:
     void UseScene(std::vector<SceneVertex> scene)
     {
         m_scene = std::move(scene);
-        m_mirroredScene = m_scene;
     }
-    void UseMirroredScene(std::vector<SceneVertex> scene) { m_mirroredScene = std::move(scene); }
+    void UseMirroredModels(std::vector<SceneVertex> models) { m_mirroredModels = std::move(models); }
 
 private:
     void BeginClientFrame()
@@ -696,9 +692,17 @@ private:
         }
         const float aboveTheWater[4] = {0.0f, 0.0f, 1.0f, m_v.eye.z - surface + 0.05f};
         dev->SetClipPlane(5, aboveTheWater);
-        DrawSceneThrough(m_mirroredScene, mirrored.view, mirrored.projection);
+        DrawSceneThrough(m_scene, mirrored.view, mirrored.projection);
         dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
         vf_test_water_end_mirror();
+        float behindTheView[16];
+        if (!m_mirroredModels.empty() && MirrorBehindTheView(m_v.view, mirrored, behindTheView) &&
+            vf_test_water_continue_mirror())
+        {
+            dev->SetClipPlane(5, aboveTheWater);
+            DrawSceneThrough(m_mirroredModels, m_v.view, behindTheView);
+            vf_test_water_end_mirror();
+        }
         dev->SetTransform(D3DTS_VIEW, reinterpret_cast<const D3DMATRIX*>(m_v.view));
         dev->SetTransform(D3DTS_PROJECTION, reinterpret_cast<const D3DMATRIX*>(d3dProj));
         WaterSentinel after;
@@ -874,7 +878,7 @@ private:
     Harness& m_h;
     WaterView m_v;
     std::vector<SceneVertex> m_scene;
-    std::vector<SceneVertex> m_mirroredScene;
+    std::vector<SceneVertex> m_mirroredModels;
 };
 
 void Set4(float (&v)[4], float x, float y, float z, float w)

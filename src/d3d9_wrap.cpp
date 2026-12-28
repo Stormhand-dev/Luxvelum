@@ -179,6 +179,7 @@ public:
     const WaterRenderer& Water() const { return m_water; }
     void StartWaterFrame() { m_water.StartFrame(); }
     bool BeginWaterMirror(const MirrorView& view) { return FogActive() && m_water.BeginMirror(m_real, view); }
+    bool ContinueWaterMirror() { return FogActive() && m_water.ContinueMirror(m_real); }
     void EndWaterMirror() { m_water.EndMirror(m_real); }
     bool KeepWaterGroundDepth() { return FogActive() && m_water.KeepGroundDepth(m_real, Depth()); }
     bool Grade(const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass, const char** skip);
@@ -348,8 +349,7 @@ public:
     {
         if (!v || !m_water.Mirror().Drawing())
             return m_real->SetViewport(v);
-        m_water.Mirror().SetClientViewport(*v);
-        return D3D_OK;
+        return m_water.Mirror().SetClientViewport(m_real, *v);
     }
     HRESULT STDMETHODCALLTYPE GetViewport(D3DVIEWPORT9* v) override { return m_real->GetViewport(v); }
     HRESULT STDMETHODCALLTYPE SetMaterial(const D3DMATERIAL9* m) override { return m_real->SetMaterial(m); }
@@ -1662,6 +1662,11 @@ void StartWaterFrame(FogDevice* device)
 bool BeginWaterMirror(FogDevice* device, const MirrorView& view)
 {
     return device && device->BeginWaterMirror(view);
+}
+
+bool ContinueWaterMirror(FogDevice* device)
+{
+    return device && device->ContinueWaterMirror();
 }
 
 void EndWaterMirror(FogDevice* device)

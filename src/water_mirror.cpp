@@ -186,6 +186,17 @@ bool MirrorViewDirection(const float* cameraRelativeView, const float* mirroredV
     return true;
 }
 
+bool MirrorBehindTheView(const float* cameraRelativeView, const MirrorView& mirrored, float* projection)
+{
+    double toMirrored[16];
+    if (!FromMirroredToClientView(mirrored.view, cameraRelativeView, toMirrored))
+        return false;
+    float fromView[16];
+    std::copy_n(toMirrored, 16, fromView);
+    Multiply(fromView, mirrored.projection, projection);
+    return true;
+}
+
 WaterMirror::~WaterMirror()
 {
     Release();
@@ -226,11 +237,21 @@ bool WaterMirror::Prepare(IDirect3DDevice9* dev, UINT width, UINT height)
     return true;
 }
 
-bool WaterMirror::Begin(IDirect3DDevice9* dev, UINT width, UINT height, const MirrorView& view)
+HRESULT WaterMirror::UseClientDepths(IDirect3DDevice9* dev)
 {
-    m_drawn = false;
-    if (m_drawing || !Prepare(dev, width, height))
-        return false;
+    const D3DVIEWPORT9 whole = {0, 0, m_width, m_height, m_clientViewport.MinZ, m_clientViewport.MaxZ};
+    m_depths = {whole.MinZ, whole.MaxZ - whole.MinZ};
+    return dev->SetViewport(&whole);
+}
+
+HRESULT WaterMirror::SetClientViewport(IDirect3DDevice9* dev, const D3DVIEWPORT9& viewport)
+{
+    m_clientViewport = viewport;
+    return UseClientDepths(dev);
+}
+
+bool WaterMirror::Bind(IDirect3DDevice9* dev)
+{
     IDirect3DSurface9* colour = nullptr;
     IDirect3DSurface9* depth = nullptr;
     m_colour->GetSurfaceLevel(0, &colour);
@@ -242,9 +263,8 @@ bool WaterMirror::Begin(IDirect3DDevice9* dev, UINT width, UINT height, const Mi
     dev->GetRenderState(D3DRS_CLIPPLANEENABLE, &m_clientClipPlanes);
     dev->GetRenderState(D3DRS_SCISSORTESTENABLE, &m_clientScissor);
     dev->SetDepthStencilSurface(nullptr);
-    const D3DVIEWPORT9 whole = {0, 0, width, height, 0.0f, 1.0f};
     const bool bound = colour && depth && m_clientColour && SUCCEEDED(dev->SetRenderTarget(0, colour)) &&
-                       SUCCEEDED(dev->SetDepthStencilSurface(depth)) && SUCCEEDED(dev->SetViewport(&whole));
+                       SUCCEEDED(dev->SetDepthStencilSurface(depth)) && SUCCEEDED(UseClientDepths(dev));
     SafeRelease(colour);
     SafeRelease(depth);
     if (!bound)
@@ -253,12 +273,26 @@ bool WaterMirror::Begin(IDirect3DDevice9* dev, UINT width, UINT height, const Mi
         return false;
     }
     dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
-    dev->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0);
-    dev->SetClipPlane(kMirrorClipPlane, view.clipPlane);
+    dev->SetClipPlane(kMirrorClipPlane, m_waterClipPlane);
     dev->SetRenderState(D3DRS_CLIPPLANEENABLE, m_clientClipPlanes | (1u << kMirrorClipPlane));
-    m_planeHeight = view.planeHeight;
     m_drawing = true;
     return true;
+}
+
+bool WaterMirror::Begin(IDirect3DDevice9* dev, UINT width, UINT height, const MirrorView& view)
+{
+    m_drawn = false;
+    std::copy_n(view.clipPlane, 4, m_waterClipPlane);
+    m_planeHeight = view.planeHeight;
+    if (m_drawing || !Prepare(dev, width, height) || !Bind(dev))
+        return false;
+    dev->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0);
+    return true;
+}
+
+bool WaterMirror::Continue(IDirect3DDevice9* dev)
+{
+    return m_drawn && !m_drawing && Bind(dev);
 }
 
 DWORD WaterMirror::ClipPlanesWith(DWORD clientPlanes)

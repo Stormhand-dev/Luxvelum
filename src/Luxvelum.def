@@ -27,6 +27,7 @@ EXPORTS
     vf_test_water_end
     vf_test_water_start_frame
     vf_test_water_begin_mirror
+    vf_test_water_continue_mirror
     vf_test_water_end_mirror
     vf_test_water_mirror_shaded
     vf_test_water_keep_ground_depth

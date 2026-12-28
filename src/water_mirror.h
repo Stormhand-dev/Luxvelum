@@ -43,12 +43,21 @@ bool MirrorShadowRows(const float* cameraRelativeView, const float* mirroredView
 bool MirrorViewDirection(const float* cameraRelativeView, const float* mirroredView, const float* direction,
                          float* out);
 
+bool MirrorBehindTheView(const float* cameraRelativeView, const MirrorView& mirrored, float* projection);
+
+struct DepthSpan
+{
+    float nearest = 0.0f;
+    float extent = 1.0f;
+};
+
 class WaterMirror
 {
 public:
     ~WaterMirror();
 
     bool Begin(IDirect3DDevice9* dev, UINT width, UINT height, const MirrorView& view);
+    bool Continue(IDirect3DDevice9* dev);
     void End(IDirect3DDevice9* dev);
     void Forget() { m_drawn = false; }
     void Release();
@@ -58,11 +67,14 @@ public:
     float PlaneHeight() const { return m_planeHeight; }
     IDirect3DTexture9* Colour() const { return m_colour; }
     IDirect3DTexture9* Depth() const { return m_depth; }
-    void SetClientViewport(const D3DVIEWPORT9& viewport) { m_clientViewport = viewport; }
+    DepthSpan Depths() const { return m_depths; }
+    HRESULT SetClientViewport(IDirect3DDevice9* dev, const D3DVIEWPORT9& viewport);
     DWORD ClipPlanesWith(DWORD clientPlanes);
 
 private:
     bool Prepare(IDirect3DDevice9* dev, UINT width, UINT height);
+    bool Bind(IDirect3DDevice9* dev);
+    HRESULT UseClientDepths(IDirect3DDevice9* dev);
     void RestoreTargets(IDirect3DDevice9* dev);
 
     IDirect3DTexture9* m_colour = nullptr;
@@ -71,6 +83,8 @@ private:
     IDirect3DSurface9* m_clientDepth = nullptr;
     D3DVIEWPORT9 m_clientViewport = {};
     float m_clientClipPlane[4] = {};
+    float m_waterClipPlane[4] = {};
+    DepthSpan m_depths;
     DWORD m_clientClipPlanes = 0;
     DWORD m_clientScissor = FALSE;
     UINT m_width = 0;

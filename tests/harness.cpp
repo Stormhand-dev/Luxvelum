@@ -106,6 +106,7 @@ extern "C" __declspec(dllimport) void __cdecl vf_test_water_untag();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_end(const char**);
 extern "C" __declspec(dllimport) void __cdecl vf_test_water_start_frame();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_begin_mirror(const MirrorView*);
+extern "C" __declspec(dllimport) int __cdecl vf_test_water_continue_mirror();
 extern "C" __declspec(dllimport) void __cdecl vf_test_water_end_mirror();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_mirror_shaded();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_keep_ground_depth();

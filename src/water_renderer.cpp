@@ -37,6 +37,7 @@ constexpr UINT kWaterPixelConstants = 100;
 constexpr DWORD kWaterSamplerStages = 16;
 constexpr UINT kCommonConstants = 9;
 constexpr UINT kShadingFirstConstant = 9;
+constexpr UINT kMirrorDepthConstant = 10;
 constexpr UINT kDepthDecodeConstant = 33;
 constexpr DWORD kMaxRenderTargets = 4;
 constexpr DWORD kSceneColourStage = 0;
@@ -542,6 +543,7 @@ void WaterRenderer::ReleaseDefaultPool()
     m_gpuTimer.Release();
     m_groundDepthTimer.Release();
     m_mirrorTimer.Release();
+    m_modelMirrorTimer.Release();
     m_mirror.Release();
     m_mirrorPlaced = false;
     m_groundDepthKept = false;
@@ -1272,10 +1274,20 @@ bool WaterRenderer::BeginMirror(IDirect3DDevice9* dev, const MirrorView& view)
     return false;
 }
 
+bool WaterRenderer::ContinueMirror(IDirect3DDevice9* dev)
+{
+    if (m_armed || dev->TestCooperativeLevel() != D3D_OK || !m_mirror.Continue(dev))
+        return false;
+    if (LogEnabled(LogLevel::Info))
+        m_modelMirrorTimer.Begin(dev);
+    return true;
+}
+
 void WaterRenderer::EndMirror(IDirect3DDevice9* dev)
 {
     m_mirror.End(dev);
     m_mirrorTimer.End();
+    m_modelMirrorTimer.End();
 }
 
 bool WaterRenderer::PlaceMirror(IDirect3DDevice9* dev)
@@ -1291,6 +1303,11 @@ bool WaterRenderer::PlaceMirror(IDirect3DDevice9* dev)
     const Float4 placement = {static_cast<float>(MirrorFirstRow()), static_cast<float>(MirrorColumns()),
                               1.0f / static_cast<float>(MirrorColumns()), 1.0f / static_cast<float>(MirrorRows())};
     dev->SetPixelShaderConstantF(kShadingFirstConstant, &placement.x, 1);
+    const DepthSpan mirrored = m_mirror.Depths();
+    const DepthSpan client = {m_in.viewport.MinZ, m_in.viewport.MaxZ - m_in.viewport.MinZ};
+    const float scale = mirrored.extent > 0.0f ? client.extent / mirrored.extent : 1.0f;
+    const Float4 toClientDepth = {scale, client.nearest - mirrored.nearest * scale, 0.0f, 0.0f};
+    dev->SetPixelShaderConstantF(kMirrorDepthConstant, &toClientDepth.x, 1);
     BindSampler(dev, 0, m_mirror.Colour(), D3DTADDRESS_CLAMP, D3DTEXF_POINT, D3DTEXF_NONE);
     BindPointSampler(dev, 1, m_mirror.Depth(), D3DTADDRESS_CLAMP);
     DrawFullscreenTriangle(dev);
@@ -2359,6 +2376,11 @@ void WaterRenderer::LogSummaryWhenDue(IDirect3DDevice9* dev)
         DescribeGpuTime(m_mirrorTimer, dev, mirror, sizeof(mirror));
     if (mirror[0])
         VF_LOG_INFO("  %s, water at %.2f yd mirrored", mirror, m_mirror.PlaneHeight());
+    char models[kSummaryTextSize] = {};
+    if (m_mirrorPlaced)
+        DescribeGpuTime(m_modelMirrorTimer, dev, models, sizeof(models));
+    if (models[0])
+        VF_LOG_INFO("  %s", models);
     m_summaryClasses = 0;
     m_summaryRegions = 0;
     m_summaryWaveResolution = 0;

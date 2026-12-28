@@ -118,6 +118,12 @@ void UseCamera(uintptr_t device, const float (&view)[16], const float (&projecti
     reinterpret_cast<PassFn>(kUploadProjection)();
 }
 
+void UseProjection(uintptr_t device, const float (&projection)[16])
+{
+    Store(device + kNativeProjection, projection);
+    reinterpret_cast<PassFn>(kUploadProjection)();
+}
+
 void UseShadowRows(const float (&rows)[kMirrorShadowRows][4], const float (&sunDirection)[3])
 {
     Store(kShadowRowsFromView, rows);
@@ -217,6 +223,25 @@ bool DrawTheWorldThrough(const MirrorView& mirrored)
         KeepVisibleLists({}, false);
         UseShadowRows(client.shadowRows, client.sunDirection);
         UseCamera(client.device, client.view, client.projection);
+    }
+    return true;
+}
+
+bool DrawModelsBehindTheView(const float* projection, DrawClientModelsFn draw, const void* list)
+{
+    SavedClient client;
+    if (!ReadDevice(client))
+        return false;
+    float mirrored[16];
+    std::memcpy(mirrored, projection, sizeof(mirrored));
+    __try
+    {
+        UseProjection(client.device, mirrored);
+        draw(list);
+    }
+    __finally
+    {
+        UseProjection(client.device, client.projection);
     }
     return true;
 }

@@ -1,12 +1,11 @@
 #include "vw_packed_depth.hlsli"
 
-static const int kMirrorNarrowings = 2;
+static const int kMirrorNarrowings = 4;
 static const float kFullMirrorReach = 1;
 static const float kMirrorReach = 2;
 static const float kLeastMirroredViewZ = 0.01;
-static const float kSameSurfaceYards = 0.5;
-static const float kModelThicknessYards = 0.5;
-static const float kModelRelativeThickness = 0.03;
+static const float kNearestFarSight = 150;
+static const float kFullFarSight = 300;
 
 struct MirroredSight
 {
@@ -62,9 +61,6 @@ float3 MirroredPoint(float2 uv, float viewZ)
 MirroredSight SeeInTheMirror(WaterPixel w, float3 R, float spread)
 {
     MirroredSight sight = (MirroredSight)0;
-    sight.share = MirrorShare(w.position.z);
-    [branch] if (sight.share <= 0)
-        return sight;
     float2 uv = w.uv;
     float viewZ = MirroredViewZ(uv);
     float3 reached = MirroredPoint(uv, viewZ);
@@ -75,7 +71,7 @@ MirroredSight SeeInTheMirror(WaterPixel w, float3 R, float spread)
         reached = MirroredPoint(uv, viewZ);
     }
     float4 colour = MirrorColour(uv, max(ReflectionBlurLevel(w, spread, viewZ) - 1, 0));
-    sight.share *= colour.a;
+    sight.share = colour.a;
     sight.distance = distance(reached, w.position);
     [branch] if (colour.a <= 0)
         return sight;
@@ -95,54 +91,14 @@ MirroredSight SeeInTheMirror(WaterPixel w, float3 R, float spread)
     return sight;
 }
 
-float TraceModels(WaterPixel w, float2 pixel, float3 R, out float2 hitUv)
+float FarSightOnScreen(float3 R, out float2 farUv)
 {
-    hitUv = 0;
     float3 viewDirection = WorldToViewDirection(R);
+    farUv = 0;
     [branch] if (viewDirection.z < kMinReflectionViewZ)
         return 0;
-    ReflectionRay ray = ReflectionRayFrom(w, pixel, R, viewDirection);
-    float extent = OnScreenExtent(ray);
-    float nearestReflectedZ = NearestReflectedViewZ(w);
-    float previous = 0;
-    bool wasCovered = false;
-    float2 cover = kNoReflectionHit;
-    [loop] for (int step = 1; step <= kReflectionSteps; ++step)
-    {
-        [branch] if (cover.y == kNoReflectionHit)
-        {
-            float s = extent * step / kReflectionSteps;
-            float sceneZ = CopiedViewDepth(sSceneDepth, RayUv(ray, s));
-            bool covered = RayCovered(ray, s, sceneZ);
-            float thickness = max(kModelThicknessYards, sceneZ * kModelRelativeThickness);
-            bool met = covered && !wasCovered && sceneZ > nearestReflectedZ &&
-                       RayViewZ(ray, previous) < sceneZ + thickness;
-            [flatten] if (met)
-                cover = float2(previous, s);
-            wasCovered = covered;
-            previous = s;
-        }
-    }
-    [branch] if (cover.y == kNoReflectionHit)
-        return 0;
-    hitUv = RayUv(ray, NarrowedTo(ray, cover, true, nearestReflectedZ));
-    return smoothstep(kMinReflectionViewZ, kAwayFromCameraFadeEnd, viewDirection.z) * ScreenEdgeFade(hitUv);
-}
-
-bool InTheMirror(float3 hit)
-{
-    float ownZ = WorldToViewDirection(AcrossTheMirror(hit) - CameraPositionWorld()).z;
-    return MirroredViewZ(MirroredUv(hit)) < ownZ + kSameSurfaceYards + ownZ * kModelRelativeThickness;
-}
-
-float ScreenOverMirror(WaterPixel w, MirroredSight mirrored, float2 hitUv)
-{
-    float hitZ = CopiedViewDepth(sSceneDepth, hitUv);
-    [branch] if (hitZ >= kSkyHitDepthFraction * MaxFogDistance())
-        return 1 - mirrored.share;
-    float2 pixel = ViewportOrigin() + hitUv * ViewportSize();
-    float3 hit = CameraPositionWorld() + ViewToWorldDirection(ViewRayAtUnitDepth(pixel)) * hitZ;
-    [branch] if (InTheMirror(hit))
-        return 1 - MirrorShare(w.position.z);
-    return distance(hit, w.position) < mirrored.distance ? 1 : 1 - mirrored.share;
+    farUv = CopyUv(ViewDirectionToPixel(viewDirection));
+    float sceneZ = CopiedViewDepth(sSceneDepth, saturate(farUv));
+    return smoothstep(kMinReflectionViewZ, kAwayFromCameraFadeEnd, viewDirection.z) * ScreenEdgeFade(farUv) *
+           smoothstep(kNearestFarSight, kFullFarSight, sceneZ);
 }

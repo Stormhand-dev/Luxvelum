@@ -67,6 +67,7 @@ public:
     void StartFrame();
     bool WantsMirror() const;
     bool BeginMirror(IDirect3DDevice9* dev, const MirrorView& view);
+    bool ContinueMirror(IDirect3DDevice9* dev);
     void EndMirror(IDirect3DDevice9* dev);
     WaterMirror& Mirror() { return m_mirror; }
     bool MirrorShaded() const { return m_mirrorPlaced; }
@@ -346,6 +347,7 @@ private:
     GpuTimer m_gpuTimer{"water"};
     GpuTimer m_groundDepthTimer{"water ground depth"};
     GpuTimer m_mirrorTimer{"water mirror"};
+    GpuTimer m_modelMirrorTimer{"water mirror models"};
     double m_summaryStart = -1.0;
     unsigned m_summaryClasses = 0;
     int m_summaryWaveResolution = 0;

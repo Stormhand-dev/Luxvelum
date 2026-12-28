@@ -23,4 +23,6 @@ bool KeepVisibleLists(const ClientCodeView& code, bool keep);
 bool WorldSeenFromOutdoors();
 bool ReadMirrorClient(MirrorClient& out);
 bool DrawTheWorldThrough(const MirrorView& mirrored);
+using DrawClientModelsFn = void (*)(const void* list);
+bool DrawModelsBehindTheView(const float* projection, DrawClientModelsFn draw, const void* list);
 }

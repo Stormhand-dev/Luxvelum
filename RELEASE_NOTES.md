@@ -31,9 +31,9 @@
   relief.
 - **Better reflections.** Reflections blur with distance, and the water keeps reflecting mountains and trees that have
   just left the screen. New settings: Blurred reflections and Reflections remembered.
-- **Mirrored buildings and ships.** The ground, buildings and ships are drawn a second time, mirrored in the water, so
-  you see the underside of piers and the windows of a ship's stern in it. It costs some FPS near water. New setting:
-  Mirrored reflections.
+- **Mirrored reflections.** The ground, buildings, ships, trees and characters are drawn a second time, mirrored in the
+  water, so you see the underside of piers and the windows of a ship's stern in it, and the reflection stays steady as
+  the camera moves. It costs some FPS near water. New setting: Mirrored reflections.
 - **Clean reflections under piers and ships.** Seen from close by, the water under them no longer shows patches of the
   ground or a bright line along their edge, and a ship beside you stays in the water when you look down.
 - **Moving lava.** Lava and slime flow and glow instead of repeating the same picture. New setting: Moving lava.

@@ -60,6 +60,33 @@ MirrorView MirrorOf(const WaterView& view, float surface)
     return mirrored;
 }
 
+WaterView MakeClientDepthView(Vec3 eye, Vec3 at)
+{
+    WaterView view = MakeWaterView(eye, at);
+    view.world.MaxZ = kClientWorldMaxZ;
+    view.in.viewport.MaxZ = kClientWorldMaxZ;
+    return view;
+}
+
+void CheckModelsAreMirroredThroughTheClientsView()
+{
+    const WaterView view = MakeWaterView({0, 0, 9}, {100, 12, 4});
+    const MirrorView mirrored = MirrorOf(view, 0.0f);
+    float behindTheView[16];
+    bool same = MirrorBehindTheView(view.view, mirrored, behindTheView);
+    const float point[4] = {40.0f, -7.0f, -6.0f, 1.0f};
+    float viewSpace[4];
+    float expected[4];
+    float got[4];
+    Transform(point, mirrored.view, viewSpace);
+    Transform(viewSpace, mirrored.projection, expected);
+    Transform(point, view.view, viewSpace);
+    Transform(viewSpace, behindTheView, got);
+    for (int axis = 0; axis < 4; ++axis)
+        same = same && std::fabs(expected[axis] - got[axis]) < 0.01f;
+    Check(same, "a model already in the client's view lands in the mirrored picture where the ground around it does");
+}
+
 void CheckTheMirroredCameraSeesTheReflection()
 {
     const WaterView view = MakeWaterView({0, 0, 9}, {100, 12, 4});
@@ -179,7 +206,7 @@ void CheckTheWaterShowsTheUndersideOfADeck(Harness& h, const Config& base, const
     const wchar_t* const names[] = {L"water-mirror-ahead", L"water-mirror-right", L"water-mirror-down"};
     for (int i = 0; i < 3; ++i)
     {
-        const WaterView view = MakeWaterView({22, 0, 6}, targets[i]);
+        const WaterView view = MakeClientDepthView({22, 0, 6}, targets[i]);
         BasinClient client(h, view);
         std::vector<SceneVertex> scene = BuildBasinScene();
         AddDeck(scene);
@@ -215,15 +242,15 @@ void CheckTheWaterShowsTheUndersideOfADeck(Harness& h, const Config& base, const
     }
 }
 
-void CheckThingsLeftOutOfTheMirrorStillShow(Harness& h, const Config& base, const std::wstring& outDir)
+void CheckModelsJoinTheMirror(Harness& h, const Config& base, const std::wstring& outDir)
 {
-    const WaterView view = MakeWaterView({22, 0, 6}, {48, 0, 0});
+    const WaterView view = MakeClientDepthView({22, 0, 6}, {48, 0, 0});
     BasinClient client(h, view);
-    const std::vector<SceneVertex> bare = BuildBasinScene();
-    std::vector<SceneVertex> scene = bare;
-    AddBox(scene, {44, -3, -1}, {46, 3, 5}, kDeckColour);
+    std::vector<SceneVertex> scene = BuildBasinScene();
     client.UseScene(scene);
-    client.UseMirroredScene(bare);
+    std::vector<SceneVertex> post;
+    AddBox(post, {44, -3, -1}, {46, 3, 5}, kDeckColour);
+    client.UseMirroredModels(post);
     Config cfg = WaterConfig(base);
     cfg.waterDebugView = 4;
     cfg.density = 0.0f;
@@ -251,9 +278,45 @@ void CheckThingsLeftOutOfTheMirrorStillShow(Harness& h, const Config& base, cons
             shown += NearColour(mirrored.image.At(x, y), kDeckColour, 16) ? 1 : 0;
         }
     const double share = considered ? static_cast<double>(shown) / static_cast<double>(considered) : 0.0;
-    std::printf("     %.1f%% of %zu water pixels show a post that only the screen has\n", 100.0 * share, considered);
-    Check(mirrored.mirrored && considered > 500 && share > 0.97,
-          "trees and characters, left out of the mirrored picture, are still reflected from the screen");
+    std::printf("     %.1f%% of %zu water pixels show a post drawn into the mirror after the ground\n", 100.0 * share,
+                considered);
+    Check(mirrored.mirrored && mirrored.mirrorKeptState && considered > 500 && share > 0.97,
+          "models drawn into the mirror in a second step, through the client's view, are reflected");
+}
+
+void CheckTheReflectionFollowsTheCamera(Harness& h, const Config& base, const std::wstring& outDir)
+{
+    constexpr int kSteps = 12;
+    constexpr float kTilt = 0.15f;
+    double shares[kSteps] = {};
+    for (int step = 0; step < kSteps; ++step)
+    {
+        const WaterView view = MakeClientDepthView({22, 0, 6}, {44, 0, kTilt * static_cast<float>(step)});
+        BasinClient client(h, view);
+        std::vector<SceneVertex> scene = BuildBasinScene();
+        AddDeck(scene);
+        client.UseScene(scene);
+        Config cfg = WaterConfig(base);
+        cfg.waterDebugView = 4;
+        cfg.density = 0.0f;
+        vf_test_set_config(&cfg);
+        WaterFrame marked;
+        marked.calls = WaterCalls::None;
+        marked.opaqueMask = true;
+        const Image mask = client.Render(marked).image;
+        client.Render(WaterFrame());
+        WaterFrame mirroring;
+        mirroring.mirrored = true;
+        const WaterFrameResult mirrored = client.Render(mirroring);
+        size_t considered = 0;
+        shares[step] = ShareOfTheUndersideShown(view, mask, mirrored.image, considered);
+        if (step == 0)
+            SaveImage(outDir, L"water-mirror-tilt", mirrored.image);
+    }
+    const auto [least, most] = std::minmax_element(std::begin(shares), std::end(shares));
+    std::printf("     while the camera tilts, %.1f%% to %.1f%% of the deck's reflection stand\n", 100.0 * *least,
+                100.0 * *most);
+    Check(*least >= kLeastRightPixels, "the reflection stays whole at every tilt of the camera");
 }
 
 void CheckMirrorMath()
@@ -261,6 +324,7 @@ void CheckMirrorMath()
     CheckThePlaneOfTheNearestWaterIsMirrored();
     CheckTheMirroredCameraSeesTheReflection();
     CheckShadowsAndSunStayInTheWorld();
+    CheckModelsAreMirroredThroughTheClientsView();
 }
 
 void CheckMirroredWater(Harness& h, const std::wstring& outDir, const std::string& waterDataPath)
@@ -270,7 +334,8 @@ void CheckMirroredWater(Harness& h, const std::wstring& outDir, const std::strin
     vf_test_get_config(&base);
     vf_test_set_water_seconds(12.5);
     CheckTheWaterShowsTheUndersideOfADeck(h, base, outDir);
-    CheckThingsLeftOutOfTheMirrorStillShow(h, base, outDir);
+    CheckModelsJoinTheMirror(h, base, outDir);
+    CheckTheReflectionFollowsTheCamera(h, base, outDir);
     vf_test_set_config(&base);
     vf_test_set_water_seconds(kRealTime);
 }

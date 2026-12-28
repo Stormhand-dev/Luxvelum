@@ -203,6 +203,9 @@ struct WaterMirrorState
     bool planeKnown = false;
     float planeHeight = 0.0f;
     bool logged = false;
+    bool modelsLogged = false;
+    bool takesModels = false;
+    float modelProjection[16] = {};
 };
 
 int g_mirroring = 0;
@@ -1138,6 +1141,8 @@ void FinishDrawOrderSurvey()
 
 void OnM2BatchFog(const void* batch, M2BatchFogArgs& args)
 {
+    if (g_mirroring)
+        return;
     SurveyDrawnBatch(batch);
     if (TransparentFogStatsCounted())
         CountM2BatchFog(args);
@@ -1149,6 +1154,8 @@ void OnM2BatchFog(const void* batch, M2BatchFogArgs& args)
 
 void OnM2UnfoggedBatch(const void* batch, int& fogOn)
 {
+    if (g_mirroring)
+        return;
     SurveyDrawnBatch(batch);
     if (TransparentFogStatsCounted())
         ++g_transparentFogStats.unfoggedBatches;
@@ -1348,6 +1355,65 @@ void KeepGroundDepthBeforeThePlants()
     }
 }
 
+int MirrorGuardFilter(unsigned code)
+{
+    VF_LOG_ERROR("exception 0x%08X while the world was drawn mirrored; the water reflects the screen for this session",
+                 code);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+struct OpaqueList
+{
+    void* state;
+    const void* elements;
+    const uint32_t* indices;
+    uint32_t count;
+};
+
+void DrawWholeOpaqueList(const void* list)
+{
+    const auto& opaque = *static_cast<const OpaqueList*>(list);
+    reinterpret_cast<OpaqueListDrawFn>(g_opaqueListDrawTarget)(opaque.state, kOpaquePass, opaque.elements,
+                                                               opaque.indices, opaque.count);
+}
+
+void DrawModelsInTheMirror(const OpaqueList& list)
+{
+    FogDevice* const device = g_worldClient->device();
+    if (!ContinueWaterMirror(device))
+        return;
+    bool drawn = false;
+    __try
+    {
+        g_mirroring = 1;
+        drawn = engine::DrawModelsBehindTheView(g_mirror.modelProjection, &DrawWholeOpaqueList, &list);
+    }
+    __finally
+    {
+        g_mirroring = 0;
+        EndWaterMirror(device);
+    }
+    if (!drawn || g_mirror.modelsLogged)
+        return;
+    g_mirror.modelsLogged = true;
+    VF_LOG_INFO("water mirror: the models were drawn mirrored too, %u elements in the first list", list.count);
+}
+
+void DrawModelsInTheMirrorGuarded(const OpaqueList& list)
+{
+    if (!g_mirror.takesModels || g_mirror.failed || !g_drawingWorldModels || !list.count)
+        return;
+    __try
+    {
+        DrawModelsInTheMirror(list);
+    }
+    __except (MirrorGuardFilter(GetExceptionCode()))
+    {
+        g_mirror.failed = true;
+        g_mirror.takesModels = false;
+    }
+}
+
 void DrawOpaqueList(void* state, uint32_t pass, const void* elements, const uint32_t* indices, uint32_t count,
                     int list)
 {
@@ -1357,6 +1423,7 @@ void DrawOpaqueList(void* state, uint32_t pass, const void* elements, const uint
         draw(state, pass, elements, indices, count);
         return;
     }
+    DrawModelsInTheMirrorGuarded({state, elements, indices, count});
     if (list == 0)
     {
         ++g_characterLastStats.passes;
@@ -1661,6 +1728,7 @@ void DrawTheMirrorOn(FogDevice* device, const MirrorView& view)
         g_mirroring = 0;
         EndWaterMirror(device);
     }
+    g_mirror.takesModels = drawn;
     if (!drawn || g_mirror.logged)
         return;
     g_mirror.logged = true;
@@ -1669,13 +1737,15 @@ void DrawTheMirrorOn(FogDevice* device, const MirrorView& view)
 
 void DrawTheMirror()
 {
+    g_mirror.takesModels = false;
     if (!WantsTheMirror(GlobalConfig().Get()) || !engine::WorldSeenFromOutdoors())
         return;
     engine::MirrorClient client;
     MirrorView view;
     if (engine::ReadMirrorClient(client) &&
         MirrorTheCamera(client.cameraRelativeView, client.d3dProjection, client.cameraHeight, g_mirror.planeHeight,
-                        view))
+                        view) &&
+        MirrorBehindTheView(client.cameraRelativeView, view, g_mirror.modelProjection))
         DrawTheMirrorOn(g_waterClient->device(), view);
 }
 
@@ -1998,13 +2068,6 @@ static void __cdecl TerrainShaderThunk(uintptr_t renderChunk, int layers, int sp
         ClearTerrainChunkLights();
         StopAwaitingWorldShadows();
     }
-}
-
-int MirrorGuardFilter(unsigned code)
-{
-    VF_LOG_ERROR("exception 0x%08X while the world was drawn mirrored; the water reflects the screen for this session",
-                 code);
-    return EXCEPTION_EXECUTE_HANDLER;
 }
 
 static void __cdecl TerrainPassThunk()

@@ -569,9 +569,9 @@ bool DrawWater(Config& c)
                       "How much the waves bend the reflections, without changing the waves themselves: lower is "
                       "calmer and clearer, 0 = a mirror even on rough water, 1 = every wave bends them");
     changed |= Slider("Mirrored reflections", c.waterMirror, 0.0f, 1.0f, "%.2f",
-                      "The ground, buildings and ships are drawn a second time, mirrored in the water nearest to you, "
-                      "so their reflections are exact. Trees and characters are still taken from the screen. Costs "
-                      "FPS near water; 0 = everything from the screen. Not with water quality 1");
+                      "The ground, buildings, ships, trees and characters are drawn a second time, mirrored in the "
+                      "water nearest to you, so their reflections are exact and steady. Costs FPS near water; 0 = "
+                      "everything from the screen. Not with water quality 1");
     changed |= Slider("Blurred reflections", c.waterReflectionBlur, 0.0f, 4.0f, "%.2f",
                       "Reflections blur with the distance of what they show and with the waves too small to see. 1 = "
                       "as in the modern client, 0 = sharp");

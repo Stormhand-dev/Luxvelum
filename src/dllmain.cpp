@@ -316,6 +316,11 @@ extern "C" int __cdecl vf_test_water_begin_mirror(const MirrorView* view)
     return BeginWaterMirror(LatestFogDevice(), *view) ? 1 : 0;
 }
 
+extern "C" int __cdecl vf_test_water_continue_mirror()
+{
+    return ContinueWaterMirror(LatestFogDevice()) ? 1 : 0;
+}
+
 extern "C" void __cdecl vf_test_water_end_mirror()
 {
     EndWaterMirror(LatestFogDevice());
