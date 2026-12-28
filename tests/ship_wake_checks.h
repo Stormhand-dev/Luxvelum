@@ -5,7 +5,7 @@ namespace ship_wake_checks
 constexpr float kNear = 1.0e-3f;
 constexpr float kDraught = -3.0f;
 constexpr float kDeck = 5.0f;
-constexpr float kHullLength = 60.0f;
+constexpr float kHullLength = 58.0f;
 constexpr float kHullHalfBeam = 6.0f;
 constexpr float kSailingSpeed = 25.0f;
 
@@ -50,7 +50,7 @@ void CheckTheHullIsCutAtTheWaterline()
         empty += halfBeam == 0.0f ? 1 : 0;
     }
     const HullOutline above = SailingShipOutline(10.0f);
-    std::printf("     a hull of 60 yd below a bowsprit of 20 yd: %d sections in the water, %d out of it\n", wide,
+    std::printf("     a hull of 58 yd below a bowsprit of 20 yd: %d sections in the water, %d out of it\n", wide,
                 empty);
     Check(outline.found && outline.lengthIsX && wide == 9 && empty == 3 && !above.found,
           "a ship's wake starts at its hull where the water cuts it, not at its bowsprit or its sails");
