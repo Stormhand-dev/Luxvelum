@@ -178,6 +178,8 @@ public:
     }
     const WaterRenderer& Water() const { return m_water; }
     void StartWaterFrame() { m_water.StartFrame(); }
+    bool BeginWaterMirror(const MirrorView& view) { return FogActive() && m_water.BeginMirror(m_real, view); }
+    void EndWaterMirror() { m_water.EndMirror(m_real); }
     bool KeepWaterGroundDepth() { return FogActive() && m_water.KeepGroundDepth(m_real, Depth()); }
     bool Grade(const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass, const char** skip);
     bool GradeBackBuffer(const float* curve, const GradingPass& pass, const char** skip);
@@ -342,7 +344,13 @@ public:
     {
         return m_real->MultiplyTransform(t, m);
     }
-    HRESULT STDMETHODCALLTYPE SetViewport(const D3DVIEWPORT9* v) override { return m_real->SetViewport(v); }
+    HRESULT STDMETHODCALLTYPE SetViewport(const D3DVIEWPORT9* v) override
+    {
+        if (!v || !m_water.Mirror().Drawing())
+            return m_real->SetViewport(v);
+        m_water.Mirror().SetClientViewport(*v);
+        return D3D_OK;
+    }
     HRESULT STDMETHODCALLTYPE GetViewport(D3DVIEWPORT9* v) override { return m_real->GetViewport(v); }
     HRESULT STDMETHODCALLTYPE SetMaterial(const D3DMATERIAL9* m) override { return m_real->SetMaterial(m); }
     HRESULT STDMETHODCALLTYPE GetMaterial(D3DMATERIAL9* m) override { return m_real->GetMaterial(m); }
@@ -354,6 +362,8 @@ public:
     HRESULT STDMETHODCALLTYPE GetClipPlane(DWORD i, float* p) override { return m_real->GetClipPlane(i, p); }
     HRESULT STDMETHODCALLTYPE SetRenderState(D3DRENDERSTATETYPE s, DWORD v) override
     {
+        if (s == D3DRS_CLIPPLANEENABLE && m_water.Mirror().Drawing())
+            v = m_water.Mirror().ClipPlanesWith(v);
         if (s != D3DRS_ZWRITEENABLE)
             return m_real->SetRenderState(s, v);
         m_clientRequestedDepthWrite = v;
@@ -433,6 +443,8 @@ public:
     HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE t, INT base, UINT minIndex, UINT vertices,
                                                    UINT start, UINT count) override
     {
+        if (m_water.Mirror().Drawing())
+            return m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
         FollowBoundGrassShader();
         if (m_grassBound && m_grassSampled)
             BindGrassWeights(GrassWeightTextureForDraw(m_real, t, base, start, count));
@@ -1645,6 +1657,22 @@ void StartWaterFrame(FogDevice* device)
 {
     if (device)
         device->StartWaterFrame();
+}
+
+bool BeginWaterMirror(FogDevice* device, const MirrorView& view)
+{
+    return device && device->BeginWaterMirror(view);
+}
+
+void EndWaterMirror(FogDevice* device)
+{
+    if (device)
+        device->EndWaterMirror();
+}
+
+bool WaterMirrorShaded(FogDevice* device)
+{
+    return device && device->Water().MirrorShaded();
 }
 
 bool WaterWantsGroundDepth(FogDevice* device)

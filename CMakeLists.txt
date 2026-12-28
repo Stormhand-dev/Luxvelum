@@ -32,6 +32,7 @@ set(VF_INCLUDES ${SHADER_DIR}/vf_pixel_noise.hlsli ${SHADER_DIR}/vf_common.hlsli
 set(VW_FFT_INCLUDES ${SHADER_DIR}/vw_fft_common.hlsli)
 set(VW_INCLUDES ${SHADER_DIR}/vf_pixel_noise.hlsli ${SHADER_DIR}/vf_common.hlsli ${SHADER_DIR}/vw_constants.hlsli
                 ${SHADER_DIR}/vw_surface.hlsli ${SHADER_DIR}/vw_optics.hlsli ${SHADER_DIR}/vw_reflection.hlsli
+                ${SHADER_DIR}/vw_mirrored.hlsli ${SHADER_DIR}/vw_packed_depth.hlsli
                 ${SHADER_DIR}/vf_world_shadow.hlsli)
 
 set(SHADER_HEADERS)
@@ -198,6 +199,8 @@ add_library(Luxvelum SHARED
     src/status_log.cpp
     src/still_clutter.cpp
     src/engine_ships.cpp
+    src/engine_mirror.cpp
+    src/water_mirror.cpp
     src/ship_wakes.cpp
     src/lava_motion.cpp
     src/water_surroundings.cpp
@@ -246,7 +249,8 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/grass_blade_survey.cpp src/grass_wind.cpp src/shader_tokens.cpp src/still_clutter.cpp
                src/soft_particle_shader.cpp src/terrain_light_shader.cpp src/terrain_lights.cpp
                src/world_image.cpp src/world_shadows.cpp
-               src/engine_ships.cpp src/ship_wakes.cpp src/water_surroundings.cpp src/lava_motion.cpp)
+               src/engine_ships.cpp src/engine_mirror.cpp src/water_mirror.cpp
+               src/ship_wakes.cpp src/water_surroundings.cpp src/lava_motion.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})
 target_compile_definitions(vfog_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(vfog_harness PRIVATE Luxvelum user32 ole32 windowscodecs)

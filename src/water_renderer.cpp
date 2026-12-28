@@ -14,6 +14,9 @@
 #include "ps_vw_shade_low.h"
 #include "ps_vw_shade_mid.h"
 #include "ps_vw_shadow.h"
+#include "ps_vw_mirror.h"
+#include "ps_vw_shade_high_mirror.h"
+#include "ps_vw_shade_mid_mirror.h"
 #include "ps_vw_surroundings.h"
 #include "ps_vw_underwater.h"
 #include "vs_fullscreen.h"
@@ -48,6 +51,8 @@ constexpr DWORD kShoreFoamMaskStage = 14;
 constexpr DWORD kDepthFoamMaskStage = 15;
 constexpr int kShoreFoamSlot = static_cast<int>(WaterMaskSlot::ShoreFoam);
 constexpr int kDepthFoamSlot = static_cast<int>(WaterMaskSlot::DepthFoam);
+constexpr int kBoxCorners = 8;
+constexpr float kShipRiggingHeight = 45.0f;
 constexpr double kRippleGapSeconds = 1.0;
 constexpr float kRippleEdgeRampPerExtent = 1.0f / 16.0f;
 constexpr float kRippleFadeYards = 4.0f;
@@ -536,6 +541,9 @@ void WaterRenderer::ReleaseDefaultPool()
     ReleaseTargets();
     m_gpuTimer.Release();
     m_groundDepthTimer.Release();
+    m_mirrorTimer.Release();
+    m_mirror.Release();
+    m_mirrorPlaced = false;
     m_groundDepthKept = false;
     ReleaseMasks();
     m_flowFailed = false;
@@ -570,6 +578,9 @@ void WaterRenderer::ReleaseAll()
     SafeRelease(m_packedDepthCopy);
     for (auto*& shader : m_shade)
         SafeRelease(shader);
+    for (auto*& shader : m_shadeMirrored)
+        SafeRelease(shader);
+    SafeRelease(m_mirrorShader);
     SafeRelease(m_underwater);
     SafeRelease(m_regionTag);
     SafeRelease(m_groundDepthCopy);
@@ -622,6 +633,9 @@ bool WaterRenderer::EnsureShaders(IDirect3DDevice9* dev)
         {"ps_vw_ground_depth", g_ps_vw_ground_depth, &m_groundDepthCopy},
         {"ps_vw_shadow", g_ps_vw_shadow, &m_shadow},
         {"ps_vw_surroundings", g_ps_vw_surroundings, &m_surroundingsShader},
+        {"ps_vw_mirror", g_ps_vw_mirror, &m_mirrorShader},
+        {"ps_vw_shade_mid_mirror", g_ps_vw_shade_mid_mirror, &m_shadeMirrored[1]},
+        {"ps_vw_shade_high_mirror", g_ps_vw_shade_high_mirror, &m_shadeMirrored[2]},
     };
     static const D3DVERTEXELEMENT9 kElements[] = {
         {0, 0, D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0},
@@ -717,7 +731,7 @@ bool WaterRenderer::CreateSceneColourCopy(IDirect3DDevice9* dev, IDirect3DSurfac
     m_colourCopyHoldsShadows = false;
     if (format == D3DFMT_X8R8G8B8 || format == D3DFMT_A8R8G8B8)
     {
-        m_colourCopyHoldsShadows = CreateSceneCopyTexture(dev, D3DFMT_A8R8G8B8, w, h, kSurroundingsRows) &&
+        m_colourCopyHoldsShadows = CreateSceneCopyTexture(dev, D3DFMT_A8R8G8B8, w, h, kSurroundingsRows + h / 2) &&
                                    CopySceneColour(dev, target, whole);
         if (m_colourCopyHoldsShadows)
             return true;
@@ -1240,6 +1254,58 @@ bool WaterRenderer::PlaceSurroundings(IDirect3DDevice9* dev, double seconds)
     return placed;
 }
 
+bool WaterRenderer::WantsMirror() const
+{
+    return m_framesSinceShaded < kWaterFramesBeforeGroundDepthStops && m_sceneColour && HasRoomForTheMirror() &&
+           m_mirrorShader;
+}
+
+bool WaterRenderer::BeginMirror(IDirect3DDevice9* dev, const MirrorView& view)
+{
+    if (!WantsMirror() || m_armed || dev->TestCooperativeLevel() != D3D_OK)
+        return false;
+    if (LogEnabled(LogLevel::Info))
+        m_mirrorTimer.Begin(dev);
+    if (m_mirror.Begin(dev, MirrorColumns(), MirrorRows(), view))
+        return true;
+    m_mirrorTimer.Cancel();
+    return false;
+}
+
+void WaterRenderer::EndMirror(IDirect3DDevice9* dev)
+{
+    m_mirror.End(dev);
+    m_mirrorTimer.End();
+}
+
+bool WaterRenderer::PlaceMirror(IDirect3DDevice9* dev)
+{
+    if (!m_mirror.Drawn() || !HasRoomForTheMirror() || !(m_cfg.waterMirror > 0.0f) ||
+        m_cfg.waterQuality == kLowQuality)
+        return false;
+    SetTarget(dev, m_sceneColour);
+    const D3DVIEWPORT9 rows = {0, MirrorFirstRow(), 2 * MirrorColumns(), MirrorRows(), 0.0f, 1.0f};
+    dev->SetViewport(&rows);
+    dev->SetPixelShader(m_mirrorShader);
+    dev->SetPixelShaderConstantF(0, &m_common[0][0], kCommonConstants);
+    const Float4 placement = {static_cast<float>(MirrorFirstRow()), static_cast<float>(MirrorColumns()),
+                              1.0f / static_cast<float>(MirrorColumns()), 1.0f / static_cast<float>(MirrorRows())};
+    dev->SetPixelShaderConstantF(kShadingFirstConstant, &placement.x, 1);
+    BindSampler(dev, 0, m_mirror.Colour(), D3DTADDRESS_CLAMP, D3DTEXF_POINT, D3DTEXF_NONE);
+    BindPointSampler(dev, 1, m_mirror.Depth(), D3DTADDRESS_CLAMP);
+    DrawFullscreenTriangle(dev);
+    return true;
+}
+
+void WaterRenderer::FillMirrorConstants(ShadingConstants& c) const
+{
+    const float height = static_cast<float>(m_copyH + m_memoryRows);
+    c.mirror = {m_mirrorPlaced ? m_mirror.PlaneHeight() : 0.0f, m_mirrorPlaced ? Saturate(m_cfg.waterMirror) : 0.0f,
+                static_cast<float>(MirrorColumns()), static_cast<float>(MirrorRows())};
+    c.mirrorAtlas = {static_cast<float>(MirrorFirstRow()), static_cast<float>(MirrorFirstRow()) / height,
+                     1.0f / static_cast<float>(m_copyW), 1.0f / height};
+}
+
 void WaterRenderer::RememberSurroundings(IDirect3DDevice9* dev, double seconds)
 {
     const WaterPreset* const preset = GlobalWaterData().Preset(WaterClass::Lake);
@@ -1257,7 +1323,7 @@ void WaterRenderer::RememberSurroundings(IDirect3DDevice9* dev, double seconds)
 
 bool WaterRenderer::RemembersSurroundings() const
 {
-    return m_cfg.waterReflectionMemory > 0.0f && m_memoryRows == kSurroundingsRows &&
+    return m_cfg.waterReflectionMemory > 0.0f && m_memoryRows >= kSurroundingsRows &&
            m_cfg.waterQuality != kLowQuality && !m_water.stockFogApplies;
 }
 
@@ -1323,6 +1389,7 @@ void WaterRenderer::CopyGroundDepth(IDirect3DDevice9* dev, IDirect3DTexture9* de
 void WaterRenderer::StartFrame()
 {
     m_groundDepthKept = false;
+    m_mirror.Forget();
     m_framesSinceShaded = std::min(m_framesSinceShaded + 1, kWaterFramesBeforeGroundDepthStops);
 }
 
@@ -1645,13 +1712,43 @@ bool WaterRenderer::SimulateShipWakes(IDirect3DDevice9* dev, double seconds)
     return m_shipWaves.Visible();
 }
 
+bool WaterRenderer::InTheMirror(const ShipFootprint& ship) const
+{
+    if (!m_mirrorPlaced)
+        return false;
+    const float across[2] = {-ship.forward[1], ship.forward[0]};
+    int beyond[4] = {};
+    for (int corner = 0; corner < kBoxCorners; ++corner)
+    {
+        const float along = (corner & 1 ? 1.0f : -1.0f) * ship.halfLength;
+        const float beam = (corner & 2 ? 1.0f : -1.0f) * ship.halfBeam;
+        const float point[4] = {ship.centre[0] + along * ship.forward[0] + beam * across[0] - m_in.camPos[0],
+                                ship.centre[1] + along * ship.forward[1] + beam * across[1] - m_in.camPos[1],
+                                m_mirror.PlaneHeight() + (corner & 4 ? kShipRiggingHeight : 0.0f) - m_in.camPos[2],
+                                1.0f};
+        float view[4] = {};
+        float clip[4] = {};
+        for (int column = 0; column < 4; ++column)
+            for (int row = 0; row < 4; ++row)
+                view[column] += point[row] * m_in.cameraRelativeView[row * 4 + column];
+        for (int column = 0; column < 4; ++column)
+            for (int row = 0; row < 4; ++row)
+                clip[column] += view[row] * m_in.glProjection[row * 4 + column];
+        beyond[0] += clip[0] < -clip[3];
+        beyond[1] += clip[0] > clip[3];
+        beyond[2] += clip[1] < -clip[3];
+        beyond[3] += clip[1] > clip[3];
+    }
+    return std::none_of(std::begin(beyond), std::end(beyond), [](int corners) { return corners == kBoxCorners; });
+}
+
 void WaterRenderer::FillShipConstants(ShadingConstants& c) const
 {
     for (uint32_t i = 0; i < m_water.ships.count; ++i)
     {
         const ShipFootprint ship = FootprintOf(m_water.ships.ships[i]);
         c.ships[2 * i] = {ship.centre[0], ship.centre[1], ship.forward[0], ship.forward[1]};
-        c.ships[2 * i + 1] = {ship.halfLength, ship.halfBeam, 0.0f, 0.0f};
+        c.ships[2 * i + 1] = {ship.halfLength, ship.halfBeam, InTheMirror(ship) ? 1.0f : 0.0f, 0.0f};
     }
 }
 
@@ -1827,6 +1924,7 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& o
                         m_wavesSimulated ? m_cfg.waterRelief : 0.0f};
     if (!noSun)
         FillShipConstants(c);
+    FillMirrorConstants(c);
     const bool flows = FlowDrawn() && !wakes && waterClass != WaterClass::Interior;
     c.flowWindow = {static_cast<float>(m_flowWindow.first.x), static_cast<float>(m_flowWindow.first.y),
                     flows ? m_cfg.waterFlow : 0.0f, static_cast<float>(seconds - std::floor(seconds))};
@@ -2092,7 +2190,8 @@ void WaterRenderer::ShadeClasses(IDirect3DDevice9* dev, IDirect3DSurface9* targe
     m_shadingVariant = g_forcedShadingVariant >= 0 && g_forcedShadingVariant < kWaterQualityLevels
                            ? g_forcedShadingVariant
                            : ShadingVariant(m_cfg);
-    dev->SetPixelShader(m_shade[m_shadingVariant]);
+    IDirect3DPixelShader9* const mirrored = m_mirrorPlaced ? m_shadeMirrored[m_shadingVariant] : nullptr;
+    dev->SetPixelShader(mirrored ? mirrored : m_shade[m_shadingVariant]);
     dev->SetPixelShaderConstantF(0, &m_common[0][0], kCommonConstants);
     BindSceneCopy(dev, m_sceneColour, m_blurLevels);
     BindPointSampler(dev, kSceneDepthStage, m_sceneDepth, D3DTADDRESS_MIRROR);
@@ -2255,6 +2354,11 @@ void WaterRenderer::LogSummaryWhenDue(IDirect3DDevice9* dev)
                 types[0] ? types : "none", waves, ripples, ships);
     if (groundDepth[0])
         VF_LOG_INFO("  %s", groundDepth);
+    char mirror[kSummaryTextSize] = {};
+    if (m_mirrorPlaced)
+        DescribeGpuTime(m_mirrorTimer, dev, mirror, sizeof(mirror));
+    if (mirror[0])
+        VF_LOG_INFO("  %s, water at %.2f yd mirrored", mirror, m_mirror.PlaneHeight());
     m_summaryClasses = 0;
     m_summaryRegions = 0;
     m_summaryWaveResolution = 0;
@@ -2305,6 +2409,7 @@ bool WaterRenderer::ShadeTaggedWater(IDirect3DDevice9* dev, const SceneDepth& de
     SetPassState(dev);
     CopyWaterDepth(dev, depth.texture);
     m_surroundingsPlaced = PlaceSurroundings(dev, seconds);
+    m_mirrorPlaced = PlaceMirror(dev);
     BlurSceneCopy(dev);
     m_shadowed = DrawShadowsOntoTheCopy(dev);
     RememberSurroundings(dev, seconds);

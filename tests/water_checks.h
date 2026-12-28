@@ -504,6 +504,7 @@ struct WaterFrame
     int underwaterClass = 0;
     bool keepsGroundDepth = false;
     const PlantUnderWater* plant = nullptr;
+    bool mirrored = false;
 };
 
 struct WaterFrameResult
@@ -519,6 +520,8 @@ struct WaterFrameResult
     bool fogRendered = false;
     bool shaded = false;
     bool groundDepthKept = false;
+    bool mirrored = false;
+    bool mirrorKeptState = true;
     const char* endSkip = "";
     bool underwater = false;
     const char* underwaterSkip = "";
@@ -561,7 +564,10 @@ ULONG References(IUnknown* object)
 class BasinClient
 {
 public:
-    BasinClient(Harness& h, const WaterView& v) : m_h(h), m_v(v), m_scene(BuildBasinScene()) {}
+    BasinClient(Harness& h, const WaterView& v)
+        : m_h(h), m_v(v), m_scene(BuildBasinScene()), m_mirroredScene(m_scene)
+    {
+    }
 
     WaterFrameResult Render(const WaterFrame& frame)
     {
@@ -570,6 +576,8 @@ public:
         BeginClientFrame();
         DrawScene();
         vf_test_water_start_frame();
+        if (frame.mirrored)
+            result.mirrorKeptState = DrawMirrored();
         if (frame.keepsGroundDepth)
             result.groundDepthKept = vf_test_water_keep_ground_depth() != 0;
         if (frame.plant)
@@ -619,6 +627,7 @@ public:
             dev->SetDepthStencilSurface(clientDepth);
             clientDepth->Release();
         }
+        result.mirrored = vf_test_water_mirror_shaded() != 0;
         vf_test_fail_water_in_window(kNoWaterFault);
         WaterSentinel after;
         ReadWaterSentinel(dev, after);
@@ -643,7 +652,12 @@ public:
 
     const WaterView& View() const { return m_v; }
     void UseView(const WaterView& view) { m_v = view; }
-    void UseScene(std::vector<SceneVertex> scene) { m_scene = std::move(scene); }
+    void UseScene(std::vector<SceneVertex> scene)
+    {
+        m_scene = std::move(scene);
+        m_mirroredScene = m_scene;
+    }
+    void UseMirroredScene(std::vector<SceneVertex> scene) { m_mirroredScene = std::move(scene); }
 
 private:
     void BeginClientFrame()
@@ -659,16 +673,56 @@ private:
 
     void DrawScene()
     {
+        float d3dProj[16];
+        RemapToD3DDepthRange(m_v.proj, d3dProj);
+        DrawSceneThrough(m_scene, m_v.view, d3dProj);
+    }
+
+    bool DrawMirrored()
+    {
         IDirect3DDevice9* dev = m_h.dev;
         float d3dProj[16];
         RemapToD3DDepthRange(m_v.proj, d3dProj);
+        const float surface = kWaterSurfaceZ + kGameLikeWorldOffset.z;
+        MirrorView mirrored;
+        dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+        WaterSentinel before;
+        ReadWaterSentinel(dev, before);
+        if (!MirrorTheCamera(m_v.view, d3dProj, m_v.eye.z, surface, mirrored) ||
+            !vf_test_water_begin_mirror(&mirrored))
+        {
+            ReleaseWaterSentinel(before);
+            return true;
+        }
+        const float aboveTheWater[4] = {0.0f, 0.0f, 1.0f, m_v.eye.z - surface + 0.05f};
+        dev->SetClipPlane(5, aboveTheWater);
+        DrawSceneThrough(m_mirroredScene, mirrored.view, mirrored.projection);
+        dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+        vf_test_water_end_mirror();
+        dev->SetTransform(D3DTS_VIEW, reinterpret_cast<const D3DMATRIX*>(m_v.view));
+        dev->SetTransform(D3DTS_PROJECTION, reinterpret_cast<const D3DMATRIX*>(d3dProj));
+        WaterSentinel after;
+        ReadWaterSentinel(dev, after);
+        DWORD clipPlanes = 1;
+        dev->GetRenderState(D3DRS_CLIPPLANEENABLE, &clipPlanes);
+        const bool kept = std::memcmp(&before.viewport, &after.viewport, sizeof(before.viewport)) == 0 &&
+                          std::memcmp(before.targets, after.targets, sizeof(before.targets)) == 0 &&
+                          before.depth == after.depth && clipPlanes == 0;
+        ReleaseWaterSentinel(before);
+        ReleaseWaterSentinel(after);
+        return kept;
+    }
+
+    void DrawSceneThrough(const std::vector<SceneVertex>& scene, const float* view, const float* d3dProj)
+    {
+        IDirect3DDevice9* dev = m_h.dev;
         D3DMATRIX cameraRelativeWorld = {};
         cameraRelativeWorld._11 = cameraRelativeWorld._22 = cameraRelativeWorld._33 = cameraRelativeWorld._44 = 1.0f;
         cameraRelativeWorld._41 = -m_v.eye.x;
         cameraRelativeWorld._42 = -m_v.eye.y;
         cameraRelativeWorld._43 = -m_v.eye.z;
         dev->SetTransform(D3DTS_WORLD, &cameraRelativeWorld);
-        dev->SetTransform(D3DTS_VIEW, reinterpret_cast<const D3DMATRIX*>(m_v.view));
+        dev->SetTransform(D3DTS_VIEW, reinterpret_cast<const D3DMATRIX*>(view));
         dev->SetTransform(D3DTS_PROJECTION, reinterpret_cast<const D3DMATRIX*>(d3dProj));
         dev->SetViewport(&m_v.world);
         dev->SetVertexShader(nullptr);
@@ -685,7 +739,7 @@ private:
         dev->SetTexture(0, nullptr);
         SelectDiffuseColour();
         dev->SetFVF(D3DFVF_XYZ | D3DFVF_DIFFUSE);
-        dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(m_scene.size() / 3), m_scene.data(),
+        dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(scene.size() / 3), scene.data(),
                              sizeof(SceneVertex));
     }
 
@@ -820,6 +874,7 @@ private:
     Harness& m_h;
     WaterView m_v;
     std::vector<SceneVertex> m_scene;
+    std::vector<SceneVertex> m_mirroredScene;
 };
 
 void Set4(float (&v)[4], float x, float y, float z, float w)

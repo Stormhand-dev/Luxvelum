@@ -1,0 +1,26 @@
+#pragma once
+
+#include "client_code.h"
+#include "water_mirror.h"
+
+namespace engine
+{
+constexpr uintptr_t kTerrainPassSite = 0x0079AC30;
+constexpr uintptr_t kTerrainPassTarget = 0x00798DA0;
+constexpr uintptr_t kMapObjectBatchCullSite = 0x007A76AE;
+constexpr uintptr_t kMapObjectBatchCullTarget = 0x0078FB20;
+
+struct MirrorClient
+{
+    float cameraRelativeView[16] = {};
+    float d3dProjection[16] = {};
+    float cameraHeight = 0.0f;
+};
+
+bool MirrorLayoutMatches(const ClientCodeView& code);
+bool OpenVisibleListSwitches();
+bool KeepVisibleLists(const ClientCodeView& code, bool keep);
+bool WorldSeenFromOutdoors();
+bool ReadMirrorClient(MirrorClient& out);
+bool DrawTheWorldThrough(const MirrorView& mirrored);
+}

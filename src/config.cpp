@@ -148,6 +148,7 @@ const FloatSetting kWaterFloatSettings[] = {
     {"WaterRain", &Config::waterRain, 0.0f, 4.0f},
     {"WaterShadows", &Config::waterShadows, 0.0f, 1.0f},
     {"WaterRelief", &Config::waterRelief, 0.0f, 2.0f},
+    {"WaterMirror", &Config::waterMirror, 0.0f, 1.0f},
     {"WaterReflectionBlur", &Config::waterReflectionBlur, 0.0f, 4.0f},
     {"WaterReflectionMemory", &Config::waterReflectionMemory, 0.0f, 1.0f},
     {"WaterShipWakes", &Config::waterShipWakes, 0.0f, 2.0f},

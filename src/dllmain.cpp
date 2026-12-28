@@ -131,6 +131,7 @@ void Attach(HMODULE module)
         GlobalWaterData().Load(paths.waterData);
         GlobalWaterFlow().Load(paths.waterFlow);
         GlobalWaterRegions().Load(paths.waterRegions);
+        InstallWaterMirrorHooks();
     }
     InstallFarClipHooks();
 }
@@ -308,6 +309,21 @@ extern "C" int __cdecl vf_test_water_end(const char** skipReason)
     if (skipReason)
         *skipReason = end.skipReason;
     return end.shaded ? 1 : 0;
+}
+
+extern "C" int __cdecl vf_test_water_begin_mirror(const MirrorView* view)
+{
+    return BeginWaterMirror(LatestFogDevice(), *view) ? 1 : 0;
+}
+
+extern "C" void __cdecl vf_test_water_end_mirror()
+{
+    EndWaterMirror(LatestFogDevice());
+}
+
+extern "C" int __cdecl vf_test_water_mirror_shaded()
+{
+    return WaterMirrorShaded(LatestFogDevice()) ? 1 : 0;
 }
 
 extern "C" void __cdecl vf_test_water_start_frame()

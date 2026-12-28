@@ -1,0 +1,82 @@
+#pragma once
+
+#include <d3d9.h>
+
+constexpr int kMirrorShadowRows = 12;
+constexpr float kLeastMirrorCameraHeight = 0.1f;
+constexpr float kMirrorPlaneReach = 1.0f;
+
+class MirrorPlanePicker
+{
+public:
+    void Add(const float* centre, float radius, const float* camera);
+    bool Pick(float& height);
+
+private:
+    static constexpr int kBodies = 8;
+
+    struct Body
+    {
+        float weight = 0.0f;
+        float weightedHeight = 0.0f;
+
+        float Height() const { return weightedHeight / weight; }
+    };
+
+    Body m_bodies[kBodies];
+    bool m_held = false;
+    float m_heldHeight = 0.0f;
+};
+
+struct MirrorView
+{
+    float planeHeight = 0.0f;
+    float view[16] = {};
+    float projection[16] = {};
+    float clipPlane[4] = {};
+};
+
+bool MirrorTheCamera(const float* cameraRelativeView, const float* d3dProjection, float cameraHeight,
+                     float planeHeight, MirrorView& out);
+bool MirrorShadowRows(const float* cameraRelativeView, const float* mirroredView, const float (*rows)[4], int count,
+                      float (*out)[4]);
+bool MirrorViewDirection(const float* cameraRelativeView, const float* mirroredView, const float* direction,
+                         float* out);
+
+class WaterMirror
+{
+public:
+    ~WaterMirror();
+
+    bool Begin(IDirect3DDevice9* dev, UINT width, UINT height, const MirrorView& view);
+    void End(IDirect3DDevice9* dev);
+    void Forget() { m_drawn = false; }
+    void Release();
+
+    bool Drawing() const { return m_drawing; }
+    bool Drawn() const { return m_drawn; }
+    float PlaneHeight() const { return m_planeHeight; }
+    IDirect3DTexture9* Colour() const { return m_colour; }
+    IDirect3DTexture9* Depth() const { return m_depth; }
+    void SetClientViewport(const D3DVIEWPORT9& viewport) { m_clientViewport = viewport; }
+    DWORD ClipPlanesWith(DWORD clientPlanes);
+
+private:
+    bool Prepare(IDirect3DDevice9* dev, UINT width, UINT height);
+    void RestoreTargets(IDirect3DDevice9* dev);
+
+    IDirect3DTexture9* m_colour = nullptr;
+    IDirect3DTexture9* m_depth = nullptr;
+    IDirect3DSurface9* m_clientColour = nullptr;
+    IDirect3DSurface9* m_clientDepth = nullptr;
+    D3DVIEWPORT9 m_clientViewport = {};
+    float m_clientClipPlane[4] = {};
+    DWORD m_clientClipPlanes = 0;
+    DWORD m_clientScissor = FALSE;
+    UINT m_width = 0;
+    UINT m_height = 0;
+    bool m_unavailable = false;
+    bool m_drawing = false;
+    bool m_drawn = false;
+    float m_planeHeight = 0.0f;
+};

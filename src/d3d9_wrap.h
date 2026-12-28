@@ -6,6 +6,7 @@
 #include "msaa_depth.h"
 #include "soft_particles.h"
 #include "transparent_fog.h"
+#include "water_mirror.h"
 #include "water_types.h"
 
 #include <d3d9.h>
@@ -39,6 +40,9 @@ void StopSoftParticles(FogDevice* device);
 SoftParticleStats TakeSoftParticleStats(FogDevice* device);
 void StartWaterFrame(FogDevice* device);
 void ArmLavaMotion(FogDevice* device, float strength);
+bool BeginWaterMirror(FogDevice* device, const MirrorView& view);
+void EndWaterMirror(FogDevice* device);
+bool WaterMirrorShaded(FogDevice* device);
 bool WaterWantsGroundDepth(FogDevice* device);
 bool KeepWaterGroundDepth(FogDevice* device);
 StockFogFit LastStockFogFit(FogDevice* device);

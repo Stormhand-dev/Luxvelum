@@ -7,6 +7,7 @@
 #include "d3d9_wrap.h"
 #include "draw_order_survey.h"
 #include "engine.h"
+#include "engine_mirror.h"
 #include "fog_model.h"
 #include "forever_look.h"
 #include "log.h"
@@ -194,6 +195,18 @@ DWORD g_characterLastStatsTicks = 0;
 DWORD g_transparentFogStatsTicks = 0;
 bool g_transparentFogStatsDue = false;
 
+struct WaterMirrorState
+{
+    MirrorPlanePicker picker;
+    bool hooked = false;
+    bool failed = false;
+    bool planeKnown = false;
+    float planeHeight = 0.0f;
+    bool logged = false;
+};
+
+int g_mirroring = 0;
+uintptr_t g_mapObjectBatchCullTarget = engine::kMapObjectBatchCullTarget;
 uintptr_t g_waterPassTarget = engine::kWaterPassTarget;
 bool g_waterHooksInstalled = false;
 bool g_waterFailed = false;
@@ -202,6 +215,7 @@ bool g_waterPassBeginReusesArgumentSlot = false;
 FogDevice* g_waterPassDevice = nullptr;
 FogDevice* g_waterResourcesDevice = nullptr;
 bool g_waterPassRanThisFrame = false;
+WaterMirrorState g_mirror;
 bool g_waterShadedThisFrame = false;
 bool g_waterRipplesAvailable = true;
 unsigned g_waterClassesThisPass = 0;
@@ -1566,6 +1580,19 @@ void TagWaterDrawUnsafe(const void* liquidSettings)
         g_waterClassesThisPass |= WaterClassBit(waterClass);
 }
 
+void NoteMirrorPlane(const void* liquidSettings, const float* bounds, const float* cameraPosition)
+{
+    __try
+    {
+        if (bounds && cameraPosition && g_waterClient->classify(liquidSettings) != WaterClass::None)
+            g_mirror.picker.Add(bounds, bounds[3], cameraPosition);
+    }
+    __except (WaterGuardFilter(GetExceptionCode(), "water height reading"))
+    {
+        g_mirror.failed = true;
+    }
+}
+
 void CountUnderwaterDrawUnsafe(const void* liquidSettings)
 {
     const int index = static_cast<int>(g_waterClient->classify(liquidSettings));
@@ -1607,10 +1634,56 @@ void UpdateClientRippleSprites()
     g_waterShadedThisFrame = false;
 }
 
+void PickTheMirrorPlane()
+{
+    g_mirror.planeKnown = g_mirror.picker.Pick(g_mirror.planeHeight);
+}
+
+bool WantsTheMirror(const Config& cfg)
+{
+    return g_mirror.hooked && !g_mirror.failed && g_mirror.planeKnown && !g_waterFailed && !g_failed &&
+           cfg.water && cfg.waterMirror > 0.0f && cfg.waterReflections > 0.0f && cfg.waterQuality > 1 &&
+           !LuxvelumSwitchedOff();
+}
+
+void DrawTheMirrorOn(FogDevice* device, const MirrorView& view)
+{
+    if (!BeginWaterMirror(device, view))
+        return;
+    bool drawn = false;
+    __try
+    {
+        g_mirroring = 1;
+        drawn = engine::DrawTheWorldThrough(view);
+    }
+    __finally
+    {
+        g_mirroring = 0;
+        EndWaterMirror(device);
+    }
+    if (!drawn || g_mirror.logged)
+        return;
+    g_mirror.logged = true;
+    VF_LOG_INFO("water mirror: the world was drawn mirrored in the water at %.2f yd", view.planeHeight);
+}
+
+void DrawTheMirror()
+{
+    if (!WantsTheMirror(GlobalConfig().Get()) || !engine::WorldSeenFromOutdoors())
+        return;
+    engine::MirrorClient client;
+    MirrorView view;
+    if (engine::ReadMirrorClient(client) &&
+        MirrorTheCamera(client.cameraRelativeView, client.d3dProjection, client.cameraHeight, g_mirror.planeHeight,
+                        view))
+        DrawTheMirrorOn(g_waterClient->device(), view);
+}
+
 void EndWaterFrame()
 {
     if (!g_waterHooksInstalled)
         return;
+    PickTheMirrorPlane();
     if (g_waterPassDevice)
     {
         AbortArmedWaterPass();
@@ -1911,6 +1984,8 @@ using TerrainShaderFn = void(__cdecl*)(uintptr_t renderChunk, int layers, int sp
 static void __cdecl TerrainShaderThunk(uintptr_t renderChunk, int layers, int specular)
 {
     reinterpret_cast<TerrainShaderFn>(engine::kTerrainShaderTarget)(renderChunk, layers, specular);
+    if (g_mirroring)
+        return;
     __try
     {
         FollowClientShadows();
@@ -1922,6 +1997,38 @@ static void __cdecl TerrainShaderThunk(uintptr_t renderChunk, int layers, int sp
         g_terrainLights.lit = false;
         ClearTerrainChunkLights();
         StopAwaitingWorldShadows();
+    }
+}
+
+int MirrorGuardFilter(unsigned code)
+{
+    VF_LOG_ERROR("exception 0x%08X while the world was drawn mirrored; the water reflects the screen for this session",
+                 code);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static void __cdecl TerrainPassThunk()
+{
+    __try
+    {
+        DrawTheMirror();
+    }
+    __except (MirrorGuardFilter(GetExceptionCode()))
+    {
+        g_mirror.failed = true;
+    }
+    reinterpret_cast<void(__cdecl*)()>(engine::kTerrainPassTarget)();
+}
+
+__declspec(naked) static void MapObjectBatchCullThunk()
+{
+    __asm {
+        cmp dword ptr [g_mirroring], 0
+        jne keep
+        jmp dword ptr [g_mapObjectBatchCullTarget]
+    keep:
+        xor eax, eax
+        ret
     }
 }
 
@@ -2172,6 +2279,8 @@ static void __fastcall WaterMaterialRenderHook(void* material, void*, void* envi
                                                void* liquidSettings)
 {
     const bool tagged = TagArmedWaterDraw(liquidSettings);
+    if (tagged && g_mirror.hooked && !g_mirror.failed)
+        NoteMirrorPlane(liquidSettings, bounds, cameraPosition);
     __try
     {
         reinterpret_cast<WaterMaterialRenderFn>(Render)(material, environment, geometry, aux, cameraPosition, world,
@@ -2499,6 +2608,24 @@ void InstallTerrainLightHooks()
     VF_LOG_INFO("terrain light hooks installed at %u calls of 0x%08X (TerrainLights=%d)",
                 static_cast<unsigned>(std::size(sites)), static_cast<unsigned>(engine::kTerrainShaderTarget),
                 GlobalConfig().Get().terrainLights ? 1 : 0);
+}
+
+void InstallWaterMirrorHooks()
+{
+    const CallSite sites[] = {
+        {engine::kTerrainPassSite, engine::kTerrainPassTarget, &TerrainPassThunk},
+        {engine::kMapObjectBatchCullSite, engine::kMapObjectBatchCullTarget, &MapObjectBatchCullThunk},
+    };
+    if (!engine::MirrorLayoutMatches({}) || !SitesHoldTheClientCalls(sites, "water mirror") ||
+        !engine::OpenVisibleListSwitches() || !PatchCallSites(sites))
+    {
+        VF_LOG_ERROR("water mirror hooks not installed; the water reflects the screen only");
+        return;
+    }
+    g_mirror.hooked = true;
+    VF_LOG_INFO("water mirror hooks installed at 0x%08X and 0x%08X (WaterMirror=%.2f)",
+                static_cast<unsigned>(engine::kTerrainPassSite),
+                static_cast<unsigned>(engine::kMapObjectBatchCullSite), GlobalConfig().Get().waterMirror);
 }
 
 FogFrameStatus LastFogFrameStatus()

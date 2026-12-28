@@ -38,6 +38,7 @@ struct FogFrameStatus
 FogFrameStatus LastFogFrameStatus();
 
 bool InstallWaterHooks();
+void InstallWaterMirrorHooks();
 
 struct WaterFrameStatus
 {

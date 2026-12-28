@@ -127,7 +127,9 @@ reverse-engineering evidence.
   Forever water type of each map chunk), `water_classify` (liquid classes), `water_spectrum` and `water_fft` (GPU FFT
   waves), `water_contacts` (contact tracker, ring impulses at the client's ripple events), `water_ripples` (ripple map
   simulation), `ship_wakes` (hulls pressed into a second, wider map), `water_surroundings` (the panorama of what has
-  left the screen, for the reflections), `water_rain` (raindrops on that map), `water_wind` (the wind that wanders and
+  left the screen, for the reflections), `water_mirror` (the mirrored camera, its targets and the choice of the water's
+  height) and `engine_mirror` (the client's terrain and map objects drawn through it), `water_rain` (raindrops on that
+  map), `water_wind` (the wind that wanders and
   changes with the rain), `water_light_colours` (the water a few lights bring), `underwater_edges` (how dark the
   screen's edges get with the depth), `client_ripple_sprites` (hold on the client's `waterRipples` splash and wake
   sprites), `water_renderer` (copies, stencil tagging, shading, the medium under water); look: `forever_look` (Forever

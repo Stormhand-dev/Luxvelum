@@ -75,7 +75,8 @@ fog lights that flickered or went out:
 - **Shadows on the water** (`WaterShadows`, on by default): water in those shadows loses the sun's light and highlight.
 - **Livelier water** (all on by default): ships leave wakes and foam (`WaterShipWakes`), waves stand out of the surface
   (`WaterRelief`), reflections blur with distance (`WaterReflectionBlur`) and keep what has left the screen
-  (`WaterReflectionMemory`).
+  (`WaterReflectionMemory`). The ground, buildings and ships are drawn a second time, mirrored in the water
+  (`WaterMirror`, see Mirrored world).
 - **Moving lava** (`LavaMotion`, on by default): lava and slime flow and glow unevenly instead of repeating a picture.
 - **Torches on the ground** (`TerrainLights`, on by default): point lights light the terrain at every pixel instead of
   at its vertices, with up to twelve lights on a map chunk (see Torches on the ground).
@@ -774,6 +775,36 @@ after a jump. It lies below the scene in the copy's first level, since the water
 leaves them out; a ship beside the water faded out of it as the camera looked down. The footprints of the ships near,
 which the foam uses, stand in for them: a ray that the screen cannot answer and that crosses one below 5 to 9 yd of
 height takes the sky as dark as a hull.
+
+**Mirrored world.** The screen does not hold what the water under a ship's stern or a pier reflects: their undersides.
+Rules that guessed it from the screen's depth failed on real ships (owner's videos of Menethil Harbor, 2026-12-28), so
+the client's terrain and map objects, ships included, are drawn a second time through a camera mirrored in the water
+(`WaterMirror`). The liquid draws of a frame name the water's height: their bounding spheres (up to 40 yd) are grouped
+by height within 2 yd and weighed by size over distance, and the height picked last keeps its place until another weighs
+half as much again. The next frame draws its mirror at half the resolution just before the terrain.
+
+- `0x79AC30` calls the terrain pass `0x798DA0` and `0x79AC35` the map object pass `0x7964A0`, both without arguments and
+  each from there only. The hook on the first draws both mirrored, then runs the original.
+- The view goes through the graphics device's setter (vtable `+0xA4`, `0x689050`; stack level at `+0x1AF8`, matrices at
+  `+0x1B00`), the projection into `+0xFC8`, and `0x872C10` uploads both. The mirrored projection swaps left and right,
+  so the winding, and with it the culling, stays the client's. Clip plane 5 cuts what lies more than 0.05 yd under the
+  water.
+- The twelve rows at `0xD43348` that lead from the view to the shadow maps (`0x87450A`) and the sun's direction in the
+  view at `0xD4318C` (`0x874528`) are turned into the mirrored view and put back.
+- The passes empty the client's lists of visible chunks and groups while they draw. During the mirrored draw five places
+  keep them: `0x798AAB`, `0x793BA5` and `0x793C89` go to the next chunk instead of unlinking this one, `0x796597` skips
+  the unlinking of a map object group and `0x7967C6` the freeing of its frusta. The bytes are checked when the hooks are
+  installed and put back after every mirrored draw, an exception included. The batch culling at `0x7A76AE` (`0x78FB20`)
+  answers "visible", since its frustum is that of the client's camera.
+- Nothing is drawn while no outdoor world is in view (`0xADF580` below 0), under water, or 3 frames after the last
+  water.
+
+The picture and its depth lie below the surroundings in the scene copy, since the water shader has no sampler to spare.
+The shader starts with what the flat water would show, follows the bent ray to that distance and looks again, twice. A
+hit on the screen counts only where the mirrored picture does not hold the same surface: that leaves trees, characters
+and small boats, which are models and not drawn mirrored, and the sky. One height is mirrored at a time; water more than
+1 to 2 yd off it, and what the client left out because its camera does not see it, keep the reflections of the screen,
+the surroundings and the ships' footprints. The mirrored ground lacks the torches Luxvelum adds (`TerrainLights`).
 
 **Lava and slime.** The client draws both with one shader pair and one picture that repeats every few yards. The pixel
 shader is known by what it does: it samples once, multiplies by the vertex light and blends with the fog colour `c4` by
@@ -2058,6 +2089,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterReflections` | 1 | Reflection strength 0..2 |
 | `WaterReflectionWaviness` | 0.35 | How far the wave slope bends the reflection rays 0..1; 0 = a mirror, 1 = the full wave normal. It leaves the waves alone, unlike `WaterWaves`; first labelled "Reflection distortion", renamed after the owner took it for a second wave height (2026-11-25), and not "ripple" because `WaterRipples` are the units' wakes |
 | `WaterRelief` | 1 | How far the waves stand out of the flat surface, 0..2; 0 = flat |
+| `WaterMirror` | 1 | The ground, buildings and ships drawn a second time, mirrored in the nearest water, 0..1; 0 = off, all reflections come from the screen. Costs FPS near water. Not with `WaterQuality=1` |
 | `WaterReflectionBlur` | 1 | Blur of the reflections by roughness and distance, 0..4; 1 = Forever's roughness, 0 = sharp. Not with `WaterQuality=1` |
 | `WaterReflectionMemory` | 1 | How much the water reflects what has left the screen, ships nearby included, 0..1; 0 = the sky's colours there. Not with `WaterQuality=1` |
 | `WaterShadows` | 0.75 | How much those shadows take from the sun's or moon's light and glint on the water, 0..1; 0 = none |

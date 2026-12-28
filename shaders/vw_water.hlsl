@@ -3,6 +3,9 @@
 #include "vw_surface.hlsli"
 #include "vw_optics.hlsli"
 #include "vw_reflection.hlsli"
+#if MIRRORED
+#include "vw_mirrored.hlsli"
+#endif
 
 static const float kDebugNormal = 1;
 static const float kDebugFoamCoverage = 2;
@@ -54,6 +57,37 @@ float3 DebugColour(WaterPixel w, WaterFlow flow, float3 N, float4 foamAlbedo, fl
     return FlowColour(w, flow);
 }
 
+#if MIRRORED
+float3 Reflected(WaterPixel w, float2 pixel, float3 R, float spread)
+{
+    MirroredSight mirrored = SeeInTheMirror(w, R, spread);
+    float2 hitUv;
+    float onScreen = TraceModels(w, pixel, R, hitUv);
+    [branch] if (onScreen > 0)
+        onScreen *= ScreenOverMirror(w, mirrored, hitUv);
+    float3 seen = 0;
+    [branch] if (onScreen > 0)
+        seen = FoggedScreenReflection(w, R, spread, hitUv);
+    float3 behind = 0;
+    [branch] if (onScreen < 1 && mirrored.share < 1)
+        behind = SkyReflection(w, R);
+    return lerp(lerp(behind, mirrored.colour, mirrored.share), seen, onScreen);
+}
+#else
+float3 Reflected(WaterPixel w, float2 pixel, float3 R, float spread)
+{
+    float2 hitUv;
+    float onScreen = TraceScreenReflection(w, pixel, R, hitUv);
+    float3 sky = 0;
+    float3 seen = 0;
+    [branch] if (onScreen < 1)
+        sky = SkyReflection(w, R);
+    [branch] if (onScreen > 0)
+        seen = FoggedScreenReflection(w, R, spread, hitUv);
+    return lerp(sky, seen, onScreen);
+}
+#endif
+
 float4 main(float2 pixelIndex : VPOS) : COLOR0
 {
     float2 pixel = pixelIndex + 0.5;
@@ -82,15 +116,8 @@ float4 main(float2 pixelIndex : VPOS) : COLOR0
     float3 surface = lerp(transmittance * refraction.scene, foam, foamAlbedo.a);
 
     float3 R = ReflectedDirection(V, ReflectionRayNormal(waves.moments.xy));
-    float2 hitUv;
-    float onScreen = TraceScreenReflection(w, pixel, R, hitUv);
-    float3 sky = 0;
-    float3 seen = 0;
-    [branch] if (onScreen < 1)
-        sky = SkyReflection(w, R);
-    [branch] if (onScreen > 0)
-        seen = FoggedScreenReflection(w, R, ReflectionSpread() * envRoughness * envRoughness, hitUv);
-    float3 reflected = lerp(sky, seen, onScreen);
+    float spread = ReflectionSpread() * envRoughness * envRoughness;
+    float3 reflected = Reflected(w, pixel, R, spread);
     float3 environment = reflected * EnvironmentBrdf(envRoughness, NoV) * ReflectionStrength();
     float3 H = normalize(V + L);
     float surfaceAttenuation = 1 - FresnelSchlick(dot(H, V)) * SunAboveHorizon();

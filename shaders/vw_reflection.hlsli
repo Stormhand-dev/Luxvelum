@@ -45,7 +45,7 @@ float4 RememberedSurroundings(float3 R)
 {
     float row = clamp(sqrt(saturate(R.z)), 0.5 / kSurroundingsRows, 1 - 0.5 / kSurroundingsRows);
     float column = frac(atan2(R.y, R.x) * kInverseTurn);
-    return tex2Dlod(sSceneColour, float4(column, lerp(SceneRowsShare(), 1, row), 0, kFilteredLevel));
+    return tex2Dlod(sSceneColour, float4(column, lerp(SceneRowsShare(), SurroundingsEnd(), row), 0, kFilteredLevel));
 }
 
 #if SSR_STEPS > 0
@@ -434,7 +434,7 @@ float ShipInTheWay(float3 from, float3 R)
     float share = 0;
     [loop] for (int i = 0; i < kMostShips; ++i)
     {
-        [branch] if (cShips[2 * i + 1].x > 0)
+        [branch] if (cShips[2 * i + 1].x > 0 && cShips[2 * i + 1].z <= 0)
             share = max(share, ShipAcross(from, R, cShips[2 * i], cShips[2 * i + 1].xy + kShipOverhang));
     }
     return share;

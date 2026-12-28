@@ -1,0 +1,277 @@
+#pragma once
+
+namespace water_mirror_checks
+{
+using namespace water_checks;
+
+constexpr float kNear = 1.0e-3f;
+constexpr DWORD kDeckColour = 0xFFD020A0;
+constexpr DWORD kUndersideColour = 0xFF20C0E0;
+constexpr float kDeckLeft = -6.0f;
+constexpr float kDeckRight = 18.0f;
+constexpr float kDeckNearX = 40.0f;
+constexpr float kDeckFarX = 60.0f;
+constexpr float kDeckUnderside = 2.5f;
+constexpr float kDeckTop = 3.5f;
+constexpr double kLeastRightPixels = 0.99;
+
+void Transform(const float* point, const float* matrix, float* out)
+{
+    for (int column = 0; column < 4; ++column)
+    {
+        out[column] = 0.0f;
+        for (int row = 0; row < 4; ++row)
+            out[column] += point[row] * matrix[row * 4 + column];
+    }
+}
+
+void CheckThePlaneOfTheNearestWaterIsMirrored()
+{
+    const float camera[3] = {0.0f, 0.0f, 20.0f};
+    const float lake[3] = {30.0f, 0.0f, 10.0f};
+    const float farSea[3] = {300.0f, 0.0f, 0.0f};
+    const float nearbyPond[3] = {28.0f, 0.0f, 15.0f};
+    MirrorPlanePicker picker;
+    float height = -1.0f;
+    const bool nothing = picker.Pick(height);
+    picker.Add(lake, 24.0f, camera);
+    picker.Add(farSea, 24.0f, camera);
+    const bool found = picker.Pick(height);
+    const float first = height;
+    picker.Add(lake, 24.0f, camera);
+    picker.Add(nearbyPond, 24.0f, camera);
+    picker.Pick(height);
+    const float held = height;
+    picker.Add(lake, 24.0f, camera);
+    picker.Add(nearbyPond, 24.0f, camera);
+    picker.Add(nearbyPond, 24.0f, camera);
+    picker.Pick(height);
+    Check(!nothing && found && std::fabs(first - 10.0f) < kNear && std::fabs(held - 10.0f) < kNear &&
+              std::fabs(height - 15.0f) < kNear,
+          "the nearest water is mirrored, and another height takes over only when it clearly outweighs it");
+}
+
+MirrorView MirrorOf(const WaterView& view, float surface)
+{
+    float projection[16];
+    RemapToD3DDepthRange(view.proj, projection);
+    MirrorView mirrored;
+    MirrorTheCamera(view.view, projection, view.eye.z, surface + kGameLikeWorldOffset.z, mirrored);
+    return mirrored;
+}
+
+void CheckTheMirroredCameraSeesTheReflection()
+{
+    const WaterView view = MakeWaterView({0, 0, 9}, {100, 12, 4});
+    const MirrorView mirrored = MirrorOf(view, 0.0f);
+    float projection[16];
+    RemapToD3DDepthRange(view.proj, projection);
+    bool placed = true;
+    bool clipped = true;
+    for (const Vec3 thing : {Vec3{40, 5, 3}, Vec3{70, -14, 12}, Vec3{25, 2, 0.5f}, Vec3{50, 3, -2}})
+    {
+        const Vec3 offset = Sub(Add(thing, kGameLikeWorldOffset), view.eye);
+        const float seen[4] = {offset.x, offset.y, offset.z, 1.0f};
+        const float reflection[4] = {offset.x, offset.y, offset.z - 2.0f * thing.z, 1.0f};
+        float viewSpace[4];
+        float inTheMirror[4];
+        float onTheScreen[4];
+        Transform(seen, mirrored.view, viewSpace);
+        Transform(viewSpace, mirrored.projection, inTheMirror);
+        Transform(reflection, view.view, viewSpace);
+        Transform(viewSpace, projection, onTheScreen);
+        placed = placed && std::fabs(inTheMirror[0] + onTheScreen[0]) < 0.01f;
+        for (int axis = 1; axis < 4; ++axis)
+            placed = placed && std::fabs(inTheMirror[axis] - onTheScreen[axis]) < 0.01f;
+        float side = 0.0f;
+        for (int axis = 0; axis < 4; ++axis)
+            side += inTheMirror[axis] * mirrored.clipPlane[axis];
+        clipped = clipped && (side > 0.0f) == (thing.z > 0.0f);
+    }
+    Check(placed, "the mirrored camera sees each thing where its reflection stands on the screen, left and right "
+                  "swapped");
+    Check(clipped, "what lies under the water is cut from the mirrored picture");
+    MirrorView unused;
+    Check(!MirrorTheCamera(view.view, projection, view.eye.z, view.eye.z + 1.0f, unused),
+          "a camera below the water has no mirrored picture");
+}
+
+void CheckShadowsAndSunStayInTheWorld()
+{
+    const WaterView view = MakeWaterView({0, 0, 9}, {100, 12, 4});
+    const MirrorView mirrored = MirrorOf(view, 0.0f);
+    float rows[kMirrorShadowRows][4];
+    for (int row = 0; row < kMirrorShadowRows; ++row)
+        for (int axis = 0; axis < 4; ++axis)
+            rows[row][axis] = 0.1f * static_cast<float>(row - 5) + 0.03f * static_cast<float>(axis * axis);
+    float out[kMirrorShadowRows][4];
+    bool same = MirrorShadowRows(view.view, mirrored.view, rows, kMirrorShadowRows, out);
+    const float point[4] = {40.0f, -7.0f, -6.0f, 1.0f};
+    float client[4];
+    float reflected[4];
+    Transform(point, view.view, client);
+    Transform(point, mirrored.view, reflected);
+    for (int row = 0; row < kMirrorShadowRows; ++row)
+    {
+        float before = 0.0f;
+        float after = 0.0f;
+        for (int axis = 0; axis < 4; ++axis)
+        {
+            before += rows[row][axis] * client[axis];
+            after += out[row][axis] * reflected[axis];
+        }
+        same = same && std::fabs(before - after) < 0.01f;
+    }
+    Check(same, "a place in the mirrored picture reads the client's shadow maps where the same place on the screen "
+                "does");
+    const float sun[4] = {0.36f, 0.48f, 0.8f, 0.0f};
+    float sunInView[4];
+    float expected[4];
+    float turned[3];
+    Transform(sun, view.view, sunInView);
+    Transform(sun, mirrored.view, expected);
+    const bool turnedAtAll = MirrorViewDirection(view.view, mirrored.view, sunInView, turned);
+    Check(turnedAtAll && std::fabs(turned[0] - expected[0]) < kNear && std::fabs(turned[1] - expected[1]) < kNear &&
+              std::fabs(turned[2] - expected[2]) < kNear,
+          "the sun stays where it is in the world while the mirrored picture is drawn");
+}
+
+bool ReflectsTheUnderside(const WaterView& view, Vec3 ray, float depth, float margin)
+{
+    const Vec3 water = {view.eye.x + ray.x * depth - kGameLikeWorldOffset.x,
+                        view.eye.y + ray.y * depth - kGameLikeWorldOffset.y, kWaterSurfaceZ};
+    const float steps = (kDeckUnderside - kWaterSurfaceZ) / -ray.z;
+    const float x = water.x + ray.x * steps;
+    const float y = water.y + ray.y * steps;
+    return x > kDeckNearX + margin && x < kDeckFarX - margin && y > kDeckLeft + margin && y < kDeckRight - margin;
+}
+
+void AddDeck(std::vector<SceneVertex>& scene)
+{
+    AddBox(scene, {kDeckNearX, kDeckLeft, kDeckUnderside}, {kDeckFarX, kDeckRight, kDeckTop}, kDeckColour);
+    AddQuad(scene, {kDeckNearX, kDeckLeft, kDeckUnderside}, {kDeckNearX, kDeckRight, kDeckUnderside},
+            {kDeckFarX, kDeckRight, kDeckUnderside}, {kDeckFarX, kDeckLeft, kDeckUnderside}, kUndersideColour);
+}
+
+double ShareOfTheUndersideShown(const WaterView& view, const Image& mask, const Image& reflected, size_t& considered)
+{
+    constexpr float kMargin = 1.0f;
+    size_t shown = 0;
+    considered = 0;
+    for (UINT y = 0; y < mask.h; ++y)
+        for (UINT x = 0; x < mask.w; ++x)
+        {
+            if (!IsMaskPixel(mask, x, y))
+                continue;
+            const Vec3 ray = PixelRay(view, x + 0.5f, y + 0.5f);
+            const float depth = ViewDepthOfPlane(view, ray, kWaterSurfaceZ);
+            if (depth <= 0.0f || !ReflectsTheUnderside(view, ray, depth, kMargin))
+                continue;
+            ++considered;
+            shown += NearColour(reflected.At(x, y), kUndersideColour, 16) ? 1 : 0;
+        }
+    return considered ? static_cast<double>(shown) / static_cast<double>(considered) : 0.0;
+}
+
+void CheckTheWaterShowsTheUndersideOfADeck(Harness& h, const Config& base, const std::wstring& outDir)
+{
+    const Vec3 targets[] = {{48, 0, 0}, {40, 6, 0}, {34, -4, 0}};
+    const wchar_t* const names[] = {L"water-mirror-ahead", L"water-mirror-right", L"water-mirror-down"};
+    for (int i = 0; i < 3; ++i)
+    {
+        const WaterView view = MakeWaterView({22, 0, 6}, targets[i]);
+        BasinClient client(h, view);
+        std::vector<SceneVertex> scene = BuildBasinScene();
+        AddDeck(scene);
+        client.UseScene(scene);
+        Config cfg = WaterConfig(base);
+        cfg.waterDebugView = 4;
+        cfg.density = 0.0f;
+        vf_test_set_config(&cfg);
+        WaterFrame marked;
+        marked.calls = WaterCalls::None;
+        marked.opaqueMask = true;
+        const Image mask = client.Render(marked).image;
+        const WaterFrameResult screenOnly = client.Render(WaterFrame());
+        WaterFrame mirroring;
+        mirroring.mirrored = true;
+        const WaterFrameResult mirrored = client.Render(mirroring);
+        cfg.waterMirror = 0.0f;
+        vf_test_set_config(&cfg);
+        const WaterFrameResult off = client.Render(mirroring);
+        SaveImage(outDir, names[i], mirrored.image);
+        size_t considered = 0;
+        const double before = ShareOfTheUndersideShown(view, mask, screenOnly.image, considered);
+        const double after = ShareOfTheUndersideShown(view, mask, mirrored.image, considered);
+        std::printf("     deck %d: %zu water pixels face its underside; %.1f%% show it from the screen, %.1f%% "
+                    "mirrored\n",
+                    i, considered, 100.0 * before, 100.0 * after);
+        Check(mirrored.mirrored && !screenOnly.mirrored && considered > 1000 && before < 0.01 &&
+                  after >= kLeastRightPixels,
+              "the mirrored water shows the underside of a deck, which the screen never shows");
+        Check(mirrored.mirrorKeptState, "the client's targets, viewport, scissor and clip planes come back after the "
+                                        "mirrored picture");
+        Check(!off.mirrored && SameImage(off.image, screenOnly.image), "WaterMirror=0 keeps the screen's reflections");
+    }
+}
+
+void CheckThingsLeftOutOfTheMirrorStillShow(Harness& h, const Config& base, const std::wstring& outDir)
+{
+    const WaterView view = MakeWaterView({22, 0, 6}, {48, 0, 0});
+    BasinClient client(h, view);
+    const std::vector<SceneVertex> bare = BuildBasinScene();
+    std::vector<SceneVertex> scene = bare;
+    AddBox(scene, {44, -3, -1}, {46, 3, 5}, kDeckColour);
+    client.UseScene(scene);
+    client.UseMirroredScene(bare);
+    Config cfg = WaterConfig(base);
+    cfg.waterDebugView = 4;
+    cfg.density = 0.0f;
+    vf_test_set_config(&cfg);
+    client.Render(WaterFrame());
+    WaterFrame mirroring;
+    mirroring.mirrored = true;
+    const WaterFrameResult mirrored = client.Render(mirroring);
+    SaveImage(outDir, L"water-mirror-model", mirrored.image);
+    size_t considered = 0;
+    size_t shown = 0;
+    for (UINT y = 0; y < mirrored.image.h; ++y)
+        for (UINT x = 0; x < mirrored.image.w; ++x)
+        {
+            const Vec3 ray = PixelRay(view, x + 0.5f, y + 0.5f);
+            const float depth = ViewDepthOfPlane(view, ray, kWaterSurfaceZ);
+            const float worldX = view.eye.x - kGameLikeWorldOffset.x + ray.x * depth;
+            const float worldY = view.eye.y - kGameLikeWorldOffset.y + ray.y * depth;
+            const float rise = kWaterSurfaceZ - ray.z / ray.x * (44.0f - worldX);
+            const float across = worldY + ray.y / ray.x * (44.0f - worldX);
+            if (depth <= 0.0f || worldX < 30.0f || worldX > 43.5f || rise < 0.3f || rise > 4.5f ||
+                std::fabs(across) > 2.5f)
+                continue;
+            ++considered;
+            shown += NearColour(mirrored.image.At(x, y), kDeckColour, 16) ? 1 : 0;
+        }
+    const double share = considered ? static_cast<double>(shown) / static_cast<double>(considered) : 0.0;
+    std::printf("     %.1f%% of %zu water pixels show a post that only the screen has\n", 100.0 * share, considered);
+    Check(mirrored.mirrored && considered > 500 && share > 0.97,
+          "trees and characters, left out of the mirrored picture, are still reflected from the screen");
+}
+
+void CheckMirrorMath()
+{
+    CheckThePlaneOfTheNearestWaterIsMirrored();
+    CheckTheMirroredCameraSeesTheReflection();
+    CheckShadowsAndSunStayInTheWorld();
+}
+
+void CheckMirroredWater(Harness& h, const std::wstring& outDir, const std::string& waterDataPath)
+{
+    Check(vf_test_load_water_data(waterDataPath.c_str()) != 0, "the converted water data loads for the water mirror");
+    Config base;
+    vf_test_get_config(&base);
+    vf_test_set_water_seconds(12.5);
+    CheckTheWaterShowsTheUndersideOfADeck(h, base, outDir);
+    CheckThingsLeftOutOfTheMirrorStillShow(h, base, outDir);
+    vf_test_set_config(&base);
+    vf_test_set_water_seconds(kRealTime);
+}
+}

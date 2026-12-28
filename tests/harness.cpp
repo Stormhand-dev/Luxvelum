@@ -21,6 +21,7 @@
 #include "engine_ships.h"
 #include "lava_motion.h"
 #include "ship_wakes.h"
+#include "water_mirror.h"
 #include "water_surroundings.h"
 #include "engine.h"
 #include "fog_data.h"
@@ -104,6 +105,9 @@ extern "C" __declspec(dllimport) void __cdecl vf_test_water_tag(int);
 extern "C" __declspec(dllimport) void __cdecl vf_test_water_untag();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_end(const char**);
 extern "C" __declspec(dllimport) void __cdecl vf_test_water_start_frame();
+extern "C" __declspec(dllimport) int __cdecl vf_test_water_begin_mirror(const MirrorView*);
+extern "C" __declspec(dllimport) void __cdecl vf_test_water_end_mirror();
+extern "C" __declspec(dllimport) int __cdecl vf_test_water_mirror_shaded();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_keep_ground_depth();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_underwater(const FrameInputs*, const WaterInputs*, int,
                                                                       const char**);
@@ -3380,6 +3384,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "water_wake_checks.h"
 #include "ship_wake_checks.h"
 #include "water_look_checks.h"
+#include "water_mirror_checks.h"
 #include "lava_checks.h"
 #include "ripple_scene.h"
 #include "client_sprite_checks.h"
@@ -3719,6 +3724,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     ship_wake_checks::CheckShipWakes();
     lava_checks::CheckTheClientsLavaIsKnown();
     water_look_checks::CheckSurroundingsAreForgotten();
+    water_mirror_checks::CheckMirrorMath();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
         client_glue_checks::CheckLoginAndLoadingScreensFollowTheClientState();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
@@ -4195,6 +4201,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     ship_wake_checks::CheckFoamStaysNarrowOnAHull(h, outDir, waterDataPath);
     ship_wake_checks::CheckAShipOffTheScreenStaysInTheWater(h, outDir, waterDataPath);
     water_look_checks::CheckWaterLook(h, outDir, waterDataPath);
+    water_mirror_checks::CheckMirroredWater(h, outDir, waterDataPath);
     vf_test_set_config(&restored);
     ripple_scene::CheckWakesShowInShadedWater(h, outDir, waterDataPath);
     vf_test_set_config(&restored);

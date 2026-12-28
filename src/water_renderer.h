@@ -9,6 +9,7 @@
 #include "water_contacts.h"
 #include "water_data.h"
 #include "water_fft.h"
+#include "water_mirror.h"
 #include "water_flow.h"
 #include "water_rain.h"
 #include "water_regions.h"
@@ -64,6 +65,11 @@ public:
     void Tag(IDirect3DDevice9* dev, WaterClass waterClass);
     void Untag(IDirect3DDevice9* dev);
     void StartFrame();
+    bool WantsMirror() const;
+    bool BeginMirror(IDirect3DDevice9* dev, const MirrorView& view);
+    void EndMirror(IDirect3DDevice9* dev);
+    WaterMirror& Mirror() { return m_mirror; }
+    bool MirrorShaded() const { return m_mirrorPlaced; }
     bool WantsGroundDepth() const;
     bool KeepGroundDepth(IDirect3DDevice9* dev, const SceneDepth& depth);
     bool End(IDirect3DDevice9* dev, const SceneDepth& depth);
@@ -146,6 +152,8 @@ private:
         Float4 reflectionLook;
         Float4 surroundings;
         Float4 ships[2 * kMaxWaterShips];
+        Float4 mirror;
+        Float4 mirrorAtlas;
     };
 
     struct FoamMaskTexture
@@ -181,6 +189,12 @@ private:
     bool CreateSceneCopyTexture(IDirect3DDevice9* dev, D3DFORMAT format, UINT w, UINT h, UINT memoryRows);
     void BlurSceneCopy(IDirect3DDevice9* dev);
     bool PlaceSurroundings(IDirect3DDevice9* dev, double seconds);
+    bool HasRoomForTheMirror() const { return m_memoryRows > kSurroundingsRows; }
+    UINT MirrorFirstRow() const { return m_copyH + kSurroundingsRows; }
+    UINT MirrorColumns() const { return m_copyW / 2; }
+    UINT MirrorRows() const { return m_copyH / 2; }
+    bool PlaceMirror(IDirect3DDevice9* dev);
+    void FillMirrorConstants(ShadingConstants& c) const;
     void RememberSurroundings(IDirect3DDevice9* dev, double seconds);
     bool RemembersSurroundings() const;
     float SurroundingsShare(WaterClass waterClass) const;
@@ -233,6 +247,7 @@ private:
     bool ShipWakesDrawnOn(WaterClass waterClass) const { return m_wakesShaded && waterClass == WaterClass::Ocean; }
     void FillRippleConstants(double seconds);
     void FillShipConstants(ShadingConstants& c) const;
+    bool InTheMirror(const ShipFootprint& ship) const;
     void LogWaveState();
     void ShadeClasses(IDirect3DDevice9* dev, IDirect3DSurface9* target, IDirect3DSurface9* depthSurface,
                       double seconds);
@@ -257,6 +272,10 @@ private:
     IDirect3DPixelShader9* m_surroundingsShader = nullptr;
     WaterSurroundings m_surroundings;
     bool m_surroundingsPlaced = false;
+    IDirect3DPixelShader9* m_mirrorShader = nullptr;
+    IDirect3DPixelShader9* m_shadeMirrored[kWaterQualityLevels] = {};
+    WaterMirror m_mirror;
+    bool m_mirrorPlaced = false;
     UINT m_memoryRows = 0;
     UINT m_blurLevels = 0;
     bool m_colourCopyHoldsShadows = false;
@@ -326,6 +345,7 @@ private:
     unsigned m_shadedClassMask = 0;
     GpuTimer m_gpuTimer{"water"};
     GpuTimer m_groundDepthTimer{"water ground depth"};
+    GpuTimer m_mirrorTimer{"water mirror"};
     double m_summaryStart = -1.0;
     unsigned m_summaryClasses = 0;
     int m_summaryWaveResolution = 0;

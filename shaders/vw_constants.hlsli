@@ -41,6 +41,8 @@ float4 cWakeWindow : register(c76);
 float4 cWakeShape : register(c77);
 float4 cReflectionLook : register(c78);
 float4 cShips[8] : register(c80);
+float4 cMirror : register(c88);
+float4 cMirrorAtlas : register(c89);
 
 sampler2D sSceneColour : register(s0);
 sampler2D sSceneDepth : register(s1);
@@ -68,6 +70,11 @@ static const int kDepthFoamSlot = 4;
 float SceneRowsShare()
 {
     return cReflectionLook.x;
+}
+
+float SurroundingsEnd()
+{
+    return cMirrorAtlas.y;
 }
 
 float ReflectionSpread()

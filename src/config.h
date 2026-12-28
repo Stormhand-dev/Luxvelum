@@ -124,6 +124,7 @@ struct Config
     float waterRelief = 1.0f;
     float waterReflectionBlur = 1.0f;
     float waterReflectionMemory = 1.0f;
+    float waterMirror = 1.0f;
     float waterShipWakes = 1.0f;
     bool waterClientSplashes = false;
     bool underwaterMedium = true;
