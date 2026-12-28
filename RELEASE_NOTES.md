@@ -31,6 +31,8 @@
   relief.
 - **Better reflections.** Reflections blur with distance, and the water keeps reflecting mountains and trees that have
   just left the screen. New settings: Blurred reflections and Reflections remembered.
+- **Clean reflections under piers and ships.** Seen from close by, the water under them no longer shows patches of the
+  ground or a bright line along their edge.
 - **Moving lava.** Lava and slime flow and glow instead of repeating the same picture. New setting: Moving lava.
 - **Ripples reach farther.** Wakes of players and creatures and the rings of raindrops now reach about 40 yards around
   you instead of 24.

@@ -63,6 +63,82 @@ void CheckReflectionsBlurWithTheWaves(Harness& h, const Config& base, const std:
           "reflections blur with the distance of what they show and keep their brightness");
 }
 
+struct UnderThePier
+{
+    size_t water = 0;
+    size_t pier = 0;
+    size_t floor = 0;
+    size_t sky = 0;
+};
+
+constexpr float kPierNearX = 40.0f;
+constexpr float kPierFarX = 70.0f;
+constexpr float kPierHalfWidth = 40.0f;
+constexpr float kPierUnderside = 2.5f;
+constexpr float kPierDeck = 3.0f;
+constexpr DWORD kPierColour = 0xFFD020A0;
+
+UnderThePier WhatTheWaterUnderThePierReflects(const WaterView& view, const Image& mask, const Image& reflected)
+{
+    using namespace water_checks;
+    constexpr int kTolerance = 16;
+    UnderThePier seen;
+    for (UINT y = 0; y < mask.h; ++y)
+        for (UINT x = 0; x < mask.w; ++x)
+        {
+            if (!IsMaskPixel(mask, x, y))
+                continue;
+            const Vec3 ray = PixelRay(view, x + 0.5f, y + 0.5f);
+            const float depth = ViewDepthOfPlane(view, ray, kWaterSurfaceZ);
+            const float worldX = view.eye.x - kGameLikeWorldOffset.x + ray.x * depth;
+            if (depth <= 0.0f || worldX < kPierNearX + 1.0f || worldX > kPierFarX || x < mask.w / 5 ||
+                x > mask.w - mask.w / 5)
+                continue;
+            ++seen.water;
+            seen.pier += NearColour(reflected.At(x, y), kPierColour, kTolerance) ? 1 : 0;
+            seen.floor += NearColour(reflected.At(x, y), kFloorColour, kTolerance) ? 1 : 0;
+            seen.sky += NearColour(reflected.At(x, y), kSyntheticSkyColour, kTolerance) ? 1 : 0;
+        }
+    return seen;
+}
+
+void CheckThePierIsReflectedBelowItself(Harness& h, const Config& base, const std::wstring& outDir)
+{
+    using namespace water_checks;
+    constexpr double kLeastPierShare = 0.98;
+    const Vec3 targets[] = {{48, 0, 0}, {40, 0, 0}, {36, 0, 0}};
+    const wchar_t* const names[] = {L"water-pier-ahead", L"water-pier-down", L"water-pier-far-down"};
+    for (int i = 0; i < 3; ++i)
+    {
+        WaterView view = MakeWaterView({28, 0, 5}, targets[i]);
+        for (uint32_t& sky : view.water.skyColors)
+            sky = kSyntheticSkyColour;
+        BasinClient client(h, view);
+        std::vector<SceneVertex> scene = BuildBasinScene();
+        AddBox(scene, {kPierNearX, -kPierHalfWidth, kPierUnderside}, {kPierFarX, kPierHalfWidth, kPierDeck},
+               kPierColour);
+        client.UseScene(scene);
+        Config cfg = WaterConfig(base);
+        cfg.waterDebugView = kReflectionView;
+        cfg.density = 0.0f;
+        cfg.waterReflectionMemory = 0.0f;
+        vf_test_set_config(&cfg);
+        WaterFrame mask;
+        mask.calls = WaterCalls::None;
+        mask.opaqueMask = true;
+        const WaterFrameResult water = client.Render(mask);
+        const WaterFrameResult reflected = client.Render(WaterFrame());
+        SaveImage(outDir, names[i], reflected.image);
+        const UnderThePier seen = WhatTheWaterUnderThePierReflects(view, water.image, reflected.image);
+        std::printf("     water under a pier, camera %d: %zu pixels, %.1f%% show the pier, %.1f%% the lake's floor, "
+                    "%.1f%% the sky\n",
+                    i, seen.water, 100.0 * seen.pier / seen.water, 100.0 * seen.floor / seen.water,
+                    100.0 * seen.sky / seen.water);
+        Check(reflected.began && seen.water > 0 && seen.pier >= kLeastPierShare * seen.water,
+              "water under a pier reflects the pier, not the lake's floor or a strip of sky");
+    }
+}
+
 void CheckTheWaterRemembersWhatLeftTheScreen(Harness& h, const Config& base, const std::wstring& outDir)
 {
     constexpr int kFramesToLearn = 12;
@@ -203,6 +279,7 @@ void CheckWaterLook(Harness& h, const std::wstring& outDir, const std::string& w
     vf_test_get_config(&base);
     vf_test_set_water_seconds(kStillSeconds);
     CheckReflectionsBlurWithTheWaves(h, base, outDir);
+    CheckThePierIsReflectedBelowItself(h, base, outDir);
     CheckTheWaterRemembersWhatLeftTheScreen(h, base, outDir);
     CheckWavesStandOutOfTheSurface(h, base, outDir);
     CheckReliefLeavesNoCutsAtTheShore(h, base, outDir);
