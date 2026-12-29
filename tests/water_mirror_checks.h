@@ -28,27 +28,96 @@ void Transform(const float* point, const float* matrix, float* out)
 void CheckThePlaneOfTheNearestWaterIsMirrored()
 {
     const float camera[3] = {0.0f, 0.0f, 20.0f};
-    const float lake[3] = {30.0f, 0.0f, 10.0f};
-    const float farSea[3] = {300.0f, 0.0f, 0.0f};
-    const float nearbyPond[3] = {28.0f, 0.0f, 15.0f};
+    const float lake[6] = {14.0f, -16.0f, 10.0f, 46.0f, 16.0f, 10.0f};
+    const float farSea[6] = {284.0f, -16.0f, 0.0f, 316.0f, 16.0f, 0.0f};
+    const float nearbyPond[6] = {12.0f, -16.0f, 15.0f, 44.0f, 16.0f, 15.0f};
     MirrorPlanePicker picker;
     float height = -1.0f;
     const bool nothing = picker.Pick(height);
-    picker.Add(lake, 24.0f, camera);
-    picker.Add(farSea, 24.0f, camera);
+    picker.Add(lake, camera);
+    picker.Add(farSea, camera);
     const bool found = picker.Pick(height);
     const float first = height;
-    picker.Add(lake, 24.0f, camera);
-    picker.Add(nearbyPond, 24.0f, camera);
+    picker.Add(lake, camera);
+    picker.Add(nearbyPond, camera);
     picker.Pick(height);
     const float held = height;
-    picker.Add(lake, 24.0f, camera);
-    picker.Add(nearbyPond, 24.0f, camera);
-    picker.Add(nearbyPond, 24.0f, camera);
+    picker.Add(lake, camera);
+    picker.Add(nearbyPond, camera);
+    picker.Add(nearbyPond, camera);
     picker.Pick(height);
     Check(!nothing && found && std::fabs(first - 10.0f) < kNear && std::fabs(held - 10.0f) < kNear &&
               std::fabs(height - 15.0f) < kNear,
           "the nearest water is mirrored, and another height takes over only when it clearly outweighs it");
+}
+
+void CheckASeaInOnePieceHasAHeight()
+{
+    const float camera[3] = {0.0f, 0.0f, 9.0f};
+    const float sea[6] = {-400.0f, -260.0f, 0.0f, 133.0f, 270.0f, 0.0f};
+    const float waterfall[6] = {2.0f, -16.0f, 0.0f, 35.0f, 16.0f, 30.0f};
+    MirrorPlanePicker picker;
+    float height = -1.0f;
+    picker.Add(sea, camera);
+    const bool found = picker.Pick(height);
+    const float seaHeight = height;
+    picker.Add(waterfall, camera);
+    Check(found && std::fabs(seaHeight) < kNear && !picker.Pick(height),
+          "a sea the client joined into one large piece is mirrored, and a waterfall is not taken for a mirror");
+}
+
+void CheckWaterInABuildingHasItsHeight()
+{
+    struct Vertex
+    {
+        uint32_t flow;
+        float height;
+    };
+    struct BuildingWater
+    {
+        unsigned char geometry[0x48];
+        unsigned char group[0x140];
+        Vertex vertices[9];
+        unsigned char tiles[4];
+    };
+    BuildingWater* water = nullptr;
+    for (uintptr_t at = 0x20000000; !water && at < 0x70000000; at += 0x01000000)
+        water = static_cast<BuildingWater*>(VirtualAlloc(reinterpret_cast<void*>(at), sizeof(BuildingWater),
+                                                         MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!water)
+    {
+        Check(false, "memory a 32-bit client can address is there for the water in a building");
+        return;
+    }
+    for (int i = 0; i < 9; ++i)
+        water->vertices[i].height = i % 3 == 2 ? -90.0f : 5.0f;
+    const unsigned char tiles[4] = {0x01, 0x0F, 0x01, 0x0F};
+    std::memcpy(water->tiles, tiles, sizeof(tiles));
+    const uint32_t counts[4] = {3, 3, 2, 2};
+    const auto put = [](unsigned char* block, size_t offset, const void* value, size_t size)
+    { std::memcpy(block + offset, value, size); };
+    const auto address = [](const void* block) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(block)); };
+    const uint32_t table = 0x00A404D4;
+    const uint32_t groupAddress = address(water->group);
+    const uint32_t vertexAddress = address(water->vertices);
+    const uint32_t tileAddress = address(water->tiles);
+    unsigned char* geometry = water->geometry;
+    put(water->group, 0x114, counts, sizeof(counts));
+    put(water->group, 0x134, &vertexAddress, sizeof(vertexAddress));
+    put(water->group, 0x138, &tileAddress, sizeof(tileAddress));
+    put(geometry, 0, &table, sizeof(table));
+    put(geometry, 0x0C, &groupAddress, sizeof(groupAddress));
+    const float world[16] = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 700, -300, 40, 1};
+    const float bounds[4] = {710.0f, -290.0f, 60.0f, 50.0f};
+    float box[6] = {};
+    const bool read = engine::ReadBuildingWater(geometry, world, bounds, box);
+    const uint32_t chunkTable = 0x00A404C0;
+    put(geometry, 0, &chunkTable, sizeof(chunkTable));
+    float unused[6];
+    Check(read && std::fabs(box[2] - 45.0f) < kNear && std::fabs(box[5] - 45.0f) < kNear && box[0] == 660.0f &&
+              box[3] == 760.0f && !engine::ReadBuildingWater(geometry, world, bounds, unused),
+          "water in a building is mirrored at the height of its shown tiles, not at the middle of the building");
+    VirtualFree(water, 0, MEM_RELEASE);
 }
 
 MirrorView MirrorOf(const WaterView& view, float surface)
@@ -375,6 +444,8 @@ void CheckTheReflectionFollowsTheCamera(Harness& h, const Config& base, const st
 void CheckMirrorMath()
 {
     CheckThePlaneOfTheNearestWaterIsMirrored();
+    CheckASeaInOnePieceHasAHeight();
+    CheckWaterInABuildingHasItsHeight();
     CheckTheMirroredCameraSeesTheReflection();
     CheckShadowsAndSunStayInTheWorld();
     CheckModelsAreMirroredThroughTheClientsView();

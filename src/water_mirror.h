@@ -9,7 +9,7 @@ constexpr float kMirrorPlaneReach = 1.0f;
 class MirrorPlanePicker
 {
 public:
-    void Add(const float* centre, float radius, const float* camera);
+    void Add(const float* box, const float* camera);
     bool Pick(float& height);
 
 private:

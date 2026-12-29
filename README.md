@@ -779,9 +779,22 @@ height takes the sky as dark as a hull.
 **Mirrored world.** The screen does not hold what the water under a ship's stern or a pier reflects: their undersides.
 Rules that guessed it from the screen's depth failed on real ships (owner's videos of Menethil Harbor, 2026-12-28), so
 the client's terrain and map objects, ships included, are drawn a second time through a camera mirrored in the water
-(`WaterMirror`). The liquid draws of a frame name the water's height: their bounding spheres (up to 40 yd) are grouped
-by height within 2 yd and weighed by size over distance, and the height picked last keeps its place until another weighs
-half as much again. The next frame draws its mirror at half the resolution just before the terrain.
+(`WaterMirror`), at half the resolution, just before the terrain. The pieces of water in view name the height: they are
+grouped by height within 2 yd and weighed by size (up to 40 yd) over distance, pieces that rise more than 4 yd are left
+out, and the height picked last keeps its place until another weighs half as much again.
+
+- The height comes from the client's visible chunks, not from its liquid draws. The builder near `0x7CF6C0` joins the
+  water of many chunks into one draw whose sphere surrounds them all. Up to v2.0.0-test.15 spheres over 40 yd were
+  refused, so the mirror went out whenever only joined water was drawn: at Menethil Harbor it was drawn in 1061 of 2731
+  frames, and a small turn of the camera switched it (owner's screenshots and log of 2026-12-29).
+- `0x7935A0` walks the chunks in view before the terrain is drawn. `0x7CDE80` gives a chunk's water as a box in world
+  coordinates (lowest `+0x28`, highest `+0x2C`), and `0x7936F8` asks the box test `0x9839E0` whether it is in view; the
+  hook there notes the boxes that are.
+- Water in buildings has its own class (vtable `0xA404D4`, set at `0x7D493B`; the chunks' is `0xA404C0`), and the sphere
+  of its draw is that of the whole building group. Its height is read from the group (`+0x0C`): vertices and tiles
+  across and along at `+0x114`, the corner at `+0x124`, the vertices at `+0x134` (8 bytes, height at `+4`) and the tiles
+  at `+0x138` (hidden with the low four bits set, as `0x7C8C34` tests), through the matrix of the draw. These are known
+  after the mirror is drawn, so they count for the next frame.
 
 - `0x79AC30` calls the terrain pass `0x798DA0` and `0x79AC35` the map object pass `0x7964A0`, both without arguments and
   each from there only. The hook on the first draws both mirrored, then runs the original.

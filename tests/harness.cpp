@@ -21,6 +21,7 @@
 #include "engine_ships.h"
 #include "lava_motion.h"
 #include "ship_wakes.h"
+#include "engine_mirror.h"
 #include "mirror_culling.h"
 #include "water_mirror.h"
 #include "water_surroundings.h"

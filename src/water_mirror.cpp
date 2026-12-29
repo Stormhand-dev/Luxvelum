@@ -11,8 +11,9 @@ namespace
 constexpr D3DFORMAT kReadableDepth = static_cast<D3DFORMAT>(MAKEFOURCC('I', 'N', 'T', 'Z'));
 constexpr float kSameBodyYards = 2.0f;
 constexpr float kTakeOverShare = 1.5f;
-constexpr float kLargestLiquidChunk = 40.0f;
-constexpr float kLeastSquaredReach = 1.0e-4f;
+constexpr float kSteepestBodyYards = 4.0f;
+constexpr float kLeastReach = 1.0f;
+constexpr float kFarthestReach = 40.0f;
 constexpr float kClipBelowPlane = 0.05f;
 constexpr double kLeastPivot = 1.0e-12;
 constexpr DWORD kMirrorClipPlane = 5;
@@ -89,20 +90,23 @@ bool FromMirroredToClientView(const float* view, const float* mirroredView, doub
 }
 }
 
-void MirrorPlanePicker::Add(const float* centre, float radius, const float* camera)
+void MirrorPlanePicker::Add(const float* box, const float* camera)
 {
-    if (!(radius > 0.0f) || radius > kLargestLiquidChunk || !std::isfinite(centre[2]))
+    const float height = 0.5f * (box[2] + box[5]);
+    if (!std::isfinite(height) || box[5] - box[2] > kSteepestBodyYards)
         return;
-    const float apart[3] = {centre[0] - camera[0], centre[1] - camera[1], centre[2] - camera[2]};
+    const float size = 0.5f * std::hypot(box[3] - box[0], box[4] - box[1]);
+    const float reach = std::clamp(size, kLeastReach, kFarthestReach);
+    const float apart[3] = {camera[0] - std::clamp(camera[0], box[0], std::max(box[0], box[3])),
+                            camera[1] - std::clamp(camera[1], box[1], std::max(box[1], box[4])), camera[2] - height};
     const float squaredDistance = apart[0] * apart[0] + apart[1] * apart[1] + apart[2] * apart[2];
-    const float squaredRadius = radius * radius;
-    const float weight = squaredRadius / std::max(squaredDistance, std::max(squaredRadius, kLeastSquaredReach));
+    const float weight = reach * reach / std::max(squaredDistance, reach * reach);
     for (Body& body : m_bodies)
     {
-        if (body.weight > 0.0f && std::fabs(body.Height() - centre[2]) >= kSameBodyYards)
+        if (body.weight > 0.0f && std::fabs(body.Height() - height) >= kSameBodyYards)
             continue;
         body.weight += weight;
-        body.weightedHeight += weight * centre[2];
+        body.weightedHeight += weight * height;
         return;
     }
 }
@@ -192,7 +196,8 @@ bool MirrorBehindTheView(const float* cameraRelativeView, const MirrorView& mirr
     if (!FromMirroredToClientView(mirrored.view, cameraRelativeView, toMirrored))
         return false;
     float fromView[16];
-    std::copy_n(toMirrored, 16, fromView);
+    for (int i = 0; i < 16; ++i)
+        fromView[i] = static_cast<float>(toMirrored[i]);
     Multiply(fromView, mirrored.projection, projection);
     return true;
 }

@@ -21,6 +21,8 @@ bool MirrorLayoutMatches(const ClientCodeView& code);
 bool OpenVisibleListSwitches();
 bool KeepVisibleLists(const ClientCodeView& code, bool keep);
 bool WorldSeenFromOutdoors();
+void ReadMirrorCamera(float (&position)[3]);
+bool ReadBuildingWater(const void* geometry, const float* world, const float* bounds, float (&box)[6]);
 bool ReadMirrorClient(MirrorClient& out);
 bool DrawTheWorldThrough(const MirrorView& mirrored);
 using DrawClientModelsFn = void (*)(const void* list);

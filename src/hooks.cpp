@@ -204,6 +204,7 @@ struct WaterMirrorState
     bool hooked = false;
     bool failed = false;
     bool planeKnown = false;
+    bool planePicked = false;
     float planeHeight = 0.0f;
     bool logged = false;
     bool modelsLogged = false;
@@ -211,6 +212,8 @@ struct WaterMirrorState
     float modelProjection[16] = {};
     bool cullingHooked = false;
     unsigned framesKept = 0;
+    unsigned framesDrawn = 0;
+    unsigned framesWithWater = 0;
     DWORD keptLogTicks = 0;
 };
 
@@ -1656,12 +1659,21 @@ void TagWaterDrawUnsafe(const void* liquidSettings)
         g_waterClassesThisPass |= WaterClassBit(waterClass);
 }
 
-void NoteMirrorPlane(const void* liquidSettings, const float* bounds, const float* cameraPosition)
+void NoteWaterInView(const float* box)
+{
+    float camera[3];
+    engine::ReadMirrorCamera(camera);
+    g_mirror.picker.Add(box, camera);
+}
+
+void NoteWaterInABuilding(const void* liquidSettings, const void* geometry, const float* world, const float* bounds)
 {
     __try
     {
-        if (bounds && cameraPosition && g_waterClient->classify(liquidSettings) != WaterClass::None)
-            g_mirror.picker.Add(bounds, bounds[3], cameraPosition);
+        float box[6];
+        if (g_waterClient->classify(liquidSettings) != WaterClass::None &&
+            engine::ReadBuildingWater(geometry, world, bounds, box))
+            NoteWaterInView(box);
     }
     __except (WaterGuardFilter(GetExceptionCode(), "water height reading"))
     {
@@ -1713,6 +1725,14 @@ void UpdateClientRippleSprites()
 void PickTheMirrorPlane()
 {
     g_mirror.planeKnown = g_mirror.picker.Pick(g_mirror.planeHeight);
+    g_mirror.planePicked = true;
+}
+
+void PickTheMirrorPlaneWithoutTerrain()
+{
+    if (!g_mirror.planePicked)
+        PickTheMirrorPlane();
+    g_mirror.planePicked = false;
 }
 
 bool WantsTheMirror(const Config& cfg)
@@ -1730,16 +1750,20 @@ void LogKeptForTheMirror()
         return;
     g_mirror.keptLogTicks = now;
     const unsigned kept = TakeKeptForTheMirror();
-    VF_LOG_INFO("water mirror: %.1f things a frame kept for the water though the camera does not see them",
-                static_cast<double>(kept) / g_mirror.framesKept);
+    VF_LOG_INFO("water mirror: drawn in %u of %u frames with water; %.1f things a frame kept for the water though "
+                "the camera does not see them",
+                g_mirror.framesDrawn, g_mirror.framesWithWater, static_cast<double>(kept) / g_mirror.framesKept);
     g_mirror.framesKept = 0;
+    g_mirror.framesDrawn = 0;
+    g_mirror.framesWithWater = 0;
 }
 
 void KeepTheMirroredWorldVisible(FogDevice* device)
 {
-    const bool keep = g_mirror.cullingHooked && WantsTheMirror(GlobalConfig().Get()) && WaterWantsMirror(device);
+    const bool waterSeen = g_mirror.cullingHooked && WaterWantsMirror(device);
+    const bool keep = waterSeen && WantsTheMirror(GlobalConfig().Get());
     KeepWhatTheWaterReflects(keep, g_mirror.planeHeight);
-    if (keep)
+    if (waterSeen)
         LogKeptForTheMirror();
 }
 
@@ -1759,6 +1783,7 @@ void DrawTheMirrorOn(FogDevice* device, const MirrorView& view)
         EndWaterMirror(device);
     }
     g_mirror.takesModels = drawn;
+    g_mirror.framesDrawn += drawn ? 1 : 0;
     if (!drawn || g_mirror.logged)
         return;
     g_mirror.logged = true;
@@ -1768,6 +1793,9 @@ void DrawTheMirrorOn(FogDevice* device, const MirrorView& view)
 void DrawTheMirror()
 {
     g_mirror.takesModels = false;
+    PickTheMirrorPlane();
+    if (WaterWantsMirror(g_waterClient->device()))
+        ++g_mirror.framesWithWater;
     if (!WantsTheMirror(GlobalConfig().Get()) || !engine::WorldSeenFromOutdoors())
         return;
     engine::MirrorClient client;
@@ -1783,7 +1811,7 @@ void EndWaterFrame()
 {
     if (!g_waterHooksInstalled)
         return;
-    PickTheMirrorPlane();
+    PickTheMirrorPlaneWithoutTerrain();
     if (g_waterPassDevice)
     {
         AbortArmedWaterPass();
@@ -2373,7 +2401,7 @@ static void __fastcall WaterMaterialRenderHook(void* material, void*, void* envi
 {
     const bool tagged = TagArmedWaterDraw(liquidSettings);
     if (tagged && g_mirror.hooked && !g_mirror.failed)
-        NoteMirrorPlane(liquidSettings, bounds, cameraPosition);
+        NoteWaterInABuilding(liquidSettings, geometry, world, bounds);
     __try
     {
         reinterpret_cast<WaterMaterialRenderFn>(Render)(material, environment, geometry, aux, cameraPosition, world,
@@ -2712,7 +2740,9 @@ void InstallWaterMirrorHooks()
     g_mirror.cullingHooked =
         SitesHoldTheClientCalls(kMirrorCullSites, "mirrored world culling") && PatchCallSites(kMirrorCullSites);
     if (!g_mirror.cullingHooked)
-        VF_LOG_ERROR("what the camera does not see is missing from the water");
+        VF_LOG_ERROR("the height of the water is unknown, so nothing is drawn mirrored");
+    else
+        TellOfWaterInView(&NoteWaterInView);
     VF_LOG_INFO("water mirror hooks installed at 0x%08X and 0x%08X (WaterMirror=%.2f)",
                 static_cast<unsigned>(engine::kTerrainPassSite),
                 static_cast<unsigned>(engine::kMapObjectBatchCullSite), GlobalConfig().Get().waterMirror);
