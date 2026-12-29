@@ -328,6 +328,17 @@ void CheckNothingTheWaterShowsIsLeftOut()
     Check(all && tried > 200, "every point a flat water reflects to the camera is drawn mirrored");
 }
 
+void CheckTheMirrorLeavesTheGroundsTextureSize()
+{
+    const uint16_t farGround = 0x18;
+    const uint16_t nearGround = 0x00;
+    const uint16_t changedGround = 0x38;
+    Check(GroundFlagsAfterTheMirror(farGround, 0x08) == farGround &&
+              GroundFlagsAfterTheMirror(nearGround, 0x00) == nearGround &&
+              GroundFlagsAfterTheMirror(changedGround, 0x08) == farGround,
+          "far ground still wants its small textures after the mirrored draw, and is not made anew twice a frame");
+}
+
 void CheckTheMirrorIsMeasuredPartByPart()
 {
     MirrorProbe probe;
@@ -565,6 +576,7 @@ void CheckMirrorMath()
     CheckOnlyWhatTheWaterShowsIsDrawnMirrored();
     CheckNothingTheWaterShowsIsLeftOut();
     CheckMirroredListKeepsGroupsWhole();
+    CheckTheMirrorLeavesTheGroundsTextureSize();
     CheckTheMirrorIsMeasuredPartByPart();
     CheckWhatLeavesTheScreenStaysInTheWater();
 }

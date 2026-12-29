@@ -822,6 +822,14 @@ out, and the height picked last keeps its place until another weighs half as muc
 - That did not raise the FPS (owner's test of v2.0.0-test.18: 42 FPS at the canal, 72 with `WaterMirror=0`), and the
   mirrored draws took only 3.2 ms of the processor. `Measure the mirror` in the Debug section draws the mirror whole
   and then without one part after the other for 5.5 s each and logs the median frame of each (`MirrorProbe`).
+- The measurement (v2.0.0-test.19, 2026-12-29): 24.4 ms a frame with the whole mirror, 24.1 without models, 24.2 without
+  buildings, 13.9 (the frame cap) without the ground. The ground took 3.5 ms in the mirror and 9 ms more in the rest of
+  the world. Before each piece of ground `0x7BA050` (from `0x7D04B1`) packs its blend textures anew when bit `0x20` of
+  the flags at `+0xA` asks for it or bit `0x10`, the small size wanted this frame for ground beyond 777 yd, differs from
+  bit `0x08`, the size it has; `0x7BA0D8` then clears `0x10` and `0x20`. The mirrored draw came first and cleared the
+  wish, so the client's own draw made every far piece's texture in full size and the next frame's in the small one. The
+  hook keeps bit `0x10` after a mirrored draw. Ground the mirror leaves out is no longer set up either (`0x7D04A0` at
+  `0x798A73`, `0x793B71` and `0x793C74`).
 - Nothing is drawn while no outdoor world is in view (`0xADF580` below 0), under water, or 3 frames after the last
   water.
 

@@ -3,7 +3,7 @@
 #include "call_site.h"
 #include "mirror_sight.h"
 
-constexpr int kMirrorClipSiteCount = 6;
+constexpr int kMirrorClipSiteCount = 10;
 extern const CallSite kMirrorClipSites[kMirrorClipSiteCount];
 
 struct MirrorClippingStats

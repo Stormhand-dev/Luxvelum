@@ -12,6 +12,7 @@ constexpr float kMarginUp = 0.5f;
 constexpr float kLeastPixelsAcross = 3.0f;
 constexpr float kMirrorRows = 540.0f;
 constexpr int kCorners = 4;
+constexpr uint16_t kSmallBlendTextureWanted = 0x10;
 
 struct Clip
 {
@@ -185,6 +186,11 @@ void AppendRun(const uint32_t* indices, const ElementRun& run, std::vector<uint3
 {
     kept.insert(kept.end(), indices + run.first, indices + run.end);
 }
+}
+
+uint16_t GroundFlagsAfterTheMirror(uint16_t before, uint16_t after)
+{
+    return static_cast<uint16_t>(after | (before & kSmallBlendTextureWanted));
 }
 
 void KeepSeenElements(const MirroredElement* inListOrder, const uint32_t* indices, uint32_t count,

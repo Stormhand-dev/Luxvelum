@@ -45,5 +45,6 @@ struct MirroredElement
     bool seen = true;
 };
 
+uint16_t GroundFlagsAfterTheMirror(uint16_t before, uint16_t after);
 void KeepSeenElements(const MirroredElement* inListOrder, const uint32_t* indices, uint32_t count,
                       std::vector<uint32_t>& kept);

@@ -11,6 +11,9 @@ namespace
 {
 constexpr uintptr_t kMapObjectGroupDraw = 0x007ABF50;
 constexpr uintptr_t kTerrainChunkDraw = 0x00D25098;
+constexpr uintptr_t kTerrainChunkSetUp = 0x007D04A0;
+constexpr uintptr_t kTerrainChunkTextures = 0x007BA050;
+constexpr uintptr_t kFlagsInTerrainChunk = 0x0A;
 constexpr uintptr_t kInverseMatrixInMapObject = 0xB0;
 constexpr uintptr_t kWorldMatrixInMapObject = 0x70;
 constexpr uintptr_t kFrustaInVisibleGroup = 0x6C;
@@ -22,11 +25,14 @@ const ClientCodeGuard kClippingLayout[] = {
     {"map object's inverse matrix", 0x007967A2, 7, {0x81, 0xC7, 0xB0, 0x00, 0x00, 0x00, 0x57}},
     {"map object's matrix", 0x00796666, 4, {0x8D, 0x47, 0x70, 0x50}},
     {"terrain chunk draw", 0x00798A88, 7, {0x53, 0xFF, 0x15, 0x98, 0x50, 0xD2, 0x00}},
+    {"terrain chunk's texture flags", 0x007BA05A, 6, {0x0F, 0xB7, 0x46, 0x0A, 0xA8, 0x20}},
+    {"terrain chunk's texture requests", 0x007BA0D8, 5, {0x66, 0x81, 0x66, 0x0A, 0xCF}},
     {"map object batch's box", 0x007A7636, 11,
      {0x8B, 0x45, 0x08, 0x0F, 0xBF, 0x48, 0x06, 0x0F, 0xBF, 0x50, 0x08}},
 };
 
 using GroupDrawFn = void(__thiscall*)(void* root, void* group, const float* inverseMatrix, void* frusta);
+using ChunkSetUpFn = void(__thiscall*)(void* chunk, int useVertexShader);
 using ChunkDrawFn = void(__thiscall*)(void* chunk);
 using ChunkDrawPointerFn = void(__cdecl*)(void* chunk);
 
@@ -35,6 +41,7 @@ struct MirrorClipping
     bool on = false;
     MirrorSight sight;
     const float* building = nullptr;
+    const void* chunkLeftOut = nullptr;
     ChunkDrawPointerFn chunkDraw = nullptr;
     MirrorClippingStats stats;
     std::vector<MirroredElement> elements;
@@ -78,16 +85,32 @@ bool ChunkInTheMirror(const void* chunk)
     return seen;
 }
 
+void __fastcall ChunkSetUpThunk(void* chunk, void*, int useVertexShader)
+{
+    g_clipping.chunkLeftOut = ChunkInTheMirror(chunk) ? nullptr : chunk;
+    if (!g_clipping.chunkLeftOut)
+        reinterpret_cast<ChunkSetUpFn>(kTerrainChunkSetUp)(chunk, useVertexShader);
+}
+
+void __fastcall ChunkTexturesThunk(void* chunk, void*)
+{
+    auto* const flags = static_cast<uint16_t*>(After(chunk, static_cast<ptrdiff_t>(kFlagsInTerrainChunk)));
+    const uint16_t before = *flags;
+    reinterpret_cast<ChunkDrawFn>(kTerrainChunkTextures)(chunk);
+    if (g_clipping.on)
+        *flags = GroundFlagsAfterTheMirror(before, *flags);
+}
+
 template <uintptr_t Draw>
 void __fastcall ChunkDrawThunk(void* chunk, void*)
 {
-    if (ChunkInTheMirror(chunk))
+    if (chunk != g_clipping.chunkLeftOut)
         reinterpret_cast<ChunkDrawFn>(Draw)(chunk);
 }
 
 void __cdecl DrawChunkInTheMirror(void* chunk)
 {
-    if (ChunkInTheMirror(chunk))
+    if (chunk != g_clipping.chunkLeftOut)
         g_clipping.chunkDraw(chunk);
 }
 
@@ -125,6 +148,10 @@ MirroredElement Describe(const MirrorSight& sight, const void* element, ModelSee
 
 const CallSite kMirrorClipSites[kMirrorClipSiteCount] = {
     {0x007967AA, kMapObjectGroupDraw, &GroupDrawThunk},
+    {0x00798A73, kTerrainChunkSetUp, &ChunkSetUpThunk},
+    {0x00793B71, kTerrainChunkSetUp, &ChunkSetUpThunk},
+    {0x00793C74, kTerrainChunkSetUp, &ChunkSetUpThunk},
+    {0x007D04B1, kTerrainChunkTextures, &ChunkTexturesThunk},
     {0x00798A9F, 0x007D2D70, reinterpret_cast<const void*>(&ChunkDrawThunk<0x007D2D70>)},
     {0x00798AA6, 0x007D28B0, reinterpret_cast<const void*>(&ChunkDrawThunk<0x007D28B0>)},
     {0x00793B89, 0x007D3010, reinterpret_cast<const void*>(&ChunkDrawThunk<0x007D3010>)},
@@ -155,6 +182,7 @@ void StopClippingToTheMirror()
         return;
     g_clipping.on = false;
     g_clipping.building = nullptr;
+    g_clipping.chunkLeftOut = nullptr;
     *reinterpret_cast<ChunkDrawPointerFn*>(kTerrainChunkDraw) = g_clipping.chunkDraw;
 }
 
