@@ -8,6 +8,7 @@
 #include "draw_order_survey.h"
 #include "engine.h"
 #include "engine_mirror.h"
+#include "mirror_culling.h"
 #include "fog_model.h"
 #include "forever_look.h"
 #include "log.h"
@@ -195,6 +196,8 @@ DWORD g_characterLastStatsTicks = 0;
 DWORD g_transparentFogStatsTicks = 0;
 bool g_transparentFogStatsDue = false;
 
+constexpr DWORD kMirrorKeptLogIntervalMs = 60000;
+
 struct WaterMirrorState
 {
     MirrorPlanePicker picker;
@@ -206,6 +209,9 @@ struct WaterMirrorState
     bool modelsLogged = false;
     bool takesModels = false;
     float modelProjection[16] = {};
+    bool cullingHooked = false;
+    unsigned framesKept = 0;
+    DWORD keptLogTicks = 0;
 };
 
 int g_mirroring = 0;
@@ -529,6 +535,8 @@ void RefreshCharacterModels()
     g_characterModels.BeginFrame(focus, focusReadable);
 }
 
+void KeepTheMirroredWorldVisible(FogDevice* device);
+
 void OnFrameBegin()
 {
     g_renderedThisFrame = false;
@@ -537,6 +545,7 @@ void OnFrameBegin()
     RefreshCharacterModels();
     ForgetGodRaySourceBeforeTheCharacter(g_worldClient->device());
     StartWaterFrame(g_worldClient->device());
+    KeepTheMirroredWorldVisible(g_worldClient->device());
     ResetTransparentFogFrame();
     GatherTerrainLights();
     ReleaseWorldShadows();
@@ -1713,6 +1722,27 @@ bool WantsTheMirror(const Config& cfg)
            !LuxvelumSwitchedOff();
 }
 
+void LogKeptForTheMirror()
+{
+    const DWORD now = GetTickCount();
+    ++g_mirror.framesKept;
+    if (now - g_mirror.keptLogTicks < kMirrorKeptLogIntervalMs)
+        return;
+    g_mirror.keptLogTicks = now;
+    const unsigned kept = TakeKeptForTheMirror();
+    VF_LOG_INFO("water mirror: %.1f things a frame kept for the water though the camera does not see them",
+                static_cast<double>(kept) / g_mirror.framesKept);
+    g_mirror.framesKept = 0;
+}
+
+void KeepTheMirroredWorldVisible(FogDevice* device)
+{
+    const bool keep = g_mirror.cullingHooked && WantsTheMirror(GlobalConfig().Get()) && WaterWantsMirror(device);
+    KeepWhatTheWaterReflects(keep, g_mirror.planeHeight);
+    if (keep)
+        LogKeptForTheMirror();
+}
+
 void DrawTheMirrorOn(FogDevice* device, const MirrorView& view)
 {
     if (!BeginWaterMirror(device, view))
@@ -2405,13 +2435,6 @@ const void* RetargetWorldTextDrawThunk(uintptr_t target)
 
 namespace
 {
-struct CallSite
-{
-    uintptr_t site;
-    uintptr_t originalTarget;
-    const void* thunk;
-};
-
 struct PointerSlot
 {
     uintptr_t slot;
@@ -2686,6 +2709,10 @@ void InstallWaterMirrorHooks()
         return;
     }
     g_mirror.hooked = true;
+    g_mirror.cullingHooked =
+        SitesHoldTheClientCalls(kMirrorCullSites, "mirrored world culling") && PatchCallSites(kMirrorCullSites);
+    if (!g_mirror.cullingHooked)
+        VF_LOG_ERROR("what the camera does not see is missing from the water");
     VF_LOG_INFO("water mirror hooks installed at 0x%08X and 0x%08X (WaterMirror=%.2f)",
                 static_cast<unsigned>(engine::kTerrainPassSite),
                 static_cast<unsigned>(engine::kMapObjectBatchCullSite), GlobalConfig().Get().waterMirror);

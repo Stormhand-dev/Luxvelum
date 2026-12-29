@@ -814,8 +814,25 @@ The shader starts with what the flat water would show, follows the bent ray to t
 times. Where the mirror shows nothing, it reads the screen once, in the direction of the ray, and takes what lies beyond
 150 to 300 yd there, the sky and far mountains, or else the remembered surroundings. Nothing is searched in steps, so a
 small turn of the camera changes the reflection by as little. One height is mirrored at a time; water more than 1 to 2
-yd off it keeps the reflections of the screen. What the client left out because its camera does not see it, see-through
-models and the torches Luxvelum adds to the ground (`TerrainLights`) are missing from the mirror.
+yd off it keeps the reflections of the screen. See-through models and the torches Luxvelum adds to the ground
+(`TerrainLights`) are missing from the mirror.
+
+The client leaves out what its camera does not see, so a ship vanished from the water as soon as its stern left the
+screen (owner's screenshots of 2026-12-28). While the mirror is drawn, whatever the client finds outside its view is
+looked at a second time, turned over at the water's height: what stands in the mirror's view lies, turned over, in the
+camera's. The same test with the same frustum answers both.
+
+- The culling (`0x79A870`, called at `0x4F909F`) runs before the models are animated and anything is drawn. Its frusta
+  lie at `0xCDB168`, 0xFC bytes each, in world coordinates; `0xCD8798` is the current one.
+- The box test `0x9839E0` is asked at `0x799DF5` and `0x799E60` for the ground, `0x79A205` and `0x79A0D6` for the parts
+  of buildings and ships and `0x7911FB` and `0x79127E` for the models of units; its wrapper `0x78FB20`, which answers 1
+  for hidden, at `0x7B3A5B` for those parts again.
+- The sphere test `0x983D20` is asked at `0x79310E` for units and objects and `0x79887E` for trees; its wrappers
+  `0x791120`, 1 for hidden, at `0x7999FF` for what stands on the ground, and `0x983FB0` at `0x799C52` and `0x7932F2` for
+  what stands on or in a building or ship.
+- What only the water sees skips the client's occluders (`0x7CCE00`) and its horizon (`0x78FDC0`, `0x78FC40`), which are
+  made for what is on the screen. What a hill hides from the camera is still missing from the water.
+- `Luxvelum.log` tells once a minute how many things a frame were kept for the water.
 
 **Lava and slime.** The client draws both with one shader pair and one picture that repeats every few yards. The pixel
 shader is known by what it does: it samples once, multiplies by the vertex light and blends with the fog colour `c4` by

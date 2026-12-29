@@ -1675,6 +1675,11 @@ void EndWaterMirror(FogDevice* device)
         device->EndWaterMirror();
 }
 
+bool WaterWantsMirror(FogDevice* device)
+{
+    return device && device->Water().WantsMirror();
+}
+
 bool WaterMirrorShaded(FogDevice* device)
 {
     return device && device->Water().MirrorShaded();

@@ -1739,10 +1739,10 @@ bool WaterRenderer::InTheMirror(const ShipFootprint& ship) const
     {
         const float along = (corner & 1 ? 1.0f : -1.0f) * ship.halfLength;
         const float beam = (corner & 2 ? 1.0f : -1.0f) * ship.halfBeam;
+        const float height = m_mirror.PlaneHeight() + (corner & 4 ? 1.0f : -1.0f) * kShipRiggingHeight;
         const float point[4] = {ship.centre[0] + along * ship.forward[0] + beam * across[0] - m_in.camPos[0],
                                 ship.centre[1] + along * ship.forward[1] + beam * across[1] - m_in.camPos[1],
-                                m_mirror.PlaneHeight() + (corner & 4 ? kShipRiggingHeight : 0.0f) - m_in.camPos[2],
-                                1.0f};
+                                height - m_in.camPos[2], 1.0f};
         float view[4] = {};
         float clip[4] = {};
         for (int column = 0; column < 4; ++column)

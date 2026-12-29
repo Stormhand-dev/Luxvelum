@@ -163,6 +163,59 @@ void CheckShadowsAndSunStayInTheWorld()
           "the sun stays where it is in the world while the mirrored picture is drawn");
 }
 
+bool BoxReachesTheScreen(const WaterView& view, const float* box)
+{
+    int beyond[5] = {};
+    for (int corner = 0; corner < 8; ++corner)
+    {
+        const Vec3 place = {box[corner & 1 ? 3 : 0], box[corner & 2 ? 4 : 1], box[corner & 4 ? 5 : 2]};
+        const Vec3 offset = Sub(place, view.eye);
+        const float point[4] = {offset.x, offset.y, offset.z, 1.0f};
+        float viewSpace[4];
+        float clip[4];
+        Transform(point, view.view, viewSpace);
+        Transform(viewSpace, view.proj, clip);
+        beyond[0] += clip[0] < -clip[3];
+        beyond[1] += clip[0] > clip[3];
+        beyond[2] += clip[1] < -clip[3];
+        beyond[3] += clip[1] > clip[3];
+        beyond[4] += clip[3] <= 0.0f;
+    }
+    return std::none_of(std::begin(beyond), std::end(beyond), [](int corners) { return corners == 8; });
+}
+
+void CheckWhatLeavesTheScreenStaysInTheWater()
+{
+    const WaterView view = MakeWaterView({0, 0, 9}, {14, 0, 0});
+    const float water = kGameLikeWorldOffset.z;
+    const auto box = [](Vec3 low, Vec3 high)
+    {
+        const Vec3 a = Add(low, kGameLikeWorldOffset);
+        const Vec3 b = Add(high, kGameLikeWorldOffset);
+        return std::array<float, 6>{a.x, a.y, a.z, b.x, b.y, b.z};
+    };
+    const auto stern = box({18, -6, 8}, {60, 6, 40});
+    const auto behind = box({-60, -6, 8}, {-20, 6, 40});
+    const auto aside = box({10, 80, 8}, {20, 90, 40});
+    float reflected[6];
+    ReflectBoxInWater(stern.data(), water, reflected);
+    const bool sternKept = !BoxReachesTheScreen(view, stern.data()) && BoxReachesTheScreen(view, reflected);
+    const bool ordered = reflected[2] < reflected[5];
+    ReflectBoxInWater(behind.data(), water, reflected);
+    const bool behindLeft = !BoxReachesTheScreen(view, reflected);
+    ReflectBoxInWater(aside.data(), water, reflected);
+    const bool asideLeft = !BoxReachesTheScreen(view, reflected);
+    Check(sternKept && ordered && behindLeft && asideLeft,
+          "a stern above the screen is kept for the water that reflects it, and what no water on the screen reflects "
+          "is not");
+    const float sphere[4] = {3.0f, 4.0f, water + 5.0f, 2.0f};
+    float mirrored[4];
+    ReflectSphereInWater(sphere, water, mirrored);
+    Check(mirrored[0] == sphere[0] && mirrored[1] == sphere[1] && std::fabs(mirrored[2] - (water - 5.0f)) < kNear &&
+              mirrored[3] == sphere[3],
+          "a tree's sphere is looked for as deep under the water as it stands above it");
+}
+
 bool ReflectsTheUnderside(const WaterView& view, Vec3 ray, float depth, float margin)
 {
     const Vec3 water = {view.eye.x + ray.x * depth - kGameLikeWorldOffset.x,
@@ -325,6 +378,7 @@ void CheckMirrorMath()
     CheckTheMirroredCameraSeesTheReflection();
     CheckShadowsAndSunStayInTheWorld();
     CheckModelsAreMirroredThroughTheClientsView();
+    CheckWhatLeavesTheScreenStaysInTheWater();
 }
 
 void CheckMirroredWater(Harness& h, const std::wstring& outDir, const std::string& waterDataPath)

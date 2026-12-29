@@ -21,6 +21,7 @@
 #include "engine_ships.h"
 #include "lava_motion.h"
 #include "ship_wakes.h"
+#include "mirror_culling.h"
 #include "water_mirror.h"
 #include "water_surroundings.h"
 #include "engine.h"
@@ -65,6 +66,7 @@
 #include <wincodec.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>

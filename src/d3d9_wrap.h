@@ -43,6 +43,7 @@ void ArmLavaMotion(FogDevice* device, float strength);
 bool BeginWaterMirror(FogDevice* device, const MirrorView& view);
 bool ContinueWaterMirror(FogDevice* device);
 void EndWaterMirror(FogDevice* device);
+bool WaterWantsMirror(FogDevice* device);
 bool WaterMirrorShaded(FogDevice* device);
 bool WaterWantsGroundDepth(FogDevice* device);
 bool KeepWaterGroundDepth(FogDevice* device);
