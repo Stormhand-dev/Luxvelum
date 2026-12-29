@@ -2,6 +2,7 @@
 
 #include "build_id.h"
 #include "luxvelum_switch.h"
+#include "mirror_probe.h"
 #include "zone_halo.h"
 
 #include "imgui.h"
@@ -634,6 +635,20 @@ bool DrawWater(Config& c)
     return changed;
 }
 
+void DrawMirrorProbeButton()
+{
+    MirrorProbe& probe = GlobalMirrorProbe();
+    if (probe.Running())
+    {
+        ImGui::TextDisabled("Measuring the mirror: %s", MirrorProbeModeName(probe.Mode()));
+        return;
+    }
+    if (ImGui::Button("Measure the mirror"))
+        probe.Start();
+    ImGui::SetItemTooltip("Stand still at water for 40 seconds: the mirrored reflections are drawn whole, then without "
+                          "one of their parts after the other, and Luxvelum.log gets the time of each");
+}
+
 bool DrawDebug(Config& c)
 {
     const Section section("Debug");
@@ -642,6 +657,7 @@ bool DrawDebug(Config& c)
     bool changed = Choice("View", c.debugView, 0, kDebugViewNames, "Show one input of the fog instead of the scene");
     changed |= Toggle("Sun marker", c.sunMarker, "Red marker where the sun direction projects on screen");
     changed |= Choice("Log level", c.logLevel, 0, kLogLevelNames, "Detail written to Luxvelum.log");
+    DrawMirrorProbeButton();
     return changed;
 }
 

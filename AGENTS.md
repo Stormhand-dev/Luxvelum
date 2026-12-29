@@ -130,7 +130,8 @@ reverse-engineering evidence.
   left the screen, for the reflections), `water_mirror` (the mirrored camera, its targets and the choice of the water's
   height), `engine_mirror` (the client's terrain, map objects and models drawn through it), `mirror_culling` (what the
   client's camera does not see but the water reflects, kept from its culling), `mirror_sight` and `mirror_clipping`
-  (what the mirrored camera sees through the water, and the draws of the rest left out), `water_rain` (raindrops on that
+  (what the mirrored camera sees through the water, and the draws of the rest left out), `mirror_probe` (the Debug
+  section's measurement of each part of the mirror), `water_rain` (raindrops on that
   map), `water_wind` (the wind that wanders and changes with the rain), `water_light_colours` (the water a few lights
   bring), `underwater_edges` (how dark the screen's edges get with the depth), `client_ripple_sprites` (hold on the
   client's `waterRipples` splash and wake sprites), `water_renderer` (copies, stencil tagging, shading, the medium under

@@ -819,6 +819,9 @@ out, and the height picked last keeps its place until another weighs half as muc
   `0x7A76AE` (box in the building's coordinates), pieces of ground at `0x798A9F`, `0x798AA6`, `0x793B89`, `0x793B99` and
   `0x793BA0` and through the pointer at `0xD25098` that `0x798A89` calls (sphere at `+0x24`), and the elements of the
   opaque model lists by their model's sphere, groups kept whole. The log gives the counts and the processor's time.
+- That did not raise the FPS (owner's test of v2.0.0-test.18: 42 FPS at the canal, 72 with `WaterMirror=0`), and the
+  mirrored draws took only 3.2 ms of the processor. `Measure the mirror` in the Debug section draws the mirror whole
+  and then without one part after the other for 5.5 s each and logs the median frame of each (`MirrorProbe`).
 - Nothing is drawn while no outdoor world is in view (`0xADF580` below 0), under water, or 3 frames after the last
   water.
 

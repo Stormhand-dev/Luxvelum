@@ -328,6 +328,25 @@ void CheckNothingTheWaterShowsIsLeftOut()
     Check(all && tried > 200, "every point a flat water reflects to the camera is drawn mirrored");
 }
 
+void CheckTheMirrorIsMeasuredPartByPart()
+{
+    MirrorProbe probe;
+    MirrorProbeFrame frame;
+    const bool idle = !probe.Running() && !probe.Advance(0.0, frame) && probe.Mode() == MirrorProbeMode::Whole;
+    probe.Start();
+    double seconds = 100.0;
+    int finished = 0;
+    for (int i = 0; i < 10000 && probe.Running(); ++i, seconds += 0.02)
+    {
+        frame.frame = 0.01 * (1 + static_cast<int>(probe.Mode()));
+        finished += probe.Advance(seconds, frame) ? 1 : 0;
+    }
+    Check(idle && finished == 1 && !probe.Running() && probe.Frames(MirrorProbeMode::Whole) > 150 &&
+              std::fabs(probe.Median(MirrorProbeMode::WithoutModels).frame - 0.03) < 1e-9 &&
+              std::fabs(probe.Median(MirrorProbeMode::Off).frame - 0.07) < 1e-9,
+          "the measurement goes through every part of the mirror once and keeps the times apart");
+}
+
 void CheckMirroredListKeepsGroupsWhole()
 {
     const uint32_t indices[9] = {10, 11, 12, 13, 14, 15, 16, 17, 18};
@@ -546,6 +565,7 @@ void CheckMirrorMath()
     CheckOnlyWhatTheWaterShowsIsDrawnMirrored();
     CheckNothingTheWaterShowsIsLeftOut();
     CheckMirroredListKeepsGroupsWhole();
+    CheckTheMirrorIsMeasuredPartByPart();
     CheckWhatLeavesTheScreenStaysInTheWater();
 }
 

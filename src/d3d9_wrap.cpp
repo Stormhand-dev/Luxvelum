@@ -8,6 +8,7 @@
 #include "lava_motion.h"
 #include "log.h"
 #include "luxvelum_switch.h"
+#include "mirror_probe.h"
 #include "msaa_depth.h"
 #include "overlay.h"
 #include "renderer.h"
@@ -228,7 +229,10 @@ public:
         ForeverLookAtPresent(this);
         StartGrassSurveyFrame(OnGlueScreens());
         DrawOverlay(m_real);
-        return m_real->Present(src, dst, wnd, dirty);
+        const double began = WaterClockSeconds();
+        const HRESULT presented = m_real->Present(src, dst, wnd, dirty);
+        GlobalFrameWork().presentSeconds += WaterClockSeconds() - began;
+        return presented;
     }
     HRESULT STDMETHODCALLTYPE GetBackBuffer(UINT sc, UINT i, D3DBACKBUFFER_TYPE t, IDirect3DSurface9** out) override
     {
@@ -443,8 +447,13 @@ public:
     HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE t, INT base, UINT minIndex, UINT vertices,
                                                    UINT start, UINT count) override
     {
+        ++GlobalFrameWork().draws;
         if (m_water.Mirror().Drawing())
+        {
+            ++GlobalFrameWork().mirroredDraws;
+            GlobalFrameWork().mirroredTriangles += count;
             return m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
+        }
         FollowBoundGrassShader();
         if (m_grassBound && m_grassSampled)
             BindGrassWeights(GrassWeightTextureForDraw(m_real, t, base, start, count));

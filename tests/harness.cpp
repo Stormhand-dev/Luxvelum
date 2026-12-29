@@ -23,6 +23,7 @@
 #include "ship_wakes.h"
 #include "engine_mirror.h"
 #include "mirror_culling.h"
+#include "mirror_probe.h"
 #include "mirror_sight.h"
 #include "water_mirror.h"
 #include "water_surroundings.h"
