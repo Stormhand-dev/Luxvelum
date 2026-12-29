@@ -14,7 +14,7 @@ struct MirrorClient
 {
     float cameraRelativeView[16] = {};
     float d3dProjection[16] = {};
-    float cameraHeight = 0.0f;
+    float camera[3] = {};
 };
 
 bool MirrorLayoutMatches(const ClientCodeView& code);

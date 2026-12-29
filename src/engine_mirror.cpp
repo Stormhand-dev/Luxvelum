@@ -275,11 +275,9 @@ bool ReadMirrorClient(MirrorClient& out)
     SavedClient client;
     if (!ReadDevice(client))
         return false;
-    float camera[3];
-    Load(camera, kCameraPosition);
+    Load(out.camera, kCameraPosition);
     std::memcpy(out.cameraRelativeView, client.view, sizeof(out.cameraRelativeView));
     std::memcpy(out.d3dProjection, client.projection, sizeof(out.d3dProjection));
-    out.cameraHeight = camera[2];
     return true;
 }
 

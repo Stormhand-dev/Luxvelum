@@ -1304,11 +1304,24 @@ bool ReadM2BatchModelPlacement(const void* batch, M2ModelPlacement& placement)
 {
     if (!batch)
         return false;
+    uintptr_t model = 0;
     __try
     {
-        const uintptr_t model = Read<uintptr_t>(reinterpret_cast<uintptr_t>(batch) + kM2BatchModel);
-        if (!model)
-            return false;
+        model = Read<uintptr_t>(reinterpret_cast<uintptr_t>(batch) + kM2BatchModel);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+    return ReadM2ModelPlacement(model, placement);
+}
+
+bool ReadM2ModelPlacement(uintptr_t model, M2ModelPlacement& placement)
+{
+    if (!model)
+        return false;
+    __try
+    {
         for (int axis = 0; axis < 3; ++axis)
             placement.world[axis] =
                 Read<float>(model + kM2ModelWorldMatrix + kMatrixTranslationRow + axis * sizeof(float));

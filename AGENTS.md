@@ -127,14 +127,15 @@ reverse-engineering evidence.
   Forever water type of each map chunk), `water_classify` (liquid classes), `water_spectrum` and `water_fft` (GPU FFT
   waves), `water_contacts` (contact tracker, ring impulses at the client's ripple events), `water_ripples` (ripple map
   simulation), `ship_wakes` (hulls pressed into a second, wider map), `water_surroundings` (the panorama of what has
-  left the screen, for the reflections), `water_mirror` (the mirrored camera, its targets and the choice of the
-  water's height), `engine_mirror` (the client's terrain, map objects and models drawn through it), `mirror_culling`
-  (what the client's camera does not see but the water reflects, kept from its culling), `water_rain` (raindrops on
-  that map), `water_wind` (the wind that wanders and changes with the rain), `water_light_colours` (the water a few
-  lights bring), `underwater_edges` (how dark the screen's edges get with the depth), `client_ripple_sprites` (hold on
-  the client's `waterRipples` splash and wake sprites), `water_renderer` (copies, stencil tagging, shading, the medium
-  under water); look: `forever_look` (Forever glow byte before the fog composite, grading decisions at world done and
-  frame end), `grading_renderer` (colour grading pass), `zone_picture` (contrast and saturation of the zone's light),
+  left the screen, for the reflections), `water_mirror` (the mirrored camera, its targets and the choice of the water's
+  height), `engine_mirror` (the client's terrain, map objects and models drawn through it), `mirror_culling` (what the
+  client's camera does not see but the water reflects, kept from its culling), `mirror_sight` and `mirror_clipping`
+  (what the mirrored camera sees through the water, and the draws of the rest left out), `water_rain` (raindrops on that
+  map), `water_wind` (the wind that wanders and changes with the rain), `water_light_colours` (the water a few lights
+  bring), `underwater_edges` (how dark the screen's edges get with the depth), `client_ripple_sprites` (hold on the
+  client's `waterRipples` splash and wake sprites), `water_renderer` (copies, stencil tagging, shading, the medium under
+  water); look: `forever_look` (Forever glow byte before the fog composite, grading decisions at world done and frame
+  end), `grading_renderer` (colour grading pass), `zone_picture` (contrast and saturation of the zone's light),
   `world_image` (brightness, contrast and gamma of the 3D view, applied in the grading pass, and to the whole screen on
   the login, character and loading screens).
 - `shaders/` — the ps_3_0 passes: `vf_*` fog (march, temporal, composite and its multisampled silhouette split, god rays

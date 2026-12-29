@@ -253,6 +253,100 @@ bool BoxReachesTheScreen(const WaterView& view, const float* box)
     return std::none_of(std::begin(beyond), std::end(beyond), [](int corners) { return corners == 8; });
 }
 
+MirrorView MirrorAt(const WaterView& view, float surface, float (&camera)[3])
+{
+    const Vec3 eye = Sub(view.eye, kGameLikeWorldOffset);
+    camera[0] = eye.x;
+    camera[1] = eye.y;
+    camera[2] = eye.z;
+    MirrorView mirrored = MirrorOf(view, surface);
+    mirrored.planeHeight = surface;
+    return mirrored;
+}
+
+void CheckOnlyWhatTheWaterShowsIsDrawnMirrored()
+{
+    const WaterView view = MakeClientDepthView({0, 0, 12}, {60, 0, 0});
+    float camera[3];
+    const MirrorView mirrored = MirrorAt(view, 0.0f, camera);
+    const std::vector<WaterBox> canal = {{{20, -10, 0, 90, 10, 0}}};
+    const std::vector<WaterBox> elsewhere = {{{20, -10, 30, 90, 10, 30}}};
+    const std::vector<WaterBox> aroundTheCamera = {{{-50, -50, 0, 50, 50, 0}}};
+    const NdcWindow window = WindowOfTheWater(mirrored, camera, canal);
+    const NdcWindow whole = WindowOfTheWater(mirrored, camera, aroundTheCamera);
+    Check(!window.Empty() && window.low[0] > -0.95f && window.high[0] < 0.95f &&
+              std::fabs(window.low[0] + window.high[0]) < 0.01f &&
+              WindowOfTheWater(mirrored, camera, elsewhere).Empty() && whole.low[0] == -1.0f && whole.high[0] == 1.0f,
+          "the water's place on the screen is found, also when it reaches behind the camera, and other heights are "
+          "left out");
+    MirrorSight sight;
+    sight.Look(mirrored, camera, window);
+    const float facade[3] = {120, 0, 20};
+    const float behind[3] = {-60, 0, 20};
+    const float farAside[3] = {40, 150, 10};
+    const float underWater[3] = {60, 0, -8};
+    const float crumb[3] = {400, 0, 30};
+    Check(sight.SeesSphere(facade, 15) && !sight.SeesSphere(behind, 15) && !sight.SeesSphere(farAside, 15) &&
+              !sight.SeesSphere(underWater, 5) && !sight.SeesSphere(crumb, 0.3f) && sight.SeesSphere(crumb, 20),
+          "a house at the canal is drawn mirrored; what stands behind the camera, far aside or under the water, or is "
+          "too small to see is not");
+    const float turned[16] = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 120, 0, 0, 1};
+    const float wall[6] = {-10, -10, 0, 10, 10, 30};
+    const float cellar[6] = {-10, -10, -20, 10, 10, -5};
+    const float otherStreet[6] = {150, -10, 0, 170, 10, 30};
+    Check(sight.SeesBox(wall, turned) && !sight.SeesBox(cellar, turned) && !sight.SeesBox(otherStreet, turned),
+          "a building's parts are tried where the building stands");
+}
+
+void CheckNothingTheWaterShowsIsLeftOut()
+{
+    const WaterView view = MakeClientDepthView({3, -7, 9}, {50, 20, 2});
+    float camera[3];
+    const MirrorView mirrored = MirrorAt(view, 0.0f, camera);
+    const std::vector<WaterBox> pond = {{{15, -5, 0, 70, 40, 0}}};
+    MirrorSight sight;
+    sight.Look(mirrored, camera, WindowOfTheWater(mirrored, camera, pond));
+    bool all = true;
+    int tried = 0;
+    for (int i = 0; i < 400; ++i)
+    {
+        const float onWater[2] = {15.0f + 55.0f * ((i * 37) % 101) / 101.0f, -5.0f + 45.0f * ((i * 53) % 97) / 97.0f};
+        const float along[2] = {onWater[0] - camera[0], onWater[1] - camera[1]};
+        const float beyond = 1.0f + 3.0f * ((i * 71) % 89) / 89.0f;
+        const float seen[3] = {camera[0] + along[0] * beyond, camera[1] + along[1] * beyond,
+                               camera[2] * (beyond - 1.0f)};
+        const float fromCamera[4] = {along[0], along[1], -camera[2], 1.0f};
+        float viewSpace[4];
+        float onScreen[4];
+        Transform(fromCamera, mirrored.view, viewSpace);
+        Transform(viewSpace, mirrored.projection, onScreen);
+        if (std::fabs(onScreen[0]) > onScreen[3] || std::fabs(onScreen[1]) > onScreen[3])
+            continue;
+        ++tried;
+        all = all && sight.SeesSphere(seen, 2.5f);
+    }
+    Check(all && tried > 200, "every point a flat water reflects to the camera is drawn mirrored");
+}
+
+void CheckMirroredListKeepsGroupsWhole()
+{
+    const uint32_t indices[9] = {10, 11, 12, 13, 14, 15, 16, 17, 18};
+    MirroredElement elements[9];
+    elements[1] = {3, false, false};
+    elements[2].seen = false;
+    elements[3].seen = true;
+    elements[4].seen = false;
+    elements[5] = {1, true, true};
+    elements[6].seen = false;
+    elements[7] = {1, true, true};
+    elements[8].seen = false;
+    std::vector<uint32_t> kept;
+    KeepSeenElements(elements, indices, 9, kept);
+    const std::vector<uint32_t> expected = {10, 11, 12, 13, 15, 16, 17};
+    Check(kept == expected,
+          "models drawn as one group stay together in the mirror, and those that would merge stay apart");
+}
+
 void CheckWhatLeavesTheScreenStaysInTheWater()
 {
     const WaterView view = MakeWaterView({0, 0, 9}, {14, 0, 0});
@@ -449,6 +543,9 @@ void CheckMirrorMath()
     CheckTheMirroredCameraSeesTheReflection();
     CheckShadowsAndSunStayInTheWorld();
     CheckModelsAreMirroredThroughTheClientsView();
+    CheckOnlyWhatTheWaterShowsIsDrawnMirrored();
+    CheckNothingTheWaterShowsIsLeftOut();
+    CheckMirroredListKeepsGroupsWhole();
     CheckWhatLeavesTheScreenStaysInTheWater();
 }
 

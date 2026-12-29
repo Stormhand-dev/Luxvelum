@@ -807,8 +807,18 @@ out, and the height picked last keeps its place until another weighs half as muc
 - The passes empty the client's lists of visible chunks and groups while they draw. During the mirrored draw five places
   keep them: `0x798AAB`, `0x793BA5` and `0x793C89` go to the next chunk instead of unlinking this one, `0x796597` skips
   the unlinking of a map object group and `0x7967C6` the freeing of its frusta. The bytes are checked when the hooks are
-  installed and put back after every mirrored draw, an exception included. The batch culling at `0x7A76AE` (`0x78FB20`)
-  answers "visible", since its frustum is that of the client's camera.
+  installed and put back after every mirrored draw, an exception included.
+- Up to v2.0.0-test.17 the mirrored draw took every batch of every building part the client held, since the batch
+  culling at `0x7A76AE` (`0x78FB20`) tests the client's camera and answered "visible". At a canal in Stormwind
+  (−8727.5, 717.6, 102.8) the owner fell from 72 to 39 FPS (2026-12-29) while the GPU spent 4.2 ms on the mirror. The
+  mirrored camera now looks only through the part of the screen the water in view can cover, a quarter of the half
+  screen wider at the sides and half of it above and below for the waves (`MirrorSight`). What lies outside it, wholly
+  under the water, or covers less than 3 of the 540 rows is left out.
+- Tried are building parts at `0x7967AA` (`0x7ABF50`, sphere at `+0x3C` of the visible part, whose frusta at `+0x6C` are
+  the last argument; the building's world matrix at `+0x70`, its inverse at `+0xB0` the second), their batches at
+  `0x7A76AE` (box in the building's coordinates), pieces of ground at `0x798A9F`, `0x798AA6`, `0x793B89`, `0x793B99` and
+  `0x793BA0` and through the pointer at `0xD25098` that `0x798A89` calls (sphere at `+0x24`), and the elements of the
+  opaque model lists by their model's sphere, groups kept whole. The log gives the counts and the processor's time.
 - Nothing is drawn while no outdoor world is in view (`0xADF580` below 0), under water, or 3 frames after the last
   water.
 

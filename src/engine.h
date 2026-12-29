@@ -200,6 +200,7 @@ struct M2ModelPlacement
 };
 
 bool M2ModelPlacementLayoutMatches();
+bool ReadM2ModelPlacement(uintptr_t model, M2ModelPlacement& placement);
 bool ReadM2BatchModelPlacement(const void* batch, M2ModelPlacement& placement);
 void DescribeGlarePassEntry(char* text, size_t size);
 bool TransparentLiquidsQueued(const void* liquidRenderer);
