@@ -1230,6 +1230,11 @@ bool BuildFrameInputs(FrameInputs& out, bool withPointLights, const PointLightUp
     return true;
 }
 
+float CurrentRainIntensity()
+{
+    return ReadRainIntensity();
+}
+
 bool BuildWaterInputs(WaterInputs& out)
 {
     out = {};

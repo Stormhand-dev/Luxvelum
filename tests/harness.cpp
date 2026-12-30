@@ -19,7 +19,10 @@
 #include "terrain_lights.h"
 #include "world_shadows.h"
 #include "engine_ships.h"
+#include "ground_wetness.h"
 #include "lava_motion.h"
+#include "lightning.h"
+#include "rain_shelter.h"
 #include "ship_wakes.h"
 #include "engine_mirror.h"
 #include "mirror_culling.h"
@@ -3392,6 +3395,7 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "water_look_checks.h"
 #include "water_mirror_checks.h"
 #include "lava_checks.h"
+#include "weather_checks.h"
 #include "ripple_scene.h"
 #include "client_sprite_checks.h"
 #include "forever_look_checks.h"
@@ -3731,6 +3735,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     lava_checks::CheckTheClientsLavaIsKnown();
     water_look_checks::CheckSurroundingsAreForgotten();
     water_mirror_checks::CheckMirrorMath();
+    weather_checks::CheckWeatherRules();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
         client_glue_checks::CheckLoginAndLoadingScreensFollowTheClientState();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
@@ -4208,6 +4213,7 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     ship_wake_checks::CheckAShipOffTheScreenStaysInTheWater(h, outDir, waterDataPath);
     water_look_checks::CheckWaterLook(h, outDir, waterDataPath);
     water_mirror_checks::CheckMirroredWater(h, outDir, waterDataPath);
+    weather_checks::CheckWeatherPasses(h, outDir);
     vf_test_set_config(&restored);
     ripple_scene::CheckWakesShowInShadedWater(h, outDir, waterDataPath);
     vf_test_set_config(&restored);

@@ -124,6 +124,7 @@ void Attach(HMODULE module)
         InstallTerrainLightHooks();
         InstallCharacterLastHooks();
         InstallUnderwaterWeatherHook();
+        InstallWeatherEffectHooks();
         EnableForeverLookOnHookedClient();
     }
     if (engineHooks && InstallWaterHooks())
@@ -314,6 +315,43 @@ extern "C" int __cdecl vf_test_water_end(const char** skipReason)
 extern "C" int __cdecl vf_test_water_begin_mirror(const MirrorView* view)
 {
     return BeginWaterMirror(LatestFogDevice(), *view) ? 1 : 0;
+}
+
+namespace
+{
+WeatherEffects g_testWeather;
+}
+
+extern "C" void __cdecl vf_test_weather_reset()
+{
+    g_testWeather.Stop();
+}
+
+extern "C" void __cdecl vf_test_weather_advance(double seconds, const float* camera, float rain, unsigned weather,
+                                                bool(__cdecl* top)(const float*, float&))
+{
+    g_testWeather.Advance(seconds, 0, camera, rain, weather, GlobalConfig().Get(), top);
+}
+
+extern "C" int __cdecl vf_test_weather_draw(int pass, const FrameInputs* in, const WaterInputs* water)
+{
+    FogDevice* const device = LatestFogDevice();
+    const Config& cfg = GlobalConfig().Get();
+    if (pass == 0)
+        return DrawWetGround(device, *in, *water, g_testWeather, cfg) ? 1 : 0;
+    if (pass == 1)
+        return DrawFallingRain(device, *in, g_testWeather, cfg) ? 1 : 0;
+    return DrawLightningStrike(device, *in, g_testWeather, cfg) ? 1 : 0;
+}
+
+extern "C" void __cdecl vf_test_weather_state(float* state)
+{
+    const BoltFlash& flash = g_testWeather.Storm().Flash();
+    state[0] = g_testWeather.Wetness();
+    state[1] = g_testWeather.Shelter().KnownShare();
+    state[2] = flash.strength;
+    state[3] = flash.direction[0];
+    state[4] = flash.direction[1];
 }
 
 extern "C" int __cdecl vf_test_water_continue_mirror()

@@ -185,6 +185,10 @@ public:
     bool KeepWaterGroundDepth() { return FogActive() && m_water.KeepGroundDepth(m_real, Depth()); }
     bool Grade(const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass, const char** skip);
     bool GradeBackBuffer(const float* curve, const GradingPass& pass, const char** skip);
+    bool DrawWetGround(const FrameInputs& in, const WaterInputs& sky, WeatherEffects& effects, const Config& cfg);
+    bool DrawRain(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
+    bool DrawLightning(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
+    WeatherRenderer& Weather() { return m_weather; }
     void ReleaseGrading() { m_grading.ReleaseDefaultPool(); }
     GradingStats Grading() const { return m_grading.Stats(); }
 
@@ -789,6 +793,7 @@ private:
     LavaMotion m_lavaMotion;
     WaterRenderer m_water;
     GradingRenderer m_grading;
+    WeatherRenderer m_weather;
     std::unordered_map<IDirect3DVertexShader9*, bool> m_grassShaders;
     bool m_grassBound = false;
     bool m_grassSampled = false;
@@ -1175,6 +1180,7 @@ FogDevice::~FogDevice()
     Unregister(this);
     AbortWater();
     m_grading.ReleaseAll();
+    m_weather.ReleaseAll();
     m_water.ReleaseAll();
     m_softParticles.Release();
     m_terrainLighting.Release();
@@ -1333,6 +1339,7 @@ HRESULT FogDevice::Reset(D3DPRESENT_PARAMETERS* pp)
     AbortWater();
     m_water.ReleaseDefaultPool();
     m_grading.ReleaseDefaultPool();
+    m_weather.ReleaseDefaultPool();
     if (!m_fog)
         return m_real->Reset(pp);
 
@@ -1473,6 +1480,24 @@ bool FogDevice::Grade(const D3DVIEWPORT9& world, const float* curve, const Gradi
     if (skip)
         *skip = graded ? "" : m_grading.LastSkipReason();
     return graded;
+}
+
+bool FogDevice::DrawWetGround(const FrameInputs& in, const WaterInputs& sky, WeatherEffects& effects,
+                              const Config& cfg)
+{
+    return FogActive() && m_weather.UploadShelter(m_real, effects.Shelter()) &&
+           m_weather.DrawWetGround(m_real, Depth(), in, sky, effects.Ground(cfg));
+}
+
+bool FogDevice::DrawRain(const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
+{
+    return m_weather.UploadShelter(m_real, effects.Shelter()) && m_weather.DrawRain(m_real, in, effects.Rain(cfg));
+}
+
+bool FogDevice::DrawLightning(const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
+{
+    return FogActive() && m_weather.UploadShelter(m_real, effects.Shelter()) &&
+           m_weather.DrawLightning(m_real, Depth(), in, effects.Storm(), cfg.lightning);
 }
 
 struct BackBufferBinding
@@ -1827,6 +1852,34 @@ void ReadWaterRippleStats(FogDevice* device, WaterRippleStats& out)
 void ReadWaterRippleShading(FogDevice* device, WaterRippleShading& out)
 {
     out = device ? device->Water().RippleShading() : WaterRippleShading();
+}
+
+bool DrawWetGround(FogDevice* device, const FrameInputs& in, const WaterInputs& sky, WeatherEffects& effects,
+                   const Config& cfg)
+{
+    return device && device->DrawWetGround(in, sky, effects, cfg);
+}
+
+bool DrawFallingRain(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
+{
+    return device && device->DrawRain(in, effects, cfg);
+}
+
+bool DrawLightningStrike(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
+{
+    return device && device->DrawLightning(in, effects, cfg);
+}
+
+void DescribeWeatherGpuTimes(FogDevice* device, char* text, size_t size)
+{
+    char ground[96] = "";
+    char rain[96] = "";
+    if (device)
+    {
+        DescribeGpuTime(device->Weather().WetGroundTimer(), device->Real(), ground, sizeof(ground));
+        DescribeGpuTime(device->Weather().RainTimer(), device->Real(), rain, sizeof(rain));
+    }
+    std::snprintf(text, size, "%s; %s", ground, rain);
 }
 
 bool GradeWorld(FogDevice* device, const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass,

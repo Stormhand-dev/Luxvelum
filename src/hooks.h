@@ -26,6 +26,7 @@ void InstallParticleHooks();
 void InstallTerrainLightHooks();
 void InstallCharacterLastHooks();
 void InstallUnderwaterWeatherHook();
+void InstallWeatherEffectHooks();
 
 void InstallFarClipHooks();
 

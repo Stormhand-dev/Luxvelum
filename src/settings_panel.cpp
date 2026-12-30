@@ -635,6 +635,26 @@ bool DrawWater(Config& c)
     return changed;
 }
 
+bool DrawWeather(Config& c)
+{
+    const Section section("Weather");
+    if (!section)
+        return false;
+    bool changed = Slider("Falling rain", c.rainDrops, 0.0f, 2.0f, "%.2f",
+                          "Fine streaks of rain as in WoW Forever, which stop at roofs and take the light of the "
+                          "hour. 0 = the client's own drops");
+    changed |= Slider("Wet ground", c.wetGround, 0.0f, 1.0f, "%.2f",
+                      "Rain darkens the ground, walls and roofs it reaches and makes them shine; they dry slowly "
+                      "afterwards. 0 = off");
+    changed |= Slider("Puddles", c.puddles, 0.0f, 2.0f, "%.2f",
+                      "Puddles on level ground after a while of rain, with rings from the drops and reflections. "
+                      "0 = none; needs Wet ground");
+    changed |= Slider("Lightning", c.lightning, 0.0f, 2.0f, "%.2f",
+                      "Lightning in the sky that lights up the land and the clouds: every few seconds in a "
+                      "thunderstorm, now and then in heavy rain. 0 = none");
+    return changed;
+}
+
 void DrawMirrorProbeButton()
 {
     MirrorProbe& probe = GlobalMirrorProbe();

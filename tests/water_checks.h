@@ -505,6 +505,7 @@ struct WaterFrame
     bool keepsGroundDepth = false;
     const PlantUnderWater* plant = nullptr;
     bool mirrored = false;
+    std::function<void(const WaterView&)> weather;
 };
 
 struct WaterFrameResult
@@ -639,6 +640,8 @@ public:
         if (frame.underwaterClass > 0)
             result.underwater =
                 vf_test_water_underwater(&m_v.in, &m_v.water, frame.underwaterClass, &result.underwaterSkip) != 0;
+        if (frame.weather)
+            frame.weather(m_v);
         result.image = Capture(dev);
         dev->EndScene();
         dev->Present(nullptr, nullptr, nullptr, nullptr);

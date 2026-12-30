@@ -8,6 +8,7 @@
 #include "draw_order_survey.h"
 #include "engine.h"
 #include "engine_mirror.h"
+#include "engine_weather.h"
 #include "mirror_clipping.h"
 #include "mirror_culling.h"
 #include "mirror_probe.h"
@@ -1504,6 +1505,141 @@ void DrawOpaqueList(void* state, uint32_t pass, const void* elements, const uint
         draw(state, kOpaquePass, elements, second.character.data(), static_cast<uint32_t>(second.character.size()));
 }
 
+constexpr DWORD kWeatherLogIntervalMs = 60000;
+
+struct WeatherState
+{
+    WeatherEffects effects;
+    FrameInputs in = {};
+    WaterInputs sky = {};
+    bool hooked = false;
+    bool failed = false;
+    bool frameReady = false;
+    DWORD lastLog = 0;
+};
+
+WeatherState g_weather;
+
+bool WeatherEffectsRun()
+{
+    return g_weather.hooked && !g_weather.failed && !g_failed && !LuxvelumSwitchedOff();
+}
+
+LONG WeatherGuardFilter(DWORD code, const char* where)
+{
+    VF_LOG_ERROR("exception 0x%08lX in the %s; rain, wet ground and lightning stay the client's", code, where);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+void AdvanceTheWeather()
+{
+    float camera[3];
+    engine::ReadMirrorCamera(camera);
+    g_weather.effects.Advance(WaterClockSeconds(), engine::CurrentMapId(), camera, engine::CurrentRainIntensity(),
+                              engine::CurrentWeather(), GlobalConfig().Get(), &engine::HighestSurface);
+}
+
+void OnWeatherUpdated()
+{
+    if (!WeatherEffectsRun())
+        return;
+    __try
+    {
+        AdvanceTheWeather();
+    }
+    __except (WeatherGuardFilter(GetExceptionCode(), "weather update"))
+    {
+        g_weather.failed = true;
+    }
+}
+
+void LogTheWeather(FogDevice* device)
+{
+    const DWORD now = GetTickCount();
+    if (now - g_weather.lastLog < kWeatherLogIntervalMs)
+        return;
+    g_weather.lastLog = now;
+    const WeatherEffectsStats s = g_weather.effects.TakeStats();
+    const double frames = std::max(s.frames, 1u);
+    char gpu[224];
+    DescribeWeatherGpuTimes(device, gpu, sizeof(gpu));
+    VF_LOG_INFO("weather %u: rain %.2f, ground %.2f wet, roofs known %.0f%%; %u frames, ground drawn wet in %u, rain in "
+                "%u, %u lightning strikes; %.1f heights a frame in %.2f ms; %s",
+                g_weather.effects.Weather(), g_weather.effects.Intensity(), g_weather.effects.Wetness(),
+                100.0f * g_weather.effects.Shelter().KnownShare(), s.frames, s.wetFrames, s.rainFrames, s.strikes,
+                s.queries / frames, 1000.0 * s.querySeconds / frames, gpu);
+}
+
+void WetTheGround(FogDevice* device)
+{
+    const Config& cfg = GlobalConfig().Get();
+    const bool wet = g_weather.effects.WetsTheGround(cfg);
+    const bool active = wet || g_weather.effects.DrawsDrops(cfg) || g_weather.effects.Flashes(cfg);
+    g_weather.frameReady = active && engine::WorldSeenFromOutdoors() && GameWaterFrameInputs(g_weather.in) &&
+                           GameWaterInputs(g_weather.sky);
+    if (!active)
+        return;
+    LogTheWeather(device);
+    if (wet && g_weather.frameReady && !g_weather.in.inLiquid &&
+        DrawWetGround(device, g_weather.in, g_weather.sky, g_weather.effects, cfg))
+        g_weather.effects.CountWet();
+}
+
+void WetTheGroundGuarded(FogDevice* device)
+{
+    g_weather.frameReady = false;
+    if (!WeatherEffectsRun())
+        return;
+    __try
+    {
+        WetTheGround(device);
+    }
+    __except (WeatherGuardFilter(GetExceptionCode(), "wet ground"))
+    {
+        g_weather.failed = true;
+    }
+}
+
+bool DrawTheDrops()
+{
+    const Config& cfg = GlobalConfig().Get();
+    if (!g_weather.frameReady || g_weather.in.inLiquid || !g_weather.effects.DrawsDrops(cfg) ||
+        !DrawFallingRain(g_worldClient->device(), g_weather.in, g_weather.effects, cfg))
+        return false;
+    g_weather.effects.CountRain();
+    return true;
+}
+
+bool OnRainDrops()
+{
+    if (!WeatherEffectsRun())
+        return false;
+    __try
+    {
+        return DrawTheDrops();
+    }
+    __except (WeatherGuardFilter(GetExceptionCode(), "rain"))
+    {
+        g_weather.failed = true;
+        return false;
+    }
+}
+
+void OnWeatherDrawn()
+{
+    if (!WeatherEffectsRun() || !g_weather.frameReady || g_weather.in.inLiquid)
+        return;
+    __try
+    {
+        if (g_weather.effects.Flashes(GlobalConfig().Get()))
+            DrawLightningStrike(g_worldClient->device(), g_weather.in, g_weather.effects, GlobalConfig().Get());
+    }
+    __except (WeatherGuardFilter(GetExceptionCode(), "lightning"))
+    {
+        g_weather.failed = true;
+    }
+}
+
 void OnOpaqueDone()
 {
     g_drawOrderSurvey.EnterStage(DrawStage::BeforeTheLiquid);
@@ -1511,6 +1647,7 @@ void OnOpaqueDone()
     if (!device)
         return;
     g_worldClient->captureOpaqueState(RealDevice(device));
+    WetTheGroundGuarded(device);
 }
 
 void DrawFogBeforeWorldText()
@@ -2780,6 +2917,20 @@ void InstallUnderwaterWeatherHook()
     }
     VF_LOG_INFO("under-water weather hook installed at 0x%08X",
                 static_cast<unsigned>(engine::kUnderwaterWeatherSite));
+}
+
+void InstallWeatherEffectHooks()
+{
+    g_weather.hooked = engine::WeatherEffectsLayoutMatches() &&
+                       SitesHoldTheClientCalls(kWeatherSites, "weather effects") && PatchCallSites(kWeatherSites);
+    if (!g_weather.hooked)
+    {
+        VF_LOG_ERROR("weather hooks not installed: the client's weather code differs from the 12340 client; rain, wet "
+                     "ground and lightning stay the client's");
+        return;
+    }
+    engine::ListenToTheWeather({&OnWeatherUpdated, &OnRainDrops, &OnWeatherDrawn});
+    VF_LOG_INFO("weather hooks installed at 0x%08X", static_cast<unsigned>(kWeatherSites[0].site));
 }
 
 bool InstallTransparentFogHooks()

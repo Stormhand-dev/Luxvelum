@@ -78,6 +78,8 @@ fog lights that flickered or went out:
   (`WaterReflectionMemory`). The ground, buildings, ships and models are drawn a second time, mirrored in
   the water (`WaterMirror`, see Mirrored world).
 - **Moving lava** (`LavaMotion`, on by default): lava and slime flow and glow unevenly instead of repeating a picture.
+- **Rain, wet ground and lightning** (`RainDrops`, `WetGround`, `Puddles`, `Lightning`, on by default): fine streaks of
+  rain that stop at roofs, ground that gets wet and dries, puddles, and lightning in the sky (see Weather).
 - **Torches on the ground** (`TerrainLights`, on by default): point lights light the terrain at every pixel instead of
   at its vertices, with up to twelve lights on a map chunk (see Torches on the ground).
 - **Authored noise** (on in the shipped INI, off when the key is missing): drifting fog banks where the Classic
@@ -1391,6 +1393,35 @@ pixel shaders read the vertex light as `v0.xyz` and double it. Microsoft's valid
 128 vertex and all 292 pixel shaders with fog, with four and with twelve lights. A shader built otherwise is refused,
 with its tokens in the log.
 
+### Weather
+
+`engine_weather` patches five calls: the client's weather update (`0x7833F5` calls `0x78D170`), the setter the weather
+message ends in (`0x526AD1` calls `0x7846A0` with type, intensity, record, immediate and transition), the drops of its
+two rain paths (`0x78AE3E` calls `0x78A640`, `0x78AE53` calls `0x7898A0`, the path without shaders) and the draw of the
+weather above water (`0x4F9175` calls `0x77F030`). The splashes and mists after the drops (`0x78A030`, `0x7891B0`) stay
+the client's, and so do its drops while the record's first number says black rain (90), under water, indoors and with
+`RainDrops=0`.
+
+- **Roofs.** After each weather update `rain_shelter` asks the client for the highest surface over a yard of ground
+  (`0x7ADE10`, cdecl: position, reach, height; terrain, buildings, liquid and the collision of models), nearest first,
+  for at most 0.4 ms a frame, and keeps 160 by 160 yd around the camera in a texture. The drops, the wet ground and the
+  flash read it: what lies more than about a yard under that height is sheltered. Beyond 78 yd nothing is known to be
+  sheltered. Leaves of trees have no collision and keep nothing dry.
+- **Drops.** One vertex buffer of up to 50000 triangles falls through a box that moves with the camera; the vertex
+  shader reads the roofs as a vertex texture and drops what has passed below them.
+- **Wet ground.** `ground_wetness` rises to 1 within about 30 s of heavy rain and falls within 150 s. The pass runs after
+  the opaque models and before the liquids, takes position and normal from the depth and multiplies the picture, so it
+  knows no material: cloth and skin in the rain darken like stone. Puddles need level ground, more so in dents within
+  3 yd, and reflect the sky's colours and what is on the screen.
+- **Lightning.** Thunder (record 86) strikes every few seconds; the servers' weather tables hardly use it, so heavy rain
+  (intensity over 0.7) strikes every 18 to 55 s as well. A bolt grows as a branching tree over some frames, stands 3000
+  yd away behind everything and lights the land by its normals and the clouds around it. It makes no sound of its own.
+- `Luxvelum.log` tells once a minute while it rains or the ground is wet: the weather, the rain, how wet the ground is,
+  the share of roofs known, the frames drawn, the strikes, the height queries and their time, and the GPU times.
+
+The harness checks the order and the time limit of the roof queries, the pools, the soaking and drying, the pace of the
+strikes, that only open ground darkens, that no drop falls under a roof, and that the client's state comes back.
+
 ### Shadows in the fog and on the water
 
 With Shadow Quality at its highest (`extShadowQuality` 3 and up) the client draws four shadow maps around the camera,
@@ -2113,6 +2144,10 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `TransparentFog` | 1 | 1 fogs see-through effects at their own distance, 0 at the scene behind (see Transparent fog) |
 | `SoftParticles` | 0.5 | Yards before a surface over which blended particles thin out, 0..10; 0 = hard edges |
 | `LavaMotion` | 1 | How much lava and slime flow and glow unevenly, 0..2; 0 = the client's look |
+| `RainDrops` | 1 | How much of Luxvelum's rain falls, 0..2; 0 = the client's drops |
+| `WetGround` | 1 | How much rain darkens the ground and makes it shine, 0..1; 0 = off |
+| `Puddles` | 1 | Puddles on level ground in the rain, 0..2; 0 = none; needs `WetGround` |
+| `Lightning` | 1 | Strength of the lightning in thunderstorms and heavy rain, 0..2; 0 = none |
 | `DataMode` | 1 | 1 Classic layers where available, 0 derived layers everywhere |
 | `AzerothDensity`, `OutlandDensity`, `NorthrendDensity`, `TBCStartDensity` | 1, 0.15, 0.15, 1 | Density per region, on top of `Density` |
 | `AzerothLocalLights`, `OutlandLocalLights`, `NorthrendLocalLights`, `TBCStartLocalLights` | 1, 8, 8, 2.5 | Lamp intensity and reach, 0..128 |

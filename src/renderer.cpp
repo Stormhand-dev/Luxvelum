@@ -55,6 +55,7 @@
 #include "ps_history_depth.h"
 #include "ps_halo_shadow.h"
 #include "vs_fullscreen.h"
+#include "world_constants.h"
 #include "world_shadows.h"
 
 #include <algorithm>
@@ -81,9 +82,6 @@ constexpr DWORD kAuthoredNoiseStage = 10;
 constexpr double kMaxNoiseStepSeconds = 0.25;
 constexpr UINT kRayScale = 4;
 constexpr UINT kRaySourceTexelsPerRayTexel = 2;
-constexpr float kMinViewportDepthExtent = 0.01f;
-constexpr float kDeepestWorldDepthInFullRangeViewport = 0.9999995f;
-constexpr float kWorldDepthMargin = 2.0e-6f;
 constexpr float kSummarySeconds = 60.0f;
 constexpr float kProbeSeconds = 60.0f;
 constexpr float kProbeDebugSeconds = 30.0f;
@@ -230,24 +228,6 @@ bool WorldViewFromCameraRelative(const FrameInputs& in, float* viewToWorld, floa
     viewToWorld[13] = in.camPos[1];
     viewToWorld[14] = in.camPos[2];
     return Invert4x4(viewToWorld, worldToView);
-}
-
-struct WorldDepthMapping
-{
-    float atInfinity;
-    float perInverseViewDepth;
-    float deepest;
-};
-
-WorldDepthMapping MapWorldDepth(const float* proj, const D3DVIEWPORT9& vp)
-{
-    const bool usableRange = vp.MaxZ - vp.MinZ > kMinViewportDepthExtent && vp.MinZ >= 0.0f && vp.MaxZ <= 1.0f;
-    const float worldMinZ = usableRange ? vp.MinZ : 0.0f;
-    const float worldExtent = usableRange ? vp.MaxZ - vp.MinZ : 1.0f;
-    const float worldMaxZ = worldMinZ + worldExtent;
-    return {worldMinZ + worldExtent * (1.0f + proj[10]) * 0.5f, worldExtent * proj[14] * 0.5f,
-            worldMaxZ >= kDeepestWorldDepthInFullRangeViewport ? kDeepestWorldDepthInFullRangeViewport
-                                                               : worldMaxZ + kWorldDepthMargin};
 }
 
 enum class FogBlend

@@ -114,6 +114,12 @@ vf_shader(ps_ray_composite vf_ray_composite.hlsl ps_3_0 /DSTEPS=16 /DLOCAL_LIGHT
 vf_shader(ps_probe vf_probe.hlsl ps_3_0)
 vf_shader(ps_depth_check vf_depth_check.hlsl ps_3_0)
 vf_shader(ps_grade vp_grade.hlsl ps_3_0)
+vf_shader(vs_rain vr_rain_vs.hlsl vs_3_0)
+vf_shader(ps_rain vr_rain.hlsl ps_3_0)
+vf_shader(ps_wet_ground vr_wet_ground.hlsl ps_3_0)
+vf_shader(vs_bolt vr_bolt_vs.hlsl vs_3_0)
+vf_shader(ps_bolt vr_bolt.hlsl ps_3_0)
+vf_shader(ps_flash vr_flash.hlsl ps_3_0)
 vf_shader(vs_client_m2_fog ../tests/shaders/client_m2_fog_vs.hlsl vs_3_0)
 vf_shader(ps_client_m2_fog ../tests/shaders/client_m2_fog_ps.hlsl ps_3_0)
 include(cmake/WaterFftShaders.cmake)
@@ -205,6 +211,13 @@ add_library(Luxvelum SHARED
     src/mirror_sight.cpp
     src/mirror_clipping.cpp
     src/mirror_probe.cpp
+    src/world_constants.cpp
+    src/engine_weather.cpp
+    src/weather_effects.cpp
+    src/weather_renderer.cpp
+    src/rain_shelter.cpp
+    src/ground_wetness.cpp
+    src/lightning.cpp
     src/ship_wakes.cpp
     src/lava_motion.cpp
     src/water_surroundings.cpp
@@ -255,7 +268,8 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/world_image.cpp src/world_shadows.cpp
                src/engine_ships.cpp src/engine_mirror.cpp src/water_mirror.cpp
                src/mirror_culling.cpp src/mirror_sight.cpp
-               src/mirror_probe.cpp src/ship_wakes.cpp src/water_surroundings.cpp src/lava_motion.cpp)
+               src/mirror_probe.cpp src/rain_shelter.cpp src/ground_wetness.cpp src/lightning.cpp
+               src/ship_wakes.cpp src/water_surroundings.cpp src/lava_motion.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})
 target_compile_definitions(vfog_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(vfog_harness PRIVATE Luxvelum user32 ole32 windowscodecs)

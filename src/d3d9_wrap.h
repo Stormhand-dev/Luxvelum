@@ -7,6 +7,7 @@
 #include "soft_particles.h"
 #include "transparent_fog.h"
 #include "water_mirror.h"
+#include "weather_effects.h"
 #include "water_types.h"
 
 #include <d3d9.h>
@@ -44,6 +45,11 @@ bool BeginWaterMirror(FogDevice* device, const MirrorView& view);
 bool ContinueWaterMirror(FogDevice* device);
 void EndWaterMirror(FogDevice* device);
 bool WaterWantsMirror(FogDevice* device);
+bool DrawWetGround(FogDevice* device, const FrameInputs& in, const WaterInputs& sky, WeatherEffects& effects,
+                   const Config& cfg);
+bool DrawFallingRain(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
+bool DrawLightningStrike(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
+void DescribeWeatherGpuTimes(FogDevice* device, char* text, size_t size);
 bool WaterMirrorShaded(FogDevice* device);
 bool WaterWantsGroundDepth(FogDevice* device);
 bool KeepWaterGroundDepth(FogDevice* device);

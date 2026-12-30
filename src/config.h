@@ -43,6 +43,10 @@ struct Config
     int stockFog = 1;
     bool transparentFog = true;
     float lavaMotion = 1.0f;
+    float rainDrops = 1.0f;
+    float wetGround = 1.0f;
+    float puddles = 1.0f;
+    float lightning = 1.0f;
     float softParticles = 0.5f;
     float fogShadows = 1.0f;
     bool terrainLights = true;

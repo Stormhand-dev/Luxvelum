@@ -103,3 +103,7 @@ EXPORTS
     vf_test_fail_grading_pass
     vf_test_fog_history_valid
     vf_test_fail_ray_source_copy
+    vf_test_weather_reset
+    vf_test_weather_advance
+    vf_test_weather_draw
+    vf_test_weather_state

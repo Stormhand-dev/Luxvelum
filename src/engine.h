@@ -184,6 +184,7 @@ bool OpaqueViewport(D3DVIEWPORT9& out);
 void ClearOpaqueState();
 
 bool BuildFrameInputs(FrameInputs& out, bool withPointLights, const PointLightUpload& upload);
+float CurrentRainIntensity();
 bool BuildWaterInputs(WaterInputs& out);
 bool WaterClientLayoutMatches();
 bool TransparentFogClientLayoutMatches();

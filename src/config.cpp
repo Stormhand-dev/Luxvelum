@@ -84,6 +84,13 @@ const FloatSetting kLookFloatSettings[] = {
     {"ScreenGamma", &Config::screenGamma, kMinWorldGamma, kMaxWorldGamma},
 };
 
+const FloatSetting kWeatherFloatSettings[] = {
+    {"RainDrops", &Config::rainDrops, 0.0f, 2.0f},
+    {"WetGround", &Config::wetGround, 0.0f, 1.0f},
+    {"Puddles", &Config::puddles, 0.0f, 2.0f},
+    {"Lightning", &Config::lightning, 0.0f, 2.0f},
+};
+
 const IntSetting kWaterIntSettings[] = {
     {"WaterQuality", &Config::waterQuality, 1, 3},
     {"WaterDebugView", &Config::waterDebugView, 0, 7},
@@ -195,6 +202,8 @@ void ForEachFloatSetting(Visit visit)
     for (const FloatSetting& s : kLookFloatSettings)
         visit(s);
     for (const FloatSetting& s : kWaterFloatSettings)
+        visit(s);
+    for (const FloatSetting& s : kWeatherFloatSettings)
         visit(s);
 }
 
@@ -575,7 +584,7 @@ bool SameFogSettings(const Config& a, const Config& b)
 
 bool SameLiveSettings(const Config& a, const Config& b)
 {
-    return SameFogSettings(a, b) && SameValues(kLookFloatSettings, a, b) &&
+    return SameFogSettings(a, b) && SameValues(kLookFloatSettings, a, b) && SameValues(kWeatherFloatSettings, a, b) &&
            SameValues(kWaterIntSettings, a, b) && SameValues(kWaterFloatSettings, a, b) &&
            SameValues(kWaterBoolSettings, a, b) && SameValues(kLookBoolSettings, a, b);
 }

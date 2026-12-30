@@ -1,0 +1,476 @@
+#pragma once
+
+extern "C" __declspec(dllimport) void __cdecl vf_test_weather_reset();
+extern "C" __declspec(dllimport) void __cdecl vf_test_weather_advance(double, const float*, float, unsigned,
+                                                                      bool(__cdecl*)(const float*, float&));
+extern "C" __declspec(dllimport) int __cdecl vf_test_weather_draw(int, const FrameInputs*, const WaterInputs*);
+extern "C" __declspec(dllimport) void __cdecl vf_test_weather_state(float*);
+
+namespace weather_checks
+{
+using namespace water_checks;
+using water_mirror_checks::kDeckColour;
+using water_mirror_checks::kUndersideColour;
+using water_mirror_checks::MakeClientDepthView;
+
+enum Pass
+{
+    kWetGroundPass,
+    kRainPass,
+    kLightningPass,
+};
+
+struct WeatherReading
+{
+    float wetness;
+    float roofsKnown;
+    float flash;
+    float direction[2];
+};
+
+constexpr float kRoofNear = 14.0f;
+constexpr float kRoofFar = 26.0f;
+constexpr float kRoofHalfWidth = 6.0f;
+constexpr float kRoofUnderside = 5.0f;
+constexpr float kRoofTop = 5.4f;
+constexpr float kHugeRoof = 400.0f;
+constexpr unsigned kFineRain = 1;
+constexpr double kFrame = 1.0 / 30.0;
+constexpr int kSoakingFrames = 45 * 30;
+constexpr DWORD kLongerThanTheUploadPauseMs = 130;
+
+bool InRoof(const float* position)
+{
+    const float x = position[0] - kGameLikeWorldOffset.x;
+    const float y = position[1] - kGameLikeWorldOffset.y;
+    return x > kRoofNear && x < kRoofFar && std::fabs(y) < kRoofHalfWidth;
+}
+
+bool __cdecl TopWithRoof(const float* position, float& top)
+{
+    top = kGameLikeWorldOffset.z + (InRoof(position) ? kRoofTop : kLandZ);
+    return true;
+}
+
+bool __cdecl TopOfOpenLand(const float*, float& top)
+{
+    top = kGameLikeWorldOffset.z + kLandZ;
+    return true;
+}
+
+bool __cdecl TopOfHugeRoof(const float*, float& top)
+{
+    top = kGameLikeWorldOffset.z + kHugeRoof;
+    return true;
+}
+
+void CheckRoofsAreRemembered()
+{
+    RainShelter shelter;
+    const float camera[3] = {-8900.4f, 630.2f, 100.0f};
+    unsigned asked = 0;
+    const auto roof = [&](const float* position, float& top) {
+        ++asked;
+        top = position[0] < -8900.0f ? 95.0f : 90.0f;
+        return true;
+    };
+    const auto never = [] { return false; };
+    shelter.Update(0, camera, 256, roof, never);
+    const unsigned first = asked;
+    float beside = 0.0f;
+    const bool nearFirst = shelter.TopAt(camera[0], camera[1], beside) && beside == 95.0f;
+    float distant = 0.0f;
+    const bool farLater = !shelter.TopAt(camera[0] + 60.0f, camera[1], distant);
+    for (int i = 0; i < 200; ++i)
+        shelter.Update(0, camera, 256, roof, never);
+    std::vector<float> texels(kShelterCells * kShelterCells * kShelterChannels);
+    shelter.FillTexels(texels.data(), kShelterCells * kShelterChannels);
+    const bool all = shelter.KnownShare() == 1.0f && shelter.TopAt(camera[0] + 60.0f, camera[1], distant) &&
+                     distant == 90.0f;
+    Check(first == 256 && nearFirst && farLater && all,
+          "the roofs around the camera are asked for a few at a time, the nearest first");
+
+    const float walked[3] = {camera[0] + 30.0f, camera[1], camera[2]};
+    asked = 0;
+    for (int i = 0; i < 200 && asked < 100000; ++i)
+        shelter.Update(0, walked, 256, roof, never);
+    shelter.FillTexels(texels.data(), kShelterCells * kShelterChannels);
+    float ahead = 0.0f;
+    const bool wrapped = shelter.KnownShare() == 1.0f && shelter.TopAt(walked[0] + 70.0f, walked[1], ahead) &&
+                         !shelter.TopAt(walked[0] - 85.0f, walked[1], ahead);
+    shelter.Update(530, walked, 1, roof, never);
+    shelter.FillTexels(texels.data(), kShelterCells * kShelterChannels);
+    Check(wrapped && shelter.KnownShare() < 0.01f,
+          "walking on asks only for the roofs ahead, and another map forgets them all");
+
+    RainShelter hurried;
+    asked = 0;
+    hurried.Update(0, camera, 256, roof, [] { return true; });
+    Check(asked == 8, "looking for roofs stops when the frame's time for it is over");
+}
+
+void CheckPoolsLieInDents()
+{
+    RainShelter shelter;
+    const float camera[3] = {0.5f, 0.5f, 20.0f};
+    const auto land = [](const float* position, float& top) {
+        const float dent = std::hypot(position[0] - 10.5f, position[1] - 0.5f);
+        const float hill = std::max(position[1] - 20.0f, 0.0f);
+        const float house = position[0] < -40.0f ? 6.0f : 0.0f;
+        top = 5.0f - 0.4f * std::exp(-dent * dent / 8.0f) + hill * 0.7f + house;
+        return true;
+    };
+    for (int i = 0; i < 100; ++i)
+        shelter.Update(0, camera, 512, land, [] { return false; });
+    std::vector<float> texels(kShelterCells * kShelterCells * kShelterChannels);
+    shelter.FillTexels(texels.data(), kShelterCells * kShelterChannels);
+    const auto pool = [&](int x, int y) {
+        return texels[((y + kShelterCells) % kShelterCells * kShelterCells + (x + kShelterCells) % kShelterCells) *
+                          kShelterChannels + 1];
+    };
+    Check(pool(10, 0) > pool(-20, 0) + 0.1f && pool(-20, 0) > 0.0f && pool(0, 35) == 0.0f &&
+              std::fabs(pool(-38, 0) - pool(-20, 0)) < 0.01f,
+          "water gathers in a dent more than on level ground, never on a slope, and a wall digs no moat");
+}
+
+void CheckTheGroundSoaksAndDries()
+{
+    GroundWetness wetness;
+    double seconds = 100.0;
+    const auto run = [&](double length, float rain) {
+        for (const double end = seconds + length; seconds < end; seconds += kFrame)
+            wetness.Advance(seconds, rain);
+        return wetness.Now();
+    };
+    const float soon = run(5.0, 1.0f);
+    const float soaked = run(40.0, 1.0f);
+    const float drying = run(60.0, 0.0f);
+    const float dry = run(200.0, 0.0f);
+    const float drizzle = run(300.0, 0.1f);
+    Check(soon > 0.1f && soon < 0.25f && soaked == 1.0f && drying > 0.5f && drying < 0.7f && dry == 0.0f &&
+              drizzle > 0.4f && drizzle < 0.7f,
+          "the ground soaks within half a minute, dries slowly, and light rain leaves it half wet");
+}
+
+unsigned StrikesIn(double length, StormStrength strength, float* brightest)
+{
+    LightningStorm storm;
+    *brightest = 0.0f;
+    for (double seconds = 0.0; seconds < length; seconds += kFrame)
+    {
+        storm.Advance(seconds, strength);
+        *brightest = std::max(*brightest, storm.Flash().strength);
+    }
+    return storm.Strikes();
+}
+
+void CheckLightningKeepsItsPace()
+{
+    float bright = 0.0f;
+    float rainBright = 0.0f;
+    float dark = 0.0f;
+    const unsigned thunder = StrikesIn(120.0, StormStrength::Thunder, &bright);
+    const unsigned rain = StrikesIn(600.0, StormStrength::HeavyRain, &rainBright);
+    const unsigned none = StrikesIn(600.0, StormStrength::None, &dark);
+    std::printf("     %u strikes in two minutes of thunder, %u in ten minutes of heavy rain\n", thunder, rain);
+    Check(thunder >= 15 && thunder <= 60 && rain >= 9 && rain <= 34 && none == 0 && dark == 0.0f && bright > 0.6f &&
+              bright <= 1.0f,
+          "lightning strikes every few seconds in thunder, now and then in heavy rain and never without");
+    Check(StormIn(kThunderWeather, 0.3f) == StormStrength::Thunder && StormIn(5, 1.0f) == StormStrength::HeavyRain &&
+              StormIn(3, 0.3f) == StormStrength::None && StormIn(kThunderWeather, 0.0f) == StormStrength::None,
+          "the storm follows the client's weather and how hard it rains");
+}
+
+void CheckTheBoltReachesTheGround()
+{
+    LightningStorm storm;
+    bool struck = false;
+    bool grounded = true;
+    bool fromTheSky = true;
+    for (double seconds = 0.0; seconds < 60.0; seconds += kFrame)
+    {
+        const unsigned before = storm.Strikes();
+        storm.Advance(seconds, StormStrength::Thunder);
+        if (storm.Strikes() == before)
+            continue;
+        struck = true;
+        float lowest = 1.0e9f;
+        float highest = 0.0f;
+        for (const BoltVertex& vertex : storm.Vertices())
+        {
+            lowest = std::min(lowest, vertex.up);
+            highest = std::max(highest, vertex.up);
+        }
+        grounded &= lowest < 600.0f;
+        fromTheSky &= highest > 11000.0f && storm.Vertices().size() % 3 == 0;
+    }
+    Check(struck && grounded && fromTheSky, "a bolt hangs from the clouds down to the horizon");
+}
+
+void CheckWeatherRules()
+{
+    CheckRoofsAreRemembered();
+    CheckPoolsLieInDents();
+    CheckTheGroundSoaksAndDries();
+    CheckLightningKeepsItsPace();
+    CheckTheBoltReachesTheGround();
+}
+
+class WeatherScene
+{
+public:
+    WeatherScene(Harness& h, Vec3 eye, Vec3 at) : m_view(MakeClientDepthView(eye, at)), m_client(h, m_view)
+    {
+        AddQuad(m_scene, {-kLandExtent, -kLandExtent, kLandZ}, {kLandExtent, -kLandExtent, kLandZ},
+                {kLandExtent, kLandExtent, kLandZ}, {-kLandExtent, kLandExtent, kLandZ}, kLandColour);
+        AddBox(m_scene, {kRoofNear, -kRoofHalfWidth, kRoofUnderside}, {kRoofFar, kRoofHalfWidth, kRoofTop},
+               kDeckColour);
+        AddBox(m_scene, {kRoofNear, kRoofHalfWidth - 0.4f, kLandZ}, {kRoofFar, kRoofHalfWidth, kRoofUnderside},
+               kUndersideColour);
+        AddBox(m_scene, {34, -14, kLandZ}, {38, -9, 7}, kDeckColour);
+        m_client.UseScene(m_scene);
+    }
+
+    void Begin(bool(__cdecl* top)(const float*, float&), float rain, unsigned weather, int frames)
+    {
+        vf_test_weather_reset();
+        m_seconds = 50.0;
+        m_top = top;
+        Continue(rain, weather, frames);
+    }
+
+    void Continue(float rain, unsigned weather, int frames)
+    {
+        for (int i = 0; i < frames; ++i, m_seconds += kFrame)
+            vf_test_weather_advance(m_seconds, m_view.in.camPos, rain, weather, m_top);
+        Sleep(kLongerThanTheUploadPauseMs);
+    }
+
+    WeatherReading Read() const
+    {
+        WeatherReading reading;
+        vf_test_weather_state(&reading.wetness);
+        return reading;
+    }
+
+    void Face(Vec3 eye, Vec3 at)
+    {
+        m_view = MakeClientDepthView(eye, at);
+        m_client.UseView(m_view);
+    }
+
+    Image Draw(std::initializer_list<Pass> passes, bool* drawn = nullptr)
+    {
+        WaterFrame frame;
+        frame.calls = WaterCalls::None;
+        frame.stripCount = 0;
+        frame.otherPass = false;
+        bool all = true;
+        const std::vector<Pass> wanted(passes);
+        frame.weather = [&](const WaterView& view) {
+            for (const Pass pass : wanted)
+                all &= vf_test_weather_draw(pass, &view.in, &view.water) != 0;
+        };
+        const Image image = m_client.Render(frame).image;
+        if (drawn)
+            *drawn = all;
+        return image;
+    }
+
+    WaterView& View() { return m_view; }
+
+private:
+    WaterView m_view;
+    BasinClient m_client;
+    std::vector<SceneVertex> m_scene;
+    bool(__cdecl* m_top)(const float*, float&) = nullptr;
+    double m_seconds = 0.0;
+};
+
+bool LandAt(const WaterView& view, UINT x, UINT y, Vec3& land)
+{
+    const Vec3 ray = PixelRay(view, x + 0.5f, y + 0.5f);
+    const float depth = ViewDepthOfPlane(view, ray, kLandZ);
+    if (depth <= 0.0f || depth > 60.0f)
+        return false;
+    land = {view.eye.x + ray.x * depth - kGameLikeWorldOffset.x, view.eye.y + ray.y * depth - kGameLikeWorldOffset.y,
+            kLandZ};
+    return true;
+}
+
+struct Brightness
+{
+    double open = 0.0;
+    double covered = 0.0;
+    double sky = 0.0;
+};
+
+double Mean(double sum, size_t count)
+{
+    return count ? sum / count : 0.0;
+}
+
+Brightness MeasureLand(const WaterView& view, const Image& before, const Image& after)
+{
+    double sums[3] = {};
+    size_t counts[3] = {};
+    for (UINT y = 0; y < view.world.Height; ++y)
+        for (UINT x = 0; x < view.world.Width; ++x)
+        {
+            Vec3 land;
+            int place = -1;
+            if (NearColour(before.At(x, y), kLandColour, 2) && LandAt(view, x, y, land))
+            {
+                const bool deepUnder = land.x > kRoofNear + 2.0f && land.x < kRoofFar - 2.0f &&
+                                       std::fabs(land.y) < kRoofHalfWidth - 2.0f;
+                const bool wellOut = land.x < kRoofNear - 2.0f || land.x > kRoofFar + 2.0f ||
+                                     std::fabs(land.y) > kRoofHalfWidth + 2.0f;
+                place = deepUnder ? 1 : wellOut ? 0 : -1;
+            }
+            else if (y < 4)
+                place = 2;
+            if (place < 0)
+                continue;
+            sums[place] += 255.0 * (after.Luma(x, y) - before.Luma(x, y));
+            ++counts[place];
+        }
+    return {Mean(sums[0], counts[0]), Mean(sums[1], counts[1]), Mean(sums[2], counts[2])};
+}
+
+size_t ChangedBeforeTheLand(const WaterView& view, const Image& a, const Image& b)
+{
+    size_t changed = 0;
+    Vec3 land;
+    for (UINT y = 0; y < view.world.Height; ++y)
+        for (UINT x = 0; x < view.world.Width; ++x)
+            changed += LandAt(view, x, y, land) && std::memcmp(a.At(x, y), b.At(x, y), 3) != 0 ? 1 : 0;
+    return changed;
+}
+
+void CheckRainWetsOnlyTheOpenGround(Harness& h, const std::wstring& outDir)
+{
+    WeatherScene scene(h, {0, 0, 3.2f}, {20, 0, 1.0f});
+    scene.Begin(&TopWithRoof, 1.0f, kFineRain, kSoakingFrames);
+    const Image dry = scene.Draw({});
+    scene.Draw({kWetGroundPass});
+    bool drawn = false;
+    const Image wet = scene.Draw({kWetGroundPass}, &drawn);
+    SaveImage(outDir, L"weather-wet-ground", wet);
+    const Brightness change = MeasureLand(scene.View(), dry, wet);
+    const WeatherReading reading = scene.Read();
+    std::printf("     wetness %.2f, roofs known %.2f; the open ground changes by %.1f, that under the roof by %.1f, "
+                "the sky by %.1f\n",
+                reading.wetness, reading.roofsKnown, change.open, change.covered, change.sky);
+    Check(drawn && reading.wetness == 1.0f && change.open < -8.0 && std::fabs(change.covered) < 1.5 &&
+              change.sky == 0.0,
+          "rain darkens the open ground and leaves that under a roof and the sky alone");
+}
+
+void CheckRainStopsAtRoofs(Harness& h, const std::wstring& outDir)
+{
+    WeatherScene scene(h, {0, 0, 3.2f}, {20, 0, 3.0f});
+    scene.Begin(&TopOfOpenLand, 1.0f, kFineRain, 400);
+    const Image clear = scene.Draw({});
+    bool drawn = false;
+    const Image raining = scene.Draw({kRainPass}, &drawn);
+    SaveImage(outDir, L"weather-rain", raining);
+    const size_t open = ChangedBeforeTheLand(scene.View(), clear, raining);
+    scene.Begin(&TopOfHugeRoof, 1.0f, kFineRain, 400);
+    const size_t covered = ChangedBeforeTheLand(scene.View(), clear, scene.Draw({kRainPass}));
+    scene.Begin(&TopWithRoof, 1.0f, kFineRain, kSoakingFrames);
+    scene.Draw({kWetGroundPass, kRainPass});
+    SaveImage(outDir, L"weather-rain-and-wet-ground", scene.Draw({kWetGroundPass, kRainPass}));
+    std::printf("     rain changes %zu pixels in the open and %zu under a roof\n", open, covered);
+    Check(drawn && open > 5000 && covered < open / 100, "drops fall in the open and none under a roof");
+}
+
+void CheckLightningLightsTheSkyAndTheLand(Harness& h, const std::wstring& outDir)
+{
+    WeatherScene scene(h, {0, 0, 3.2f}, {20, 0, 3.0f});
+    scene.Begin(&TopWithRoof, 0.5f, kThunderWeather, 400);
+    WeatherReading reading = scene.Read();
+    for (int i = 0; i < 600 && reading.flash < 0.55f; ++i)
+    {
+        scene.Continue(0.5f, kThunderWeather, 1);
+        reading = scene.Read();
+    }
+    const Vec3 eye = {0, 0, 3.2f};
+    const Image before = scene.Draw({});
+    scene.Draw({kLightningPass});
+    bool drawn = false;
+    const Image struck = scene.Draw({kLightningPass}, &drawn);
+    const Brightness change = MeasureLand(scene.View(), before, struck);
+    scene.Face(eye, {eye.x + 50.0f * reading.direction[0], eye.y + 50.0f * reading.direction[1], eye.z + 14.0f});
+    const Image skyBefore = scene.Draw({});
+    const Image skyStruck = scene.Draw({kLightningPass});
+    SaveImage(outDir, L"weather-lightning", skyStruck);
+    size_t white = 0;
+    for (UINT y = 0; y < skyStruck.h; ++y)
+        for (UINT x = 0; x < skyStruck.w; ++x)
+            white += skyStruck.Luma(x, y) > 0.92f && skyBefore.Luma(x, y) < 0.8f ? 1 : 0;
+    std::printf("     flash %.2f: open ground +%.1f, under the roof +%.1f, sky +%.1f; the bolt covers %zu pixels\n",
+                reading.flash, change.open, change.covered, change.sky, white);
+    Check(drawn && change.open > 10.0 && change.covered < 0.5 * change.open && change.sky > 10.0,
+          "lightning lights up the land and the sky, and hardly what stands under a roof");
+    Check(white > 200, "the bolt stands in the sky where it strikes");
+}
+
+void CheckWeatherKeepsTheClientsState(Harness& h)
+{
+    IDirect3DDevice9* dev = h.dev;
+    IDirect3DTexture9* texture = nullptr;
+    IDirect3DVertexBuffer9* stream = nullptr;
+    dev->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &texture, nullptr);
+    dev->CreateVertexBuffer(64, D3DUSAGE_WRITEONLY, 0, D3DPOOL_MANAGED, &stream, nullptr);
+    WeatherScene scene(h, {0, 0, 3.2f}, {20, 0, 3.0f});
+    scene.Begin(&TopWithRoof, 1.0f, kThunderWeather, kSoakingFrames);
+    for (int i = 0; i < 600 && scene.Read().flash <= 0.0f; ++i)
+        scene.Continue(1.0f, kThunderWeather, 1);
+    scene.Draw({kWetGroundPass, kRainPass, kLightningPass});
+    std::string difference;
+    bool kept = true;
+    bool drawn = true;
+    dev->BeginScene();
+    for (const Pass pass : {kWetGroundPass, kRainPass, kLightningPass})
+    {
+        water_fft_checks::SetSentinels(dev, texture, stream);
+        WaterSentinel before;
+        ReadWaterSentinel(dev, before);
+        const water_fft_checks::DeviceSnapshot first = water_fft_checks::Snapshot(dev);
+        drawn &= vf_test_weather_draw(pass, &scene.View().in, &scene.View().water) != 0;
+        const std::string changed = water_fft_checks::SnapshotDifference(first, water_fft_checks::Snapshot(dev));
+        WaterSentinel after;
+        ReadWaterSentinel(dev, after);
+        kept &= changed.empty() && SameWaterSentinel(before, after, false);
+        if (!changed.empty())
+            difference += std::to_string(pass) + " " + changed + "; ";
+        ReleaseWaterSentinel(before);
+        ReleaseWaterSentinel(after);
+    }
+    dev->EndScene();
+    dev->SetTexture(water_fft_checks::kSentinelTextureStage, nullptr);
+    dev->SetStreamSource(1, nullptr, 0, 0);
+    if (texture)
+        texture->Release();
+    if (stream)
+        stream->Release();
+    if (!difference.empty())
+        std::printf("     changed: %s\n", difference.c_str());
+    Check(kept && drawn, "rain, wet ground and lightning give the client's state back");
+}
+
+void CheckWeatherPasses(Harness& h, const std::wstring& outDir)
+{
+    Config base;
+    vf_test_get_config(&base);
+    Config cfg = base;
+    cfg.rainDrops = cfg.wetGround = cfg.puddles = cfg.lightning = 1.0f;
+    vf_test_set_config(&cfg);
+    CheckRainWetsOnlyTheOpenGround(h, outDir);
+    CheckRainStopsAtRoofs(h, outDir);
+    CheckLightningLightsTheSkyAndTheLand(h, outDir);
+    CheckWeatherKeepsTheClientsState(h);
+    vf_test_weather_reset();
+    vf_test_set_config(&base);
+}
+}
