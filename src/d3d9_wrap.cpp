@@ -368,6 +368,8 @@ public:
     {
         if (s == D3DRS_CLIPPLANEENABLE && m_water.Mirror().Drawing())
             v = m_water.Mirror().ClipPlanesWith(v);
+        if (s == D3DRS_SCISSORTESTENABLE && m_water.Mirror().Drawing())
+            v = m_water.Mirror().ScissorTestInsteadOf(v);
         if (s != D3DRS_ZWRITEENABLE)
             return m_real->SetRenderState(s, v);
         m_clientRequestedDepthWrite = v;
@@ -429,7 +431,13 @@ public:
     {
         return m_real->GetCurrentTexturePalette(n);
     }
-    HRESULT STDMETHODCALLTYPE SetScissorRect(const RECT* r) override { return m_real->SetScissorRect(r); }
+    HRESULT STDMETHODCALLTYPE SetScissorRect(const RECT* r) override
+    {
+        if (!r || !m_water.Mirror().Drawing())
+            return m_real->SetScissorRect(r);
+        m_water.Mirror().KeepClientScissorRect(*r);
+        return D3D_OK;
+    }
     HRESULT STDMETHODCALLTYPE GetScissorRect(RECT* r) override { return m_real->GetScissorRect(r); }
     HRESULT STDMETHODCALLTYPE SetSoftwareVertexProcessing(BOOL s) override
     {

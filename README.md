@@ -798,6 +798,13 @@ out, and the height picked last keeps its place until another weighs half as muc
 
 - `0x79AC30` calls the terrain pass `0x798DA0` and `0x79AC35` the map object pass `0x7964A0`, both without arguments and
   each from there only. The hook on the first draws both mirrored, then runs the original.
+- The client's scissor test and rectangle are kept as it sets them while it draws into the mirror, and put back at the
+  end. Indoors `DayNight::RenderSky` (`0x7F09B0`, called at `0x79ACBC` between the terrain and the opaque models) draws
+  the sky within the rectangle of the doorway (`0x682E70`, state `0x14`) and only marks the test as off afterwards; the
+  client sends that with its next draw, which was a mirrored model. Up to v2.0.0-test.20 the mirror then put back the
+  test it had found on. The client took it for off, and as `0x6A13A0` sends the rectangle again after each change of
+  target, everything up to the next sky was cut to the doorway: the rest of the screen was never cleared and the
+  interface vanished (owner's screenshots in Northshire Abbey, 2026-12-30).
 - The view goes through the graphics device's setter (vtable `+0xA4`, `0x689050`; stack level at `+0x1AF8`, matrices at
   `+0x1B00`), the projection into `+0xFC8`, and `0x872C10` uploads both. The mirrored projection swaps left and right,
   so the winding, and with it the culling, stays the client's. Clip plane 5 cuts what lies more than 0.05 yd under the

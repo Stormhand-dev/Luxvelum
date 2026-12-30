@@ -674,6 +674,24 @@ private:
         DrawSceneThrough(m_scene, m_v.view, d3dProj);
     }
 
+    struct ClientScissor
+    {
+        DWORD test = FALSE;
+        RECT rect = {};
+        bool operator==(const ClientScissor& other) const
+        {
+            return test == other.test && std::memcmp(&rect, &other.rect, sizeof(rect)) == 0;
+        }
+    };
+
+    ClientScissor ReadScissor()
+    {
+        ClientScissor scissor;
+        m_h.dev->GetRenderState(D3DRS_SCISSORTESTENABLE, &scissor.test);
+        m_h.dev->GetScissorRect(&scissor.rect);
+        return scissor;
+    }
+
     bool DrawMirrored()
     {
         IDirect3DDevice9* dev = m_h.dev;
@@ -682,11 +700,16 @@ private:
         const float surface = kWaterSurfaceZ + kGameLikeWorldOffset.z;
         MirrorView mirrored;
         dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+        const ClientScissor doorway = {TRUE, {100, 50, 300, 200}};
+        const ClientScissor window = {FALSE, {120, 60, 280, 190}};
+        dev->SetScissorRect(&doorway.rect);
+        dev->SetRenderState(D3DRS_SCISSORTESTENABLE, doorway.test);
         WaterSentinel before;
         ReadWaterSentinel(dev, before);
         if (!MirrorTheCamera(m_v.view, d3dProj, m_v.eye.z, surface, mirrored) ||
             !vf_test_water_begin_mirror(&mirrored))
         {
+            dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
             ReleaseWaterSentinel(before);
             return true;
         }
@@ -695,14 +718,19 @@ private:
         DrawSceneThrough(m_scene, mirrored.view, mirrored.projection);
         dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
         vf_test_water_end_mirror();
+        bool scissorKept = ReadScissor() == doorway;
         float behindTheView[16];
         if (!m_mirroredModels.empty() && MirrorBehindTheView(m_v.view, mirrored, behindTheView) &&
             vf_test_water_continue_mirror())
         {
             dev->SetClipPlane(5, aboveTheWater);
+            dev->SetRenderState(D3DRS_SCISSORTESTENABLE, window.test);
+            dev->SetScissorRect(&window.rect);
             DrawSceneThrough(m_mirroredModels, m_v.view, behindTheView);
             vf_test_water_end_mirror();
+            scissorKept &= ReadScissor() == window;
         }
+        dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
         dev->SetTransform(D3DTS_VIEW, reinterpret_cast<const D3DMATRIX*>(m_v.view));
         dev->SetTransform(D3DTS_PROJECTION, reinterpret_cast<const D3DMATRIX*>(d3dProj));
         WaterSentinel after;
@@ -711,7 +739,7 @@ private:
         dev->GetRenderState(D3DRS_CLIPPLANEENABLE, &clipPlanes);
         const bool kept = std::memcmp(&before.viewport, &after.viewport, sizeof(before.viewport)) == 0 &&
                           std::memcmp(before.targets, after.targets, sizeof(before.targets)) == 0 &&
-                          before.depth == after.depth && clipPlanes == 0;
+                          before.depth == after.depth && clipPlanes == 0 && scissorKept;
         ReleaseWaterSentinel(before);
         ReleaseWaterSentinel(after);
         return kept;

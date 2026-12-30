@@ -70,6 +70,8 @@ public:
     DepthSpan Depths() const { return m_depths; }
     HRESULT SetClientViewport(IDirect3DDevice9* dev, const D3DVIEWPORT9& viewport);
     DWORD ClipPlanesWith(DWORD clientPlanes);
+    DWORD ScissorTestInsteadOf(DWORD clientTest);
+    void KeepClientScissorRect(const RECT& rect) { m_clientScissorRect = rect; }
 
 private:
     bool Prepare(IDirect3DDevice9* dev, UINT width, UINT height);
@@ -87,6 +89,7 @@ private:
     DepthSpan m_depths;
     DWORD m_clientClipPlanes = 0;
     DWORD m_clientScissor = FALSE;
+    RECT m_clientScissorRect = {};
     UINT m_width = 0;
     UINT m_height = 0;
     bool m_unavailable = false;

@@ -267,6 +267,7 @@ bool WaterMirror::Bind(IDirect3DDevice9* dev)
     dev->GetClipPlane(kMirrorClipPlane, m_clientClipPlane);
     dev->GetRenderState(D3DRS_CLIPPLANEENABLE, &m_clientClipPlanes);
     dev->GetRenderState(D3DRS_SCISSORTESTENABLE, &m_clientScissor);
+    dev->GetScissorRect(&m_clientScissorRect);
     dev->SetDepthStencilSurface(nullptr);
     const bool bound = colour && depth && m_clientColour && SUCCEEDED(dev->SetRenderTarget(0, colour)) &&
                        SUCCEEDED(dev->SetDepthStencilSurface(depth)) && SUCCEEDED(UseClientDepths(dev));
@@ -306,6 +307,12 @@ DWORD WaterMirror::ClipPlanesWith(DWORD clientPlanes)
     return clientPlanes | (1u << kMirrorClipPlane);
 }
 
+DWORD WaterMirror::ScissorTestInsteadOf(DWORD clientTest)
+{
+    m_clientScissor = clientTest;
+    return FALSE;
+}
+
 void WaterMirror::RestoreTargets(IDirect3DDevice9* dev)
 {
     dev->SetDepthStencilSurface(nullptr);
@@ -313,6 +320,7 @@ void WaterMirror::RestoreTargets(IDirect3DDevice9* dev)
         dev->SetRenderTarget(0, m_clientColour);
     dev->SetDepthStencilSurface(m_clientDepth);
     dev->SetViewport(&m_clientViewport);
+    dev->SetScissorRect(&m_clientScissorRect);
     SafeRelease(m_clientColour);
     SafeRelease(m_clientDepth);
 }
