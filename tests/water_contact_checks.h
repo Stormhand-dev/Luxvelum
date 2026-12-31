@@ -168,6 +168,34 @@ const WaterContact* ContactOf(const WaterContactFrame& frame, uint64_t guid)
     return nullptr;
 }
 
+void CheckWalkersAreTheUnitsOnLand()
+{
+    const float centre[3] = {0.0f, 0.0f, kSurfaceZ};
+    SyntheticObjects world;
+    const auto onLand = [](uint64_t guid, float x) {
+        UnitFixture unit = WadingUnit(guid, x, 1.0f);
+        unit.liquidFlags = 0;
+        return unit;
+    };
+    UnitFixture walking = onLand(1, 2.0f);
+    walking.movementFlags = kForwardFlag;
+    UnitFixture jumping = onLand(2, 3.0f);
+    jumping.movementFlags = kForwardFlag | 0x1000;
+    UnitFixture distant = onLand(4, kWalkerRange + 1.0f);
+    UnitFixture passenger = onLand(5, 4.0f);
+    passenger.transportGuid = 0xF120000000001234ull;
+    UnitFixture gameObject = onLand(6, 5.0f);
+    gameObject.typeMask = kGameObjectTypeMask;
+    for (const UnitFixture& unit : {walking, jumping, WadingUnit(3, 1.0f, 1.0f), distant, passenger, gameObject})
+        world.AddUnit(unit);
+    WalkerFrame frame;
+    const bool captured = engine::CaptureWalkersFrom(world.Manager(), centre, frame);
+    Check(captured && frame.count == 2 && frame.walkers[0].guid == 1 && !frame.walkers[0].airborne &&
+              frame.walkers[0].position[0] == 2.0f && frame.walkers[0].height == kUnitHeight &&
+              frame.walkers[1].guid == 2 && frame.walkers[1].airborne,
+          "the walkers are the units near by on land, without passengers and waders, and it tells who jumps");
+}
+
 void CheckVisibleUnitWalk()
 {
     const float centre[3] = {0.0f, 0.0f, kSurfaceZ};
@@ -964,6 +992,7 @@ void CheckWaterContacts()
 {
     CheckContactSelection();
     CheckVisibleUnitWalk();
+    CheckWalkersAreTheUnitsOnLand();
     CheckFootprintShape();
     CheckStandingAndMovingFootprints();
     CheckFootprintsFollowThePathAtAnyFrameRate();

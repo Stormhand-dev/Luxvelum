@@ -37,10 +37,9 @@
   reflections.
 - **Clean reflections under piers and ships.** Seen from close by, the water under them no longer shows patches of the
   ground or a bright line along their edge, and a ship beside you stays in the water when you look down.
-- **New rain.** Rain falls as many fine streaks, as in WoW Forever, takes the light of the hour and stops at roofs. New
-  setting: Falling rain.
 - **Wet ground and puddles.** Rain makes the open ground dark and shiny and fills puddles with rings and reflections.
-  Under a roof it stays dry, and after the rain it dries slowly. New settings: Wet ground and Puddles.
+  Walking through a puddle splashes. Under a roof the ground stays dry, and after the rain it dries slowly. New
+  settings: Wet ground and Puddles.
 - **Lightning.** Lightning strikes in the sky and lights up the land and the clouds, often in thunderstorms and now and
   then in heavy rain. New setting: Lightning.
 - **Moving lava.** Lava and slime flow and glow instead of repeating the same picture. New setting: Moving lava.

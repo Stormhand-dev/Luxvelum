@@ -21,6 +21,7 @@ public:
 
     float KnownShare() const { return m_knownShare; }
     bool TopAt(float x, float y, float& top) const;
+    float PuddleAt(float x, float y, float wetness) const;
     void FillTexels(float* texels, int floatsPerRow);
     unsigned Serial() const { return m_serial; }
 
@@ -33,6 +34,7 @@ private:
         bool poolDue = false;
         float top = 0.0f;
         float pool = 0.0f;
+        float shape = 0.0f;
     };
 
     struct Offset

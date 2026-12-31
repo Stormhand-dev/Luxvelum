@@ -1,3 +1,4 @@
+#define STEPS 16
 #include "vf_common.hlsli"
 #include "vr_shelter.hlsli"
 
@@ -10,6 +11,7 @@ float4 cSkyHorizon : register(c13);
 float4 cToLight : register(c14);
 float4 cLight : register(c15);
 row_major float4x4 cWorldToView : register(c16);
+float4 cSteps[STEPS] : register(c20);
 
 static const float kOutsideTheWall = 0.45;
 static const float kWetDarkening = 0.36;
@@ -20,6 +22,11 @@ static const float kPuddleReach = 70;
 static const float kPuddleOnGround = 0.45;
 static const float kRippleReach = 18;
 static const float kRippleSteepness = 0.55;
+static const float kStepSeconds = 1.4;
+static const float kRingStart = 0.1;
+static const float kRingSpeed = 1.2;
+static const float kRingSteepness = 0.55;
+static const float kHashCells = 289;
 static const int kTraceSteps = 14;
 static const float kFirstTraceStep = 0.25;
 static const float kTraceGrowth = 1.45;
@@ -47,20 +54,21 @@ float3 WorldNormalAt(float2 pixel, float3 centre)
     return ViewToWorldDirection(normal);
 }
 
-float Hash(float2 cell)
+float Wrapped(float value)
 {
-    float2 q = frac(cell * float2(0.1031, 0.1030));
-    q += dot(q, q.yx + 33.33);
-    return frac((q.x + q.y) * q.x);
+    return value - kHashCells * floor((value + 0.5) / kHashCells);
 }
 
-float Noise(float2 place)
+float Scattered(float value)
 {
-    float2 cell = floor(place);
-    float2 f = place - cell;
-    f = f * f * (3 - 2 * f);
-    return lerp(lerp(Hash(cell), Hash(cell + float2(1, 0)), f.x),
-                lerp(Hash(cell + float2(0, 1)), Hash(cell + float2(1, 1)), f.x), f.y);
+    float whole = floor(value + 0.5);
+    return Wrapped((34 * whole + 1) * whole);
+}
+
+float Hash(float2 cell)
+{
+    float2 q = floor(float2(Wrapped(cell.x), Wrapped(cell.y)) + 0.5);
+    return Scattered(Wrapped(floor(Scattered(q.x) + 0.5) + q.y)) / kHashCells;
 }
 
 float2 DropRing(float2 place, float seed)
@@ -74,6 +82,24 @@ float2 DropRing(float2 place, float seed)
     float ring = (distance - age * 0.32) * 34;
     float height = sin(ring) * exp(-ring * ring * 0.12) * (1 - age) * step(distance, 0.3);
     return from / distance * height;
+}
+
+float2 StepRings(float2 fromCamera)
+{
+    float2 slope = 0;
+    [loop] for (int i = 0; i < STEPS; ++i)
+    {
+        float4 step = cSteps[i];
+        [branch] if (step.w > 0)
+        {
+            float2 from = fromCamera - step.xy;
+            float distance = length(from) + 1e-4;
+            float behind = distance - kRingStart - kRingSpeed * step.z;
+            float left = 1 - step.z / kStepSeconds;
+            slope += from / distance * (sin(behind * 24) * exp(-behind * behind * 38) * left * left * step.w);
+        }
+    }
+    return slope * kRingSteepness;
 }
 
 float2 RippleSlope(float2 place, float distance)
@@ -158,14 +184,18 @@ float4 main(float2 vpos : VPOS) : COLOR
 
     float2 place = fromCamera.xy + CameraPositionWorld().xy;
     float ground = dot(shelter.top, shelter.weights);
-    float onGround = saturate(1 - (abs(height - ground) - kPuddleOnGround) * 4) * step(3.5, dot(shelter.known, 1));
-    float pool = dot(shelter.pool, shelter.weights) * onGround * saturate((kPuddleReach - distance) / 20);
-    float score = 0.65 * Noise(place * 0.17) + 0.35 * Noise(place * 0.53 + 17) + 0.9 * (pool - 0.45);
+    float onGround = saturate(1 - (abs(height - ground) - kPuddleOnGround) * 4);
+    float3 puddles = PuddlesAround(outside.xy);
+    float pool = puddles.x * onGround * saturate((puddles.y - 0.875) * 8) *
+                 saturate((kPuddleReach - distance) / 20);
+    float score = puddles.z + 0.9 * (pool - 0.45);
     float edge = lerp(0.8, 0.6, smoothstep(0.4, 1, cWet.x));
     float puddle = smoothstep(edge, edge + 0.1, score) * smoothstep(0, 0.2, pool) * smoothstep(0.5, 0.8, normal.z) *
                    smoothstep(0.35, 0.8, cWet.x) * open * cWet.y;
 
-    float2 slope = puddle > 0.01 ? RippleSlope(place, distance) : 0;
+    float2 slope = 0;
+    [branch] if (puddle > 0.01)
+        slope = RippleSlope(place, distance) + StepRings(fromCamera.xy);
     float3 surface = normalize(lerp(normal, float3(slope, 1), saturate(puddle * 1.5)));
     float3 toCamera = -fromCamera / distance;
     float facing = saturate(dot(surface, toCamera));

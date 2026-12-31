@@ -14,6 +14,11 @@ constexpr float kSteepGround = 0.35f;
 constexpr float kDeepDent = 0.35f;
 constexpr float kAnotherSurface = 1.2f;
 constexpr float kPoolOnLevelGround = 0.45f;
+constexpr double kWidePuddles = 0.17;
+constexpr double kNarrowPuddles = 0.53;
+constexpr float kWideShare = 0.65f;
+constexpr float kPoolWeight = 0.9f;
+constexpr float kPuddleEdge = 0.1f;
 
 int CellOf(float coordinate)
 {
@@ -30,6 +35,32 @@ float SmoothStep(float low, float high, float value)
 {
     const float share = std::clamp((value - low) / (high - low), 0.0f, 1.0f);
     return share * share * (3.0f - 2.0f * share);
+}
+
+float Scattered(int x, int y)
+{
+    uint32_t bits = static_cast<uint32_t>(x) * 0x8DA6B343u ^ static_cast<uint32_t>(y) * 0xD8163841u;
+    bits = (bits ^ (bits >> 13)) * 0x5BD1E995u;
+    bits ^= bits >> 15;
+    return (bits & 0xFFFF) / 65535.0f;
+}
+
+float Noise(double x, double y)
+{
+    const int cell[2] = {static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y))};
+    const float across = SmoothStep(0.0f, 1.0f, static_cast<float>(x - cell[0]));
+    const float up = SmoothStep(0.0f, 1.0f, static_cast<float>(y - cell[1]));
+    const float low = Scattered(cell[0], cell[1]) * (1.0f - across) + Scattered(cell[0] + 1, cell[1]) * across;
+    const float high = Scattered(cell[0], cell[1] + 1) * (1.0f - across) +
+                       Scattered(cell[0] + 1, cell[1] + 1) * across;
+    return low * (1.0f - up) + high * up;
+}
+
+float PuddleShape(int x, int y)
+{
+    const double place[2] = {x + 0.5, y + 0.5};
+    return kWideShare * Noise(place[0] * kWidePuddles, place[1] * kWidePuddles) +
+           (1.0f - kWideShare) * Noise(place[0] * kNarrowPuddles + 17.0, place[1] * kNarrowPuddles + 17.0);
 }
 }
 
@@ -75,7 +106,7 @@ bool RainShelter::Ask(int x, int y, float height, const SurfaceQuery& query)
     Cell& cell = m_cells[Slot(x, y)];
     if (Holds(x, y) && std::fabs(cell.top - top) <= kChangedTop)
         return true;
-    cell = {x, y, true, true, top, 0.0f};
+    cell = {x, y, true, true, top, 0.0f, PuddleShape(x, y)};
     RecomputePoolsAround(x, y);
     ++m_serial;
     return true;
@@ -176,6 +207,34 @@ float RainShelter::PoolAt(int x, int y) const
     return level * (kPoolOnLevelGround + (1.0f - kPoolOnLevelGround) * dent);
 }
 
+float RainShelter::PuddleAt(float x, float y, float wetness) const
+{
+    const int cell[2] = {CellOf(x), CellOf(y)};
+    const float inCell[2] = {x - cell[0], y - cell[1]};
+    float weights[2][3];
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        weights[axis][0] = 0.5f * (1.0f - inCell[axis]) * (1.0f - inCell[axis]);
+        weights[axis][2] = 0.5f * inCell[axis] * inCell[axis];
+        weights[axis][1] = 1.0f - weights[axis][0] - weights[axis][2];
+    }
+    float pool = 0.0f;
+    float shape = 0.0f;
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+        {
+            if (!Holds(cell[0] + dx, cell[1] + dy))
+                return 0.0f;
+            const Cell& beside = m_cells[Slot(cell[0] + dx, cell[1] + dy)];
+            const float weight = weights[0][dx + 1] * weights[1][dy + 1];
+            pool += beside.pool * weight;
+            shape += beside.shape * weight;
+        }
+    const float edge = 0.8f - 0.2f * SmoothStep(0.4f, 1.0f, wetness);
+    return SmoothStep(edge, edge + kPuddleEdge, shape + kPoolWeight * (pool - 0.45f)) *
+           SmoothStep(0.0f, 0.2f, pool) * SmoothStep(0.35f, 0.8f, wetness);
+}
+
 void RainShelter::FillTexels(float* texels, int floatsPerRow)
 {
     CountKnown();
@@ -193,6 +252,6 @@ void RainShelter::FillTexels(float* texels, int floatsPerRow)
             texel[0] = known ? cell.top : 0.0f;
             texel[1] = known ? cell.pool : 0.0f;
             texel[2] = known ? 1.0f : 0.0f;
-            texel[3] = 0.0f;
+            texel[3] = known ? cell.shape : 0.0f;
         }
 }

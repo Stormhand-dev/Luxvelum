@@ -22,6 +22,7 @@
 #include "ground_wetness.h"
 #include "lava_motion.h"
 #include "lightning.h"
+#include "puddle_steps.h"
 #include "rain_shelter.h"
 #include "ship_wakes.h"
 #include "engine_mirror.h"

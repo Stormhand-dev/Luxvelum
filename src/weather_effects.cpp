@@ -7,7 +7,8 @@
 
 namespace
 {
-constexpr uint32_t kBlackRain = 90;
+constexpr float kPuddlesFrom = 0.35f;
+constexpr float kFootOnTheGround = 0.6f;
 constexpr double kRippleClockSeconds = 600.0;
 constexpr double kSecondsForRoofsPerFrame = 0.0004;
 constexpr unsigned kMostRoofQueriesPerFrame = 512;
@@ -50,8 +51,18 @@ void WeatherEffects::Advance(double seconds, int map, const float* camera, float
         LookForRoofs(map, camera, query);
 }
 
+void WeatherEffects::Walk(const WalkerFrame& walkers)
+{
+    m_steps.Follow(walkers, m_seconds, [this](const float* foot) {
+        float top = 0.0f;
+        const bool onTheGround = m_shelter.TopAt(foot[0], foot[1], top) && std::fabs(foot[2] - top) < kFootOnTheGround;
+        return onTheGround ? m_shelter.PuddleAt(foot[0], foot[1], m_wetness.Now()) : 0.0f;
+    });
+}
+
 void WeatherEffects::Stop()
 {
+    m_steps.Clear();
     m_wetness.Dry();
     m_storm.Stop();
     m_shelter.Clear();
@@ -62,9 +73,14 @@ bool WeatherEffects::WetsTheGround(const Config& cfg) const
     return cfg.wetGround > 0.0f && m_wetness.Now() > 0.0f;
 }
 
-bool WeatherEffects::DrawsDrops(const Config& cfg) const
+bool WeatherEffects::HasPuddles(const Config& cfg) const
 {
-    return cfg.rainDrops > 0.0f && m_rain > 0.0f && m_weather != kBlackRain;
+    return cfg.puddles > 0.0f && WetsTheGround(cfg) && m_wetness.Now() > kPuddlesFrom;
+}
+
+bool WeatherEffects::Splashes(const Config& cfg) const
+{
+    return HasPuddles(cfg) && m_steps.AnyLive(m_seconds);
 }
 
 bool WeatherEffects::Flashes(const Config& cfg) const
@@ -78,17 +94,9 @@ WetGroundLook WeatherEffects::Ground(const Config& cfg) const
     look.wetness = m_wetness.Now() * RoofsKnown(m_shelter) * std::min(cfg.wetGround, 1.0f);
     look.puddles = cfg.puddles;
     look.ripples = std::min(m_rain * 1.5f, 1.0f);
+    look.steps = &m_steps;
+    look.now = m_seconds;
     look.seconds = static_cast<float>(std::fmod(m_seconds, kRippleClockSeconds));
-    return look;
-}
-
-RainLook WeatherEffects::Rain(const Config& cfg) const
-{
-    RainLook look;
-    look.intensity = m_rain;
-    look.amount = cfg.rainDrops;
-    look.seconds = m_seconds;
-    look.flash = m_storm.Flash().strength * std::min(cfg.lightning, 1.0f);
     return look;
 }
 

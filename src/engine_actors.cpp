@@ -38,6 +38,7 @@ constexpr uintptr_t kUnitCollisionRadius = 0x850;
 constexpr uintptr_t kUnitCollisionHeight = 0x854;
 constexpr uintptr_t kUnitSize = kUnitCollisionHeight + sizeof(float);
 constexpr uint32_t kSwimmingMovementFlag = 0x200000;
+constexpr uint32_t kOffTheGroundMovementFlags = 0x400 | 0x1000 | 0x2000 | 0x2000000;
 constexpr uintptr_t kEntityWorldPosition = 0x6C;
 constexpr uintptr_t kEntityLiquidFlags = 0x7C;
 constexpr uintptr_t kEntityLiquidSurface = 0x80;
@@ -171,16 +172,22 @@ bool IsUnit(uintptr_t object)
            Read<uintptr_t>(object + kUnitMovement) == object + kUnitMovementBlock;
 }
 
-bool ReadWaterContactUnsafe(uintptr_t object, WaterContact& contact)
+bool CrossesALiquidSurfaceUnsafe(uintptr_t object)
 {
-    if (!IsUnit(object))
-        return false;
     const uintptr_t entity = Read<uintptr_t>(object + kObjectWorldEntity);
     if (!ValidPointer(entity, kEntitySize))
         return false;
     const uint32_t liquid = Read<uint32_t>(entity + kEntityLiquidFlags);
-    if (!(liquid & kEntityLiquidFound) || !(liquid & kEntitySurfaceCrossesBody))
+    return (liquid & kEntityLiquidFound) && (liquid & kEntitySurfaceCrossesBody);
+}
+
+bool ReadWaterContactUnsafe(uintptr_t object, WaterContact& contact)
+{
+    if (!IsUnit(object))
         return false;
+    if (!CrossesALiquidSurfaceUnsafe(object))
+        return false;
+    const uintptr_t entity = Read<uintptr_t>(object + kObjectWorldEntity);
     contact.guid = Read<uint64_t>(object + kObjectGuid);
     contact.onTransport = Read<uint64_t>(object + kUnitTransportGuid) != 0;
     const uintptr_t position = contact.onTransport ? entity + kEntityWorldPosition : object + kUnitPosition;
@@ -192,7 +199,42 @@ bool ReadWaterContactUnsafe(uintptr_t object, WaterContact& contact)
     return true;
 }
 
-bool WalkVisibleUnitsUnsafe(uintptr_t manager, const float centre[3], WaterContactFrame& out)
+bool ReadWalkerUnsafe(uintptr_t object, const float centre[3], Walker& walker)
+{
+    if (!IsUnit(object) || CrossesALiquidSurfaceUnsafe(object) || Read<uint64_t>(object + kUnitTransportGuid) != 0)
+        return false;
+    const uint32_t movement = Read<uint32_t>(object + kUnitMovementFlags);
+    std::memcpy(walker.position, reinterpret_cast<const void*>(object + kUnitPosition), sizeof(walker.position));
+    walker.guid = Read<uint64_t>(object + kObjectGuid);
+    walker.height = Read<float>(object + kUnitCollisionHeight);
+    walker.airborne = (movement & kOffTheGroundMovementFlags) != 0;
+    for (float axis : walker.position)
+        if (!FiniteWithin(axis, -kMaxWorldCoordinate, kMaxWorldCoordinate))
+            return false;
+    const float away[2] = {walker.position[0] - centre[0], walker.position[1] - centre[1]};
+    return !(movement & kSwimmingMovementFlag) && walker.height > 0.0f &&
+           FiniteWithin(walker.height, 0.0f, kMaxCollisionHeight) &&
+           away[0] * away[0] + away[1] * away[1] < kWalkerRange * kWalkerRange;
+}
+
+using ObjectVisitor = void (*)(uintptr_t object, const float centre[3], void* out);
+
+void VisitWaterContact(uintptr_t object, const float centre[3], void* out)
+{
+    WaterContact contact;
+    if (ReadWaterContactUnsafe(object, contact))
+        engine::SelectWaterContact(*static_cast<WaterContactFrame*>(out), contact, centre);
+}
+
+void VisitWalker(uintptr_t object, const float centre[3], void* out)
+{
+    WalkerFrame& frame = *static_cast<WalkerFrame*>(out);
+    if (frame.count < kMaxWalkers && ReadWalkerUnsafe(object, centre, frame.walkers[frame.count]))
+        ++frame.count;
+}
+
+bool WalkVisibleObjectsUnsafe(uintptr_t manager, const float centre[3], ObjectVisitor visit, void* out,
+                              bool& truncated)
 {
     if (!ValidPointer(manager, kObjectManagerSize) ||
         Read<uint32_t>(manager + kManagerVisibleLinkOffset) != kVisibleListLinkOffset)
@@ -203,26 +245,24 @@ bool WalkVisibleUnitsUnsafe(uintptr_t manager, const float centre[3], WaterConta
     {
         if (visited == kMaxVisibleObjects)
         {
-            out.truncated = true;
+            truncated = true;
             return true;
         }
         if (!ValidPointer(object, kObjectNext + sizeof(uintptr_t)) ||
             Read<uintptr_t>(object + kObjectPreviousLink) != previousLink)
             return false;
-        WaterContact contact;
-        if (ReadWaterContactUnsafe(object, contact))
-            engine::SelectWaterContact(out, contact, centre);
+        visit(object, centre, out);
         previousLink = object + kObjectPreviousLink;
         object = Read<uintptr_t>(object + kObjectNext);
     }
     return true;
 }
 
-bool WalkVisibleUnits(uintptr_t manager, const float centre[3], WaterContactFrame& out)
+bool WalkVisibleObjects(uintptr_t manager, const float centre[3], ObjectVisitor visit, void* out, bool& truncated)
 {
     __try
     {
-        return WalkVisibleUnitsUnsafe(manager, centre, out);
+        return WalkVisibleObjectsUnsafe(manager, centre, visit, out, truncated);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -296,10 +336,31 @@ bool CaptureWaterContactsFrom(uintptr_t objectManager, const float centre[3], Wa
     if (!objectManager)
         return true;
     WaterContactFrame captured;
-    const bool valid = WalkVisibleUnits(objectManager, centre, captured);
+    const bool valid = WalkVisibleObjects(objectManager, centre, &VisitWaterContact, &captured, captured.truncated);
     if (valid)
         out = captured;
     return valid;
+}
+
+bool CaptureWalkersFrom(uintptr_t objectManager, const float centre[3], WalkerFrame& out)
+{
+    out = {};
+    if (!ValidCentre(centre))
+        return false;
+    if (!objectManager)
+        return true;
+    bool truncated = false;
+    if (WalkVisibleObjects(objectManager, centre, &VisitWalker, &out, truncated))
+        return true;
+    out = {};
+    return false;
+}
+
+bool CaptureWalkers(const float centre[3], WalkerFrame& out)
+{
+    out = {};
+    uintptr_t manager = 0;
+    return WaterContactsSupported() && ReadObjectManager(manager) && CaptureWalkersFrom(manager, centre, out);
 }
 
 bool WaterContactsSupported()

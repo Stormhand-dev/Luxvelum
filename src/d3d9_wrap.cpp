@@ -186,7 +186,7 @@ public:
     bool Grade(const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass, const char** skip);
     bool GradeBackBuffer(const float* curve, const GradingPass& pass, const char** skip);
     bool DrawWetGround(const FrameInputs& in, const WaterInputs& sky, WeatherEffects& effects, const Config& cfg);
-    bool DrawRain(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
+    bool DrawSplashes(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
     bool DrawLightning(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
     WeatherRenderer& Weather() { return m_weather; }
     void ReleaseGrading() { m_grading.ReleaseDefaultPool(); }
@@ -1489,9 +1489,9 @@ bool FogDevice::DrawWetGround(const FrameInputs& in, const WaterInputs& sky, Wea
            m_weather.DrawWetGround(m_real, Depth(), in, sky, effects.Ground(cfg));
 }
 
-bool FogDevice::DrawRain(const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
+bool FogDevice::DrawSplashes(const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
 {
-    return m_weather.UploadShelter(m_real, effects.Shelter()) && m_weather.DrawRain(m_real, in, effects.Rain(cfg));
+    return cfg.puddles > 0.0f && m_weather.DrawSplashes(m_real, in, effects.Steps(), effects.Seconds());
 }
 
 bool FogDevice::DrawLightning(const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
@@ -1860,9 +1860,9 @@ bool DrawWetGround(FogDevice* device, const FrameInputs& in, const WaterInputs& 
     return device && device->DrawWetGround(in, sky, effects, cfg);
 }
 
-bool DrawFallingRain(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
+bool DrawPuddleSplashes(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
 {
-    return device && device->DrawRain(in, effects, cfg);
+    return device && device->DrawSplashes(in, effects, cfg);
 }
 
 bool DrawLightningStrike(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
@@ -1873,13 +1873,11 @@ bool DrawLightningStrike(FogDevice* device, const FrameInputs& in, WeatherEffect
 void DescribeWeatherGpuTimes(FogDevice* device, char* text, size_t size)
 {
     char ground[96] = "";
-    char rain[96] = "";
     if (device)
     {
         DescribeGpuTime(device->Weather().WetGroundTimer(), device->Real(), ground, sizeof(ground));
-        DescribeGpuTime(device->Weather().RainTimer(), device->Real(), rain, sizeof(rain));
     }
-    std::snprintf(text, size, "%s; %s", ground, rain);
+    std::snprintf(text, size, "%s", ground);
 }
 
 bool GradeWorld(FogDevice* device, const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass,

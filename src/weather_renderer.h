@@ -4,6 +4,7 @@
 #include "gpu_timing.h"
 #include "lightning.h"
 #include "msaa_depth.h"
+#include "puddle_steps.h"
 #include "rain_shelter.h"
 
 #include <d3d9.h>
@@ -15,14 +16,8 @@ struct WetGroundLook
     float ripples = 0.0f;
     bool reflections = true;
     float seconds = 0.0f;
-};
-
-struct RainLook
-{
-    float intensity = 0.0f;
-    float amount = 1.0f;
-    double seconds = 0.0;
-    float flash = 0.0f;
+    const PuddleSteps* steps = nullptr;
+    double now = 0.0;
 };
 
 class WeatherRenderer
@@ -36,13 +31,12 @@ public:
     bool UploadShelter(IDirect3DDevice9* dev, RainShelter& shelter);
     bool DrawWetGround(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in, const WaterInputs& sky,
                        const WetGroundLook& look);
-    bool DrawRain(IDirect3DDevice9* dev, const FrameInputs& in, const RainLook& look);
+    bool DrawSplashes(IDirect3DDevice9* dev, const FrameInputs& in, const PuddleSteps& steps, double now);
     bool DrawLightning(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in,
                        const LightningStorm& storm, float strength);
 
     const char* LastSkipReason() const { return m_skip; }
     GpuTimer& WetGroundTimer() { return m_wetGroundTimer; }
-    GpuTimer& RainTimer() { return m_rainTimer; }
 
 private:
     class ClientState;
@@ -57,10 +51,10 @@ private:
     void DrawBolt(IDirect3DDevice9* dev, const FrameInputs& in, const LightningStorm& storm, float strength);
 
     IDirect3DVertexShader9* m_fullscreen = nullptr;
-    IDirect3DVertexShader9* m_rainVertices = nullptr;
+    IDirect3DVertexShader9* m_splashVertices = nullptr;
     IDirect3DVertexShader9* m_boltVertices = nullptr;
     IDirect3DPixelShader9* m_wetGround = nullptr;
-    IDirect3DPixelShader9* m_rain = nullptr;
+    IDirect3DPixelShader9* m_splash = nullptr;
     IDirect3DPixelShader9* m_bolt = nullptr;
     IDirect3DPixelShader9* m_flash = nullptr;
     IDirect3DVertexDeclaration9* m_fullscreenLayout = nullptr;
@@ -75,6 +69,5 @@ private:
     IDirect3DStateBlock9* m_state = nullptr;
     IDirect3DDevice9* m_unsupportedDevice = nullptr;
     GpuTimer m_wetGroundTimer{"wet ground"};
-    GpuTimer m_rainTimer{"rain"};
     const char* m_skip = "";
 };

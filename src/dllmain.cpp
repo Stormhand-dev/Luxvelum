@@ -328,9 +328,12 @@ extern "C" void __cdecl vf_test_weather_reset()
 }
 
 extern "C" void __cdecl vf_test_weather_advance(double seconds, const float* camera, float rain, unsigned weather,
-                                                bool(__cdecl* top)(const float*, float&))
+                                                bool(__cdecl* top)(const float*, float&),
+                                                const WalkerFrame* walkers)
 {
     g_testWeather.Advance(seconds, 0, camera, rain, weather, GlobalConfig().Get(), top);
+    if (walkers)
+        g_testWeather.Walk(*walkers);
 }
 
 extern "C" int __cdecl vf_test_weather_draw(int pass, const FrameInputs* in, const WaterInputs* water)
@@ -340,7 +343,7 @@ extern "C" int __cdecl vf_test_weather_draw(int pass, const FrameInputs* in, con
     if (pass == 0)
         return DrawWetGround(device, *in, *water, g_testWeather, cfg) ? 1 : 0;
     if (pass == 1)
-        return DrawFallingRain(device, *in, g_testWeather, cfg) ? 1 : 0;
+        return DrawPuddleSplashes(device, *in, g_testWeather, cfg) ? 1 : 0;
     return DrawLightningStrike(device, *in, g_testWeather, cfg) ? 1 : 0;
 }
 

@@ -7,11 +7,11 @@
 
 #include "ps_bolt.h"
 #include "ps_flash.h"
-#include "ps_rain.h"
+#include "ps_splash.h"
 #include "ps_wet_ground.h"
 #include "vs_bolt.h"
 #include "vs_fullscreen.h"
-#include "vs_rain.h"
+#include "vs_splash.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,23 +23,16 @@ namespace
 {
 constexpr float kFarthestWeather = 2000.0f;
 constexpr double kSecondsBetweenShelterUploads = 0.1;
-constexpr int kMostDrops = 50000;
-constexpr int kCornersPerDrop = 3;
+constexpr int kDropsPerStep = 44;
+constexpr int kSplashDrops = kDropsPerStep * static_cast<int>(kMostPuddleSteps);
+constexpr int kCornersPerDrop = 6;
 constexpr DWORD kColourChannels = D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE;
 constexpr DWORD kEverySample = 0xFFFFFFFF;
 constexpr DWORD kRenderTargets = 4;
 constexpr UINT kStreams = 4;
-constexpr double kRainClockSeconds = 3600.0;
-constexpr float kHeavyRain = 0.7f;
-constexpr float kRainBox = 160.0f;
-constexpr float kHeavyRainBox = 120.0f;
-constexpr int kDropsInRain = 24000;
-constexpr float kRainFall[3] = {0.0f, -3.1f, -29.8f};
-constexpr float kRainFallSpread = 1.0f;
-constexpr float kDropSize[4] = {0.06f, 0.1f, 0.27f, 2.7f};
-constexpr float kDropBrightness = 210.0f / 255.0f;
-constexpr float kDropOpacity = 0.42f;
-constexpr float kDropsFadedBeyondTheirNumber = 0.2f;
+constexpr float kDropBrightness = 0.6f;
+constexpr float kDropOpacity = 0.6f;
+constexpr float kNarrowestInPixels = 1.5f;
 constexpr float kFlashColour[3] = {0x7B / 255.0f, 0x58 / 255.0f, 1.0f};
 constexpr float kWhitenedFlash = 0.55f;
 constexpr float kFlashMultiplies = 0.95f;
@@ -64,7 +57,7 @@ void SafeRelease(T*& p)
 struct DropCorner
 {
     float seed[4];
-    float kind[4];
+    float corner[2];
 };
 
 struct Colour
@@ -144,20 +137,38 @@ void Blend(IDirect3DDevice9* dev, D3DBLEND source, D3DBLEND destination)
     dev->SetRenderState(D3DRS_DESTBLEND, destination);
 }
 
-struct RainKind
+void StepsAround(const FrameInputs& in, const PuddleSteps& steps, double now, float (&place)[kMostPuddleSteps][4],
+                 float (&way)[kMostPuddleSteps][4])
 {
-    float box;
-    int drops;
-};
-
-RainKind KindOf(float intensity)
-{
-    return intensity > kHeavyRain ? RainKind{kHeavyRainBox, kMostDrops} : RainKind{kRainBox, kDropsInRain};
+    for (size_t i = 0; i < kMostPuddleSteps; ++i)
+    {
+        const PuddleStep& step = steps.Steps()[i];
+        const double age = now - step.seconds;
+        const bool live = age >= 0.0 && age < kPuddleStepSeconds;
+        for (int axis = 0; axis < 3; ++axis)
+            place[i][axis] = live ? step.position[axis] - in.camPos[axis] : 0.0f;
+        place[i][3] = live ? static_cast<float>(age) : 0.0f;
+        way[i][0] = step.direction[0];
+        way[i][1] = step.direction[1];
+        way[i][2] = live ? step.strength : 0.0f;
+        way[i][3] = step.turn;
+    }
 }
 
-float FractionOf(double value)
+void RingsAround(const FrameInputs& in, const WetGroundLook& look, float (&rings)[kMostPuddleSteps][4])
 {
-    return static_cast<float>(value - std::floor(value));
+    if (!look.steps)
+        return;
+    float place[kMostPuddleSteps][4];
+    float way[kMostPuddleSteps][4];
+    StepsAround(in, *look.steps, look.now, place, way);
+    for (size_t i = 0; i < kMostPuddleSteps; ++i)
+    {
+        rings[i][0] = place[i][0];
+        rings[i][1] = place[i][1];
+        rings[i][2] = place[i][3];
+        rings[i][3] = way[i][2];
+    }
 }
 }
 
@@ -244,17 +255,16 @@ void WeatherRenderer::ReleaseDefaultPool()
     m_sceneCopyDesc = {};
     SafeRelease(m_state);
     m_wetGroundTimer.Release();
-    m_rainTimer.Release();
 }
 
 void WeatherRenderer::ReleaseAll()
 {
     ReleaseDefaultPool();
     SafeRelease(m_fullscreen);
-    SafeRelease(m_rainVertices);
+    SafeRelease(m_splashVertices);
     SafeRelease(m_boltVertices);
     SafeRelease(m_wetGround);
-    SafeRelease(m_rain);
+    SafeRelease(m_splash);
     SafeRelease(m_bolt);
     SafeRelease(m_flash);
     SafeRelease(m_fullscreenLayout);
@@ -284,7 +294,7 @@ bool WeatherRenderer::EnsureShaders(IDirect3DDevice9* dev)
     };
     static const D3DVERTEXELEMENT9 kDrop[] = {
         {0, offsetof(DropCorner, seed), D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0},
-        {0, offsetof(DropCorner, kind), D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0},
+        {0, offsetof(DropCorner, corner), D3DDECLTYPE_FLOAT2, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0},
         D3DDECL_END(),
     };
     static const D3DVERTEXELEMENT9 kBolt[] = {
@@ -295,10 +305,10 @@ bool WeatherRenderer::EnsureShaders(IDirect3DDevice9* dev)
     const auto code = [](const BYTE* bytes) { return reinterpret_cast<const DWORD*>(bytes); };
     const HRESULT results[] = {
         dev->CreateVertexShader(code(g_vs_fullscreen), &m_fullscreen),
-        dev->CreateVertexShader(code(g_vs_rain), &m_rainVertices),
+        dev->CreateVertexShader(code(g_vs_splash), &m_splashVertices),
         dev->CreateVertexShader(code(g_vs_bolt), &m_boltVertices),
         dev->CreatePixelShader(code(g_ps_wet_ground), &m_wetGround),
-        dev->CreatePixelShader(code(g_ps_rain), &m_rain),
+        dev->CreatePixelShader(code(g_ps_splash), &m_splash),
         dev->CreatePixelShader(code(g_ps_bolt), &m_bolt),
         dev->CreatePixelShader(code(g_ps_flash), &m_flash),
         dev->CreateVertexDeclaration(kFullscreen, &m_fullscreenLayout),
@@ -309,7 +319,7 @@ bool WeatherRenderer::EnsureShaders(IDirect3DDevice9* dev)
         return true;
     ReleaseAll();
     m_unsupportedDevice = dev;
-    VF_LOG_ERROR("weather shaders could not be created; rain, wet ground and lightning stay the client's");
+    VF_LOG_ERROR("weather shaders could not be created; wet ground and lightning stay the client's");
     return Skip("weather shaders unsupported");
 }
 
@@ -317,18 +327,18 @@ bool WeatherRenderer::EnsureDrops(IDirect3DDevice9* dev)
 {
     if (m_drops)
         return true;
+    static const float kCorners[kCornersPerDrop][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
     std::mt19937 random(12340u);
     std::uniform_real_distribution<float> share(0.0f, 1.0f);
     std::vector<DropCorner> corners;
-    corners.reserve(static_cast<size_t>(kMostDrops) * kCornersPerDrop);
-    for (int drop = 0; drop < kMostDrops; ++drop)
+    corners.reserve(static_cast<size_t>(kSplashDrops) * kCornersPerDrop);
+    for (int drop = 0; drop < kSplashDrops; ++drop)
     {
-        DropCorner corner = {{share(random), share(random), share(random), 0.0f},
-                             {share(random), share(random), 0.0f, 0.0f}};
-        for (int i = 0; i < kCornersPerDrop; ++i)
+        DropCorner corner = {{share(random), share(random), share(random), static_cast<float>(drop / kDropsPerStep)},
+                             {}};
+        for (const float (&place)[2] : kCorners)
         {
-            corner.seed[3] = static_cast<float>(drop) / kMostDrops;
-            corner.kind[3] = static_cast<float>(i);
+            std::copy_n(place, 2, corner.corner);
             corners.push_back(corner);
         }
     }
@@ -440,6 +450,9 @@ bool WeatherRenderer::DrawWetGround(IDirect3DDevice9* dev, const SceneDepth& dep
         ShelterPlace(in, rows[0]);
         std::memcpy(rows[7], in.cameraRelativeView, sizeof(in.cameraRelativeView));
         dev->SetPixelShaderConstantF(9, &rows[0][0], 11);
+        float rings[kMostPuddleSteps][4] = {};
+        RingsAround(in, look, rings);
+        dev->SetPixelShaderConstantF(20, &rings[0][0], kMostPuddleSteps);
         SampleFrom(dev, 0, depth.texture, D3DTADDRESS_CLAMP, D3DTEXF_POINT);
         BindShelter(dev, 1);
         SampleFrom(dev, 2, copied ? m_sceneCopy : nullptr, D3DTADDRESS_CLAMP, D3DTEXF_LINEAR);
@@ -450,65 +463,42 @@ bool WeatherRenderer::DrawWetGround(IDirect3DDevice9* dev, const SceneDepth& dep
     return depthReady || Skip("the depth could not be copied");
 }
 
-bool WeatherRenderer::DrawRain(IDirect3DDevice9* dev, const FrameInputs& in, const RainLook& look)
+bool WeatherRenderer::DrawSplashes(IDirect3DDevice9* dev, const FrameInputs& in, const PuddleSteps& steps, double now)
 {
-    const float intensity = std::clamp(look.intensity * look.amount, 0.0f, 1.0f);
-    if (!(intensity > 0.0f) || !m_shelter)
-        return Skip("no rain");
+    if (!steps.AnyLive(now))
+        return Skip("nobody steps into a puddle");
     if (!EnsureShaders(dev) || !EnsureDrops(dev))
         return false;
     ClientState client(dev, m_state);
     if (!client.Held())
         return Skip("the client's state could not be kept");
-    const bool timed = m_rainTimer.Prepare(dev);
-    if (timed)
-        m_rainTimer.Begin(dev);
-    const RainKind kind = KindOf(look.intensity);
-    const double seconds = std::fmod(look.seconds, kRainClockSeconds);
-    const float* view = in.cameraRelativeView;
     const float* proj = in.glProjection;
-    const float forward[3] = {view[2], view[6], view[10]};
-    float rows[12][4] = {
+    float rows[7][4] = {
         {proj[0], proj[5], proj[8], proj[9]},
         {0.5f * (1.0f + proj[10]), 0.5f * proj[14], 0.0f, 0.0f},
     };
-    std::memcpy(rows[2], view, sizeof(in.cameraRelativeView));
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        const double centre = 0.5 * kind.box * forward[axis];
-        rows[6][axis] = static_cast<float>(centre);
-        rows[7][axis] = FractionOf((kRainFall[axis] * seconds - in.camPos[axis] - centre) / kind.box);
-        rows[8][axis] = kRainFall[axis];
-    }
-    rows[6][3] = kind.box;
-    rows[7][3] = static_cast<float>(seconds);
-    rows[8][3] = kRainFallSpread;
-    ShelterPlace(in, rows[9]);
-    std::copy_n(kDropSize, 4, rows[10]);
-    const float shown = intensity * kind.drops / kMostDrops;
-    rows[11][0] = shown + kDropsFadedBeyondTheirNumber * kind.drops / kMostDrops;
-    rows[11][1] = 2.0f / (std::fabs(proj[5]) * in.viewport.Height);
-    rows[11][2] = static_cast<float>(kMostDrops) / kind.drops;
+    std::memcpy(rows[2], in.cameraRelativeView, sizeof(in.cameraRelativeView));
+    rows[6][0] = kNarrowestInPixels / (std::fabs(proj[5]) * in.viewport.Height);
+    float place[kMostPuddleSteps][4];
+    float way[kMostPuddleSteps][4];
+    StepsAround(in, steps, now, place, way);
     client.KeepOnlyTheFirstTarget();
     SetDrawState(dev, in.viewport, true);
     Blend(dev, D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA);
-    dev->SetVertexShader(m_rainVertices);
+    dev->SetVertexShader(m_splashVertices);
     dev->SetVertexDeclaration(m_dropLayout);
     dev->SetStreamSource(0, m_drops, 0, sizeof(DropCorner));
-    dev->SetVertexShaderConstantF(0, &rows[0][0], 12);
-    BindShelter(dev, D3DVERTEXTEXTURESAMPLER0);
-    dev->SetPixelShader(m_rain);
+    dev->SetVertexShaderConstantF(0, &rows[0][0], 7);
+    dev->SetVertexShaderConstantF(7, &place[0][0], kMostPuddleSteps);
+    dev->SetVertexShaderConstantF(7 + kMostPuddleSteps, &way[0][0], kMostPuddleSteps);
+    dev->SetPixelShader(m_splash);
     const Colour direct = FromArgb(in.directColor);
     const Colour ambient = FromArgb(in.ambientColor);
-    const float flash = 1.0f + 2.0f * look.flash;
-    const float colour[4] = {std::min(kDropBrightness * (direct.r + ambient.r) * flash, 1.0f),
-                             std::min(kDropBrightness * (direct.g + ambient.g) * flash, 1.0f),
-                             std::min(kDropBrightness * (direct.b + ambient.b) * flash, 1.0f), kDropOpacity};
+    const float colour[4] = {std::min(kDropBrightness * (direct.r + ambient.r), 1.0f),
+                             std::min(kDropBrightness * (direct.g + ambient.g), 1.0f),
+                             std::min(kDropBrightness * (direct.b + ambient.b), 1.0f), kDropOpacity};
     dev->SetPixelShaderConstantF(0, colour, 1);
-    const int drawn = std::min(static_cast<int>(rows[11][0] * kMostDrops) + 1, kind.drops);
-    dev->DrawPrimitive(D3DPT_TRIANGLELIST, 0, static_cast<UINT>(drawn));
-    if (timed)
-        m_rainTimer.End();
+    dev->DrawPrimitive(D3DPT_TRIANGLELIST, 0, kSplashDrops * kCornersPerDrop / 3);
     return true;
 }
 

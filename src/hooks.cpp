@@ -1510,6 +1510,7 @@ constexpr DWORD kWeatherLogIntervalMs = 60000;
 struct WeatherState
 {
     WeatherEffects effects;
+    WalkerFrame walkers;
     FrameInputs in = {};
     WaterInputs sky = {};
     bool hooked = false;
@@ -1527,7 +1528,7 @@ bool WeatherEffectsRun()
 
 LONG WeatherGuardFilter(DWORD code, const char* where)
 {
-    VF_LOG_ERROR("exception 0x%08lX in the %s; rain, wet ground and lightning stay the client's", code, where);
+    VF_LOG_ERROR("exception 0x%08lX in the %s; wet ground and lightning are off", code, where);
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
@@ -1537,6 +1538,8 @@ void AdvanceTheWeather()
     engine::ReadMirrorCamera(camera);
     g_weather.effects.Advance(WaterClockSeconds(), engine::CurrentMapId(), camera, engine::CurrentRainIntensity(),
                               engine::CurrentWeather(), GlobalConfig().Get(), &engine::HighestSurface);
+    if (g_weather.effects.HasPuddles(GlobalConfig().Get()) && engine::CaptureWalkers(camera, g_weather.walkers))
+        g_weather.effects.Walk(g_weather.walkers);
 }
 
 void OnWeatherUpdated()
@@ -1563,10 +1566,11 @@ void LogTheWeather(FogDevice* device)
     const double frames = std::max(s.frames, 1u);
     char gpu[224];
     DescribeWeatherGpuTimes(device, gpu, sizeof(gpu));
-    VF_LOG_INFO("weather %u: rain %.2f, ground %.2f wet, roofs known %.0f%%; %u frames, ground drawn wet in %u, rain in "
-                "%u, %u lightning strikes; %.1f heights a frame in %.2f ms; %s",
+    VF_LOG_INFO("weather %u: rain %.2f, ground %.2f wet, roofs known %.0f%%; %u frames, ground drawn wet in %u, "
+                "splashes in %u, %u steps in puddles, %u lightning strikes; %.1f heights a frame in %.2f ms; %s",
                 g_weather.effects.Weather(), g_weather.effects.Intensity(), g_weather.effects.Wetness(),
-                100.0f * g_weather.effects.Shelter().KnownShare(), s.frames, s.wetFrames, s.rainFrames, s.strikes,
+                100.0f * g_weather.effects.Shelter().KnownShare(), s.frames, s.wetFrames, s.splashFrames,
+                g_weather.effects.Steps().Count(), s.strikes,
                 s.queries / frames, 1000.0 * s.querySeconds / frames, gpu);
 }
 
@@ -1574,7 +1578,7 @@ void WetTheGround(FogDevice* device)
 {
     const Config& cfg = GlobalConfig().Get();
     const bool wet = g_weather.effects.WetsTheGround(cfg);
-    const bool active = wet || g_weather.effects.DrawsDrops(cfg) || g_weather.effects.Flashes(cfg);
+    const bool active = wet || g_weather.effects.Flashes(cfg);
     g_weather.frameReady = active && engine::WorldSeenFromOutdoors() && GameWaterFrameInputs(g_weather.in) &&
                            GameWaterInputs(g_weather.sky);
     if (!active)
@@ -1600,41 +1604,19 @@ void WetTheGroundGuarded(FogDevice* device)
     }
 }
 
-bool DrawTheDrops()
-{
-    const Config& cfg = GlobalConfig().Get();
-    if (!g_weather.frameReady || g_weather.in.inLiquid || !g_weather.effects.DrawsDrops(cfg) ||
-        !DrawFallingRain(g_worldClient->device(), g_weather.in, g_weather.effects, cfg))
-        return false;
-    g_weather.effects.CountRain();
-    return true;
-}
-
-bool OnRainDrops()
-{
-    if (!WeatherEffectsRun())
-        return false;
-    __try
-    {
-        return DrawTheDrops();
-    }
-    __except (WeatherGuardFilter(GetExceptionCode(), "rain"))
-    {
-        g_weather.failed = true;
-        return false;
-    }
-}
-
 void OnWeatherDrawn()
 {
     if (!WeatherEffectsRun() || !g_weather.frameReady || g_weather.in.inLiquid)
         return;
     __try
     {
+        if (g_weather.effects.Splashes(GlobalConfig().Get()) &&
+            DrawPuddleSplashes(g_worldClient->device(), g_weather.in, g_weather.effects, GlobalConfig().Get()))
+            g_weather.effects.CountSplashes();
         if (g_weather.effects.Flashes(GlobalConfig().Get()))
             DrawLightningStrike(g_worldClient->device(), g_weather.in, g_weather.effects, GlobalConfig().Get());
     }
-    __except (WeatherGuardFilter(GetExceptionCode(), "lightning"))
+    __except (WeatherGuardFilter(GetExceptionCode(), "splashes and lightning"))
     {
         g_weather.failed = true;
     }
@@ -2925,11 +2907,11 @@ void InstallWeatherEffectHooks()
                        SitesHoldTheClientCalls(kWeatherSites, "weather effects") && PatchCallSites(kWeatherSites);
     if (!g_weather.hooked)
     {
-        VF_LOG_ERROR("weather hooks not installed: the client's weather code differs from the 12340 client; rain, wet "
-                     "ground and lightning stay the client's");
+        VF_LOG_ERROR("weather hooks not installed: the client's weather code differs from the 12340 client; wet ground "
+                     "and lightning are off");
         return;
     }
-    engine::ListenToTheWeather({&OnWeatherUpdated, &OnRainDrops, &OnWeatherDrawn});
+    engine::ListenToTheWeather({&OnWeatherUpdated, &OnWeatherDrawn});
     VF_LOG_INFO("weather hooks installed at 0x%08X", static_cast<unsigned>(kWeatherSites[0].site));
 }
 

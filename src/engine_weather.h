@@ -4,13 +4,12 @@
 
 #include <cstdint>
 
-constexpr int kWeatherSiteCount = 5;
+constexpr int kWeatherSiteCount = 3;
 extern const CallSite kWeatherSites[kWeatherSiteCount];
 
 struct WeatherListener
 {
     void (*updated)() = nullptr;
-    bool (*drawsDrops)() = nullptr;
     void (*drawn)() = nullptr;
 };
 

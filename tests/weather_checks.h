@@ -2,7 +2,8 @@
 
 extern "C" __declspec(dllimport) void __cdecl vf_test_weather_reset();
 extern "C" __declspec(dllimport) void __cdecl vf_test_weather_advance(double, const float*, float, unsigned,
-                                                                      bool(__cdecl*)(const float*, float&));
+                                                                      bool(__cdecl*)(const float*, float&),
+                                                                      const WalkerFrame*);
 extern "C" __declspec(dllimport) int __cdecl vf_test_weather_draw(int, const FrameInputs*, const WaterInputs*);
 extern "C" __declspec(dllimport) void __cdecl vf_test_weather_state(float*);
 
@@ -16,7 +17,7 @@ using water_mirror_checks::MakeClientDepthView;
 enum Pass
 {
     kWetGroundPass,
-    kRainPass,
+    kSplashPass,
     kLightningPass,
 };
 
@@ -133,6 +134,90 @@ void CheckPoolsLieInDents()
           "water gathers in a dent more than on level ground, never on a slope, and a wall digs no moat");
 }
 
+WalkerFrame OneWalker(float x, float y, bool airborne)
+{
+    WalkerFrame frame;
+    frame.count = 1;
+    frame.walkers[0].guid = 7;
+    frame.walkers[0].position[0] = x;
+    frame.walkers[0].position[1] = y;
+    frame.walkers[0].position[2] = 5.0f;
+    frame.walkers[0].height = 2.0f;
+    frame.walkers[0].airborne = airborne;
+    return frame;
+}
+
+void CheckStepsFollowTheStride()
+{
+    const auto puddleFrom = [](const float* foot) { return foot[0] >= 10.0f ? 1.0f : 0.0f; };
+    PuddleSteps steps;
+    double seconds = 5.0;
+    const auto walk = [&](float from, float to, float speed) {
+        for (float x = from; x < to; x += speed * static_cast<float>(kFrame), seconds += kFrame)
+            steps.Follow(OneWalker(x, 0.0f, false), seconds, puddleFrom);
+    };
+    walk(0.0f, 10.0f, 7.0f);
+    const unsigned onDryLand = steps.Count();
+    walk(10.0f, 31.0f, 7.0f);
+    const unsigned running = steps.Count();
+    float left = 0.0f;
+    float right = 0.0f;
+    for (const PuddleStep& step : steps.Steps())
+    {
+        left = std::max(left, step.position[1]);
+        right = std::min(right, step.position[1]);
+    }
+    Check(onDryLand == 0 && running >= 9 && running <= 12 && left > 0.1f && right < -0.1f,
+          "a runner splashes with every stride inside a puddle, left and right in turn");
+
+    steps.Follow(OneWalker(31.0f, 0.0f, false), seconds, puddleFrom);
+    const unsigned stopped = steps.Count();
+    for (int i = 0; i < 30; ++i)
+        steps.Follow(OneWalker(31.0f, 0.0f, false), seconds += kFrame, puddleFrom);
+    const unsigned standing = steps.Count();
+    seconds += kFrame;
+    steps.Follow(OneWalker(60.0f, 0.0f, false), seconds, puddleFrom);
+    const unsigned moved = steps.Count();
+    seconds += kFrame;
+    for (int i = 0; i < 10; ++i, seconds += kFrame)
+        steps.Follow(OneWalker(60.0f + 0.2f * i, 0.0f, true), seconds, puddleFrom);
+    const unsigned jumping = steps.Count();
+    steps.Follow(OneWalker(62.0f, 0.0f, false), seconds, puddleFrom);
+    Check(standing == stopped && moved == standing && jumping == moved && steps.Count() == jumping + 1 &&
+              steps.AnyLive(seconds + 1.0) && !steps.AnyLive(seconds + 2.0),
+          "standing, a teleport and a jump splash nothing, landing splashes once, and it is over soon");
+}
+
+void CheckPuddlesKeepTheirPlace()
+{
+    const auto land = [](const float*, float& top) {
+        top = 50.0f;
+        return true;
+    };
+    const auto never = [] { return false; };
+    RainShelter shelter;
+    const float camera[3] = {-9460.0f, 60.0f, 60.0f};
+    for (int i = 0; i < 100; ++i)
+        shelter.Update(0, camera, 512, land, never);
+    std::vector<float> texels(kShelterCells * kShelterCells * kShelterChannels);
+    shelter.FillTexels(texels.data(), kShelterCells * kShelterChannels);
+    size_t puddles = 0;
+    size_t places = 0;
+    float sharpest = 0.0f;
+    for (float y = 0.0f; y < 110.0f; y += 0.37f)
+        for (float x = -9510.0f; x < -9410.0f; x += 0.1f, ++places)
+        {
+            const float here = shelter.PuddleAt(x, y, 1.0f);
+            puddles += here > 0.5f ? 1 : 0;
+            sharpest = std::max(sharpest, std::fabs(here - shelter.PuddleAt(x + 0.01f, y, 1.0f)));
+        }
+    const float share = static_cast<float>(puddles) / places;
+    std::printf("     puddles cover %.0f%% of level ground; %.2f within a hundredth of a yard\n",
+                100.0f * share, sharpest);
+    Check(share > 0.08f && share < 0.4f && sharpest < 0.12f && shelter.PuddleAt(-9460.0f, 60.0f, 0.3f) == 0.0f,
+          "puddles cover a part of level ground, far from the map's origin without cuts, once it is soaked");
+}
+
 void CheckTheGroundSoaksAndDries()
 {
     GroundWetness wetness;
@@ -211,6 +296,8 @@ void CheckWeatherRules()
 {
     CheckRoofsAreRemembered();
     CheckPoolsLieInDents();
+    CheckPuddlesKeepTheirPlace();
+    CheckStepsFollowTheStride();
     CheckTheGroundSoaksAndDries();
     CheckLightningKeepsItsPace();
     CheckTheBoltReachesTheGround();
@@ -239,11 +326,29 @@ public:
         Continue(rain, weather, frames);
     }
 
-    void Continue(float rain, unsigned weather, int frames)
+    void Continue(float rain, unsigned weather, int frames, const WalkerFrame* walkers = nullptr)
     {
         for (int i = 0; i < frames; ++i, m_seconds += kFrame)
-            vf_test_weather_advance(m_seconds, m_view.in.camPos, rain, weather, m_top);
-        Sleep(kLongerThanTheUploadPauseMs);
+            vf_test_weather_advance(m_seconds, m_view.in.camPos, rain, weather, m_top, walkers);
+        if (!walkers)
+            Sleep(kLongerThanTheUploadPauseMs);
+    }
+
+    void StepEverywhere()
+    {
+        WalkerFrame walkers;
+        walkers.count = kMaxWalkers;
+        for (const bool airborne : {true, false})
+        {
+            for (uint32_t i = 0; i < walkers.count; ++i)
+            {
+                const float x = m_view.in.camPos[0] - 8.0f + 3.0f * (i % 8);
+                const float y = m_view.in.camPos[1] - 8.0f + 3.0f * (i / 8);
+                walkers.walkers[i] = {i + 100ull, {x, y, kGameLikeWorldOffset.z + kLandZ}, 2.0f, airborne};
+            }
+            m_seconds += 0.001;
+            vf_test_weather_advance(m_seconds, m_view.in.camPos, 1.0f, kThunderWeather, m_top, &walkers);
+        }
     }
 
     WeatherReading Read() const
@@ -366,22 +471,98 @@ void CheckRainWetsOnlyTheOpenGround(Harness& h, const std::wstring& outDir)
           "rain darkens the open ground and leaves that under a roof and the sky alone");
 }
 
-void CheckRainStopsAtRoofs(Harness& h, const std::wstring& outDir)
+float SharpestStep(const WaterView& view, const Image& dry, const Image& wet)
 {
-    WeatherScene scene(h, {0, 0, 3.2f}, {20, 0, 3.0f});
-    scene.Begin(&TopOfOpenLand, 1.0f, kFineRain, 400);
-    const Image clear = scene.Draw({});
+    const auto share = [&](UINT x, UINT y) { return wet.Luma(x, y) / std::max(dry.Luma(x, y), 0.01f); };
+    float sharpest = 0.0f;
+    for (UINT y = 1; y < view.world.Height; ++y)
+        for (UINT x = 1; x < view.world.Width; ++x)
+        {
+            const float here = share(x, y);
+            sharpest = std::max({sharpest, std::fabs(here - share(x - 1, y)), std::fabs(here - share(x, y - 1))});
+        }
+    return sharpest;
+}
+
+void CheckPuddlesHaveNoStraightEdges(Harness& h, const std::wstring& outDir)
+{
+    float sharpest = 0.0f;
+    for (int place = 0; place < 12; ++place)
+    {
+        const Vec3 eye = {-60.0f + 11.0f * place, 40.0f + 7.0f * place, 14.0f};
+        WeatherScene scene(h, eye, {eye.x + 0.5f, eye.y, 0.0f});
+        scene.Begin(&TopOfOpenLand, 1.0f, kFineRain, kSoakingFrames);
+        scene.Continue(0.0f, 0, 30);
+        const Image dry = scene.Draw({});
+        scene.Draw({kWetGroundPass});
+        const Image wet = scene.Draw({kWetGroundPass});
+        const float step = SharpestStep(scene.View(), dry, wet);
+        if (step > sharpest)
+            SaveImage(outDir, L"weather-puddle-edges", wet);
+        sharpest = std::max(sharpest, step);
+    }
+    std::printf("     sharpest step in the wet ground from one pixel to the next %.3f\n", sharpest);
+    Check(sharpest < 0.05f, "puddles fade in everywhere, without a straight cut along the cells of their noise");
+}
+
+Vec3 MiddleOfAPuddle()
+{
+    RainShelter shelter;
+    const float around[3] = {kGameLikeWorldOffset.x, kGameLikeWorldOffset.y, kGameLikeWorldOffset.z};
+    for (int i = 0; i < 100; ++i)
+        shelter.Update(0, around, 512, &TopOfOpenLand, [] { return false; });
+    std::vector<float> texels(kShelterCells * kShelterCells * kShelterChannels);
+    shelter.FillTexels(texels.data(), kShelterCells * kShelterChannels);
+    Vec3 middle = {0, 0, kLandZ};
+    float widest = 0.0f;
+    for (float y = -30.0f; y <= 30.0f; y += 0.5f)
+        for (float x = -30.0f; x <= 30.0f; x += 0.5f)
+        {
+            float water = 0.0f;
+            for (int side = 0; side < 16; ++side)
+                for (const float reach : {0.7f, 1.4f, 2.1f, 2.8f})
+                    water += shelter.PuddleAt(around[0] + x + reach * std::cos(side * 0.3927f),
+                                              around[1] + y + reach * std::sin(side * 0.3927f), 1.0f);
+            if (water > widest)
+            {
+                widest = water;
+                middle = {x, y, kLandZ};
+            }
+        }
+    return middle;
+}
+
+void CheckStepsSplashInPuddles(Harness& h, const std::wstring& outDir)
+{
+    const Vec3 puddle = MiddleOfAPuddle();
+    WeatherScene scene(h, {puddle.x - 4.5f, puddle.y, 2.2f}, puddle);
+    scene.Begin(&TopOfOpenLand, 1.0f, kFineRain, kSoakingFrames);
+    scene.Draw({kWetGroundPass});
+    const Image still = scene.Draw({kWetGroundPass});
+    WalkerFrame walkers;
+    walkers.count = 3;
+    for (int frame = 0; frame < 24; ++frame)
+    {
+        for (uint32_t i = 0; i < walkers.count; ++i)
+        {
+            Walker& walker = walkers.walkers[i];
+            walker.guid = i + 1;
+            walker.height = 2.0f;
+            walker.position[0] = kGameLikeWorldOffset.x + puddle.x - 0.8f + 1.0f * i;
+            walker.position[1] = kGameLikeWorldOffset.y + puddle.y - 3.2f + 7.0f * static_cast<float>(kFrame) * frame;
+            walker.position[2] = kGameLikeWorldOffset.z + kLandZ;
+        }
+        scene.Continue(1.0f, kFineRain, 1, &walkers);
+    }
     bool drawn = false;
-    const Image raining = scene.Draw({kRainPass}, &drawn);
-    SaveImage(outDir, L"weather-rain", raining);
-    const size_t open = ChangedBeforeTheLand(scene.View(), clear, raining);
-    scene.Begin(&TopOfHugeRoof, 1.0f, kFineRain, 400);
-    const size_t covered = ChangedBeforeTheLand(scene.View(), clear, scene.Draw({kRainPass}));
-    scene.Begin(&TopWithRoof, 1.0f, kFineRain, kSoakingFrames);
-    scene.Draw({kWetGroundPass, kRainPass});
-    SaveImage(outDir, L"weather-rain-and-wet-ground", scene.Draw({kWetGroundPass, kRainPass}));
-    std::printf("     rain changes %zu pixels in the open and %zu under a roof\n", open, covered);
-    Check(drawn && open > 5000 && covered < open / 100, "drops fall in the open and none under a roof");
+    const Image ringed = scene.Draw({kWetGroundPass});
+    const Image splashed = scene.Draw({kWetGroundPass, kSplashPass}, &drawn);
+    SaveImage(outDir, L"weather-splashes", splashed);
+    const size_t rings = ChangedBeforeTheLand(scene.View(), still, ringed);
+    const size_t drops = ChangedBeforeTheLand(scene.View(), ringed, splashed);
+    std::printf("     steps change %zu pixels of the puddles, their drops %zu\n", rings, drops);
+    Check(drawn && rings > 1500 && drops > 300 && drops < 20000,
+          "steps into puddles spread rings on them and throw drops up");
 }
 
 void CheckLightningLightsTheSkyAndTheLand(Harness& h, const std::wstring& outDir)
@@ -426,12 +607,14 @@ void CheckWeatherKeepsTheClientsState(Harness& h)
     scene.Begin(&TopWithRoof, 1.0f, kThunderWeather, kSoakingFrames);
     for (int i = 0; i < 600 && scene.Read().flash <= 0.0f; ++i)
         scene.Continue(1.0f, kThunderWeather, 1);
-    scene.Draw({kWetGroundPass, kRainPass, kLightningPass});
+    scene.Draw({kWetGroundPass});
+    scene.StepEverywhere();
+    scene.Draw({kWetGroundPass, kSplashPass, kLightningPass});
     std::string difference;
     bool kept = true;
     bool drawn = true;
     dev->BeginScene();
-    for (const Pass pass : {kWetGroundPass, kRainPass, kLightningPass})
+    for (const Pass pass : {kWetGroundPass, kSplashPass, kLightningPass})
     {
         water_fft_checks::SetSentinels(dev, texture, stream);
         WaterSentinel before;
@@ -464,10 +647,11 @@ void CheckWeatherPasses(Harness& h, const std::wstring& outDir)
     Config base;
     vf_test_get_config(&base);
     Config cfg = base;
-    cfg.rainDrops = cfg.wetGround = cfg.puddles = cfg.lightning = 1.0f;
+    cfg.wetGround = cfg.puddles = cfg.lightning = 1.0f;
     vf_test_set_config(&cfg);
     CheckRainWetsOnlyTheOpenGround(h, outDir);
-    CheckRainStopsAtRoofs(h, outDir);
+    CheckPuddlesHaveNoStraightEdges(h, outDir);
+    CheckStepsSplashInPuddles(h, outDir);
     CheckLightningLightsTheSkyAndTheLand(h, outDir);
     CheckWeatherKeepsTheClientsState(h);
     vf_test_weather_reset();
