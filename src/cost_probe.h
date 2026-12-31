@@ -62,3 +62,37 @@ struct FrameWork
 };
 
 FrameWork& GlobalFrameWork();
+
+enum class CostPart
+{
+    FrameInputs,
+    FogPasses,
+    SeeThroughFog,
+    ModelOrder,
+    GroundLights,
+    WaterPasses,
+    MirrorSetup,
+    Weather,
+    ClientDraws,
+};
+
+constexpr int kCostParts = 9;
+
+const char* CostPartName(CostPart part);
+void NotePart(CostPart part, double seconds);
+double SecondsOfPart(CostPart part);
+void ForgetParts();
+
+class PartClock
+{
+public:
+    explicit PartClock(CostPart part, double sign = 1.0);
+    ~PartClock();
+    PartClock(const PartClock&) = delete;
+    PartClock& operator=(const PartClock&) = delete;
+
+private:
+    CostPart m_part;
+    double m_sign;
+    double m_began;
+};

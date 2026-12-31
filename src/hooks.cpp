@@ -94,7 +94,6 @@ constexpr int kObjectFogsPerFrame = 256;
 
 struct CachedObjectFog
 {
-    uintptr_t model;
     bool fitted;
     ObjectFog fog;
 };
@@ -110,6 +109,7 @@ struct TransparentFogFrame
     bool glareReturned;
     StockFogFit fit;
     int objectCount;
+    uintptr_t models[kObjectFogsPerFrame];
     CachedObjectFog objects[kObjectFogsPerFrame];
 };
 
@@ -491,6 +491,7 @@ void FollowClientShadows()
 
 void LightTerrainChunk(uintptr_t renderChunk)
 {
+    const PartClock clock(CostPart::GroundLights);
     ClearTerrainChunkLights();
     if (!g_terrainLights.lit)
         return;
@@ -855,6 +856,7 @@ struct WorldFogInputs
 
 WorldFogInputs ReadWorldFogInputs(const Config& cfg)
 {
+    const PartClock clock(CostPart::FrameInputs);
     WorldFogInputs world = {};
     const PointLightUpload upload = LocalLightUpload(cfg, g_worldClient->place());
     world.valid = g_worldClient->frameInputs(world.in, cfg.localLights, upload);
@@ -1017,6 +1019,7 @@ void ArmTransparentFog(FogDevice* device)
 
 void OnTransparentsBegin()
 {
+    const PartClock clock(CostPart::FogPasses);
     g_transparentFog.pastLiquid = true;
     g_drawOrderSurvey.EnterStage(DrawStage::AfterTheLiquid);
     if (g_failed)
@@ -1102,13 +1105,17 @@ const ObjectFog* ObjectFogOf(const void* batch)
     if (!g_objectFogPlacement || !engine::ReadM2BatchModelPlacement(batch, placement))
         return nullptr;
     TransparentFogFrame& frame = g_transparentFog;
-    for (int i = 0; i < frame.objectCount; ++i)
-        if (frame.objects[i].model == placement.model)
-            return frame.objects[i].fitted ? &frame.objects[i].fog : nullptr;
+    const uintptr_t* const known = frame.models + frame.objectCount;
+    const uintptr_t* const found = std::find(static_cast<const uintptr_t*>(frame.models), known, placement.model);
+    if (found != known)
+    {
+        const CachedObjectFog& object = frame.objects[found - frame.models];
+        return object.fitted ? &object.fog : nullptr;
+    }
     if (frame.objectCount >= kObjectFogsPerFrame)
         return nullptr;
+    frame.models[frame.objectCount] = placement.model;
     CachedObjectFog& cached = frame.objects[frame.objectCount++];
-    cached.model = placement.model;
     cached.fitted = PlacementMatchesCamera(placement.world, placement.cameraDistanceSquared,
                                            frame.fit.scene.in.camPos) &&
                     FitObjectFog(frame.fit, BoundsOf(placement), cached.fog);
@@ -1161,6 +1168,7 @@ void FinishDrawOrderSurvey()
 
 void OnM2BatchFog(const void* batch, M2BatchFogArgs& args)
 {
+    const PartClock clock(CostPart::SeeThroughFog);
     if (g_mirroring)
         return;
     SurveyDrawnBatch(batch);
@@ -1474,11 +1482,15 @@ void DrawOpaqueList(void* state, uint32_t pass, const void* elements, const uint
     DrawModelsInTheMirrorGuarded({state, elements, indices, count});
     if (list == 0)
     {
+        const PartClock clock(CostPart::ModelOrder);
         ++g_characterLastStats.passes;
         RefreshCharacterModels();
         g_characterLastPass.keepsGroundDepth = GroundDepthWanted();
     }
-    PlanOpaqueList(list, elements, indices, count);
+    {
+        const PartClock clock(CostPart::ModelOrder);
+        PlanOpaqueList(list, elements, indices, count);
+    }
     DrawPlannedOthers(draw, state, elements, indices, count, g_characterLastPass.lists[list]);
     if (list == 0)
         return;
@@ -1527,6 +1539,7 @@ LONG WeatherGuardFilter(DWORD code, const char* where)
 
 void AdvanceTheWeather()
 {
+    const PartClock clock(CostPart::Weather);
     float camera[3];
     engine::ReadMirrorCamera(camera);
     g_weather.effects.Advance(WaterClockSeconds(), engine::CurrentMapId(), camera, engine::CurrentRainIntensity(),
@@ -1646,6 +1659,7 @@ void DrawFogAtWorldDone()
 
 void OnWorldDone()
 {
+    const PartClock clock(CostPart::FogPasses);
     FinishDrawOrderSurvey();
     DrawFogAtWorldDone();
     DisarmTransparentFog();
@@ -1750,6 +1764,7 @@ WaterArming ArmWaterPass(FogDevice* device, const Config& cfg, const char** reas
 
 void OnWaterPassBegin(const void* liquidRenderer)
 {
+    const PartClock clock(CostPart::WaterPasses);
     g_waterPassRanThisFrame = true;
     g_waterPassDevice = nullptr;
     g_waterClassesThisPass = 0;
@@ -1789,6 +1804,7 @@ void OnWaterPassBegin(const void* liquidRenderer)
 
 void OnWaterPassEnd()
 {
+    const PartClock clock(CostPart::WaterPasses);
     if (!g_waterPassDevice)
         return;
     const WaterPassEnd end = EndWaterPass(g_waterPassDevice);
@@ -1936,6 +1952,7 @@ void LogKeptForTheMirror()
 
 void KeepTheMirroredWorldVisible(FogDevice* device)
 {
+    const PartClock clock(CostPart::MirrorSetup);
     const bool waterSeen = g_mirror.cullingHooked && WaterWantsMirror(device);
     const bool keep = waterSeen && WantsTheMirror(GlobalConfig().Get());
     KeepWhatTheWaterReflects(keep, g_mirror.planeHeight);
@@ -2182,6 +2199,10 @@ void LogCosts(const GpuTime (&gpu)[kCostStages])
                     1000.0 * m.world, 1000.0 * m.mirror, 1000.0 * m.present, m.draws, m.mirroredDraws,
                     probe.Frames(stage));
     }
+    VF_LOG_INFO("  of the processor's time with everything on:");
+    for (int part = 0; part < kCostParts; ++part)
+        VF_LOG_INFO("    %s %.3f ms", CostPartName(static_cast<CostPart>(part)),
+                    1000.0 * SecondsOfPart(static_cast<CostPart>(part)) / std::max(probe.Frames(0), 1u));
 }
 
 void UseCostStage()
@@ -2206,6 +2227,8 @@ void MeasureCosts(double now, const CostFrame& frame)
         return;
     case CostStep::MeasuringBegins:
         TakeFrameGpuTime(device);
+        if (stage == 0)
+            ForgetParts();
         break;
     case CostStep::StageEnds:
         gpu[stage] = TakeFrameGpuTime(device);

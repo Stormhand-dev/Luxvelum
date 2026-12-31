@@ -1,5 +1,7 @@
 #include "cost_probe.h"
 
+#include <windows.h>
+
 #include <algorithm>
 
 namespace
@@ -28,6 +30,19 @@ double MedianOf(const std::vector<CostFrame>& frames, FrameValue value)
 }
 
 void LeaveAlone(Config&) {}
+
+constexpr double kNotTimed = -1.0;
+
+double g_partSeconds[kCostParts] = {};
+
+double SecondsNow()
+{
+    LARGE_INTEGER ticks;
+    LARGE_INTEGER frequency;
+    QueryPerformanceCounter(&ticks);
+    QueryPerformanceFrequency(&frequency);
+    return static_cast<double>(ticks.QuadPart) / static_cast<double>(frequency.QuadPart);
+}
 }
 
 const CostStage kCostStage[kCostStages] = {
@@ -105,4 +120,40 @@ FrameWork& GlobalFrameWork()
 {
     static FrameWork work;
     return work;
+}
+
+const char* CostPartName(CostPart part)
+{
+    static const char* const kNames[kCostParts] = {
+        "frame inputs and lights", "fog passes with their inputs", "fog of see-through models", "order of the models",
+        "lights on the ground",    "water passes", "what the mirror keeps",     "weather",
+        "work around each draw",
+    };
+    return kNames[static_cast<int>(part)];
+}
+
+void NotePart(CostPart part, double seconds)
+{
+    g_partSeconds[static_cast<int>(part)] += seconds;
+}
+
+double SecondsOfPart(CostPart part)
+{
+    return g_partSeconds[static_cast<int>(part)];
+}
+
+void ForgetParts()
+{
+    std::fill(std::begin(g_partSeconds), std::end(g_partSeconds), 0.0);
+}
+
+PartClock::PartClock(CostPart part, double sign)
+    : m_part(part), m_sign(sign), m_began(GlobalCostProbe().Stage() == 0 ? SecondsNow() : kNotTimed)
+{
+}
+
+PartClock::~PartClock()
+{
+    if (m_began != kNotTimed)
+        NotePart(m_part, m_sign * (SecondsNow() - m_began));
 }

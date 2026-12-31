@@ -11,6 +11,7 @@ constexpr float kFitNdcRows[] = {-0.6f, 0.0f, 0.6f};
 constexpr int kFitRays = static_cast<int>(std::size(kFitNdcColumns) * std::size(kFitNdcRows));
 constexpr float kCentreWeightFalloff = 1.5f;
 constexpr int kFitDepthSteps = 25;
+constexpr int kObjectDepthSteps = 8;
 constexpr int kProfileSteps = 32;
 constexpr float kMaxFitRise = 0.26f;
 constexpr float kThinNearFogTransmittance = 0.9f;
@@ -710,9 +711,9 @@ bool FitObjectFog(const StockFogFit& fit, const ObjectBounds& bounds, ObjectFog&
     LocalPointLight kept[kMaxLocalPointLights];
     const FitPointLights points =
         WithoutHostedLights(UploadedPointLights(scene.fog, scene.in, scene.light), bounds.origin, kept);
-    DepthSample samples[kFitDepthSteps + 1];
-    IntegrateRay(scene.fog, points, ray, scene.in, view[2] / kFitDepthSteps, kFitDepthSteps, samples);
-    const DepthSample& atObject = samples[kFitDepthSteps];
+    DepthSample samples[kObjectDepthSteps + 1];
+    IntegrateRay(scene.fog, points, ray, scene.in, view[2] / kObjectDepthSteps, kObjectDepthSteps, samples);
+    const DepthSample& atObject = samples[kObjectDepthSteps];
     out.viewDepth = view[2];
     out.transmittance = atObject.transmittance;
     const float ownShare = ShareOfItsOwnFog(view[2], bounds.radius);

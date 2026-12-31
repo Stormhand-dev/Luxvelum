@@ -287,6 +287,11 @@ float FresnelSchlick(float cosine)
     return kWaterF0 + (1.0f - kWaterF0) * std::pow(1.0f - Saturate(cosine), static_cast<float>(kSchlickExponent));
 }
 
+float SamplesPerPixel(const D3DSURFACE_DESC& surface)
+{
+    return static_cast<float>(std::max<int>(surface.MultiSampleType, 1));
+}
+
 void LinearColour(uint32_t argb, float* rgb)
 {
     UnpackColor(argb, rgb);
@@ -1499,7 +1504,7 @@ bool WaterRenderer::Begin(IDirect3DDevice9* dev, const SceneDepth& depth, const 
     m_cfg = ConfigForFrame(cfg, in);
     EnsureFlowWindow(dev);
     std::fill(std::begin(m_draws), std::end(m_draws), 0u);
-    m_sight.Begin(dev, static_cast<float>(vp.Width) * static_cast<float>(vp.Height));
+    m_sight.Begin(dev, static_cast<float>(vp.Width) * static_cast<float>(vp.Height) * SamplesPerPixel(depthDesc));
     m_armed = true;
     return true;
 }

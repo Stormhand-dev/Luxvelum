@@ -780,7 +780,10 @@ height takes the sky as dark as a hull.
 
 **Cost.** `Measure the cost` in the Debug section leaves out one part of Luxvelum after the other for 4 s each
 (`CostProbe`), the last time all of it, and logs the median frame, its GPU time, the time between the start and the end
-of the world, and the draws. It changes a copy of the settings, never the chosen ones.
+of the world, and the draws. It changes a copy of the settings, never the chosen ones. While everything is on it also
+times Luxvelum's own work on the processor, part by part (`PartClock`). Fairbreeze Village with test.25 (2026-12-31):
+19.8 ms a frame, 13.9 (the frame cap) without Luxvelum; mirror 3.0 ms, the rest of the water 0.7, local lights 1.0,
+torches on the ground 0.5, fog on see-through models about 1.0 of the world's time. All of it was the processor's.
 
 **Mirrored world.** The screen does not hold what the water under a ship's stern or a pier reflects: their undersides.
 Rules that guessed it from the screen's depth failed on real ships (owner's videos of Menethil Harbor, 2026-12-28), so
@@ -803,7 +806,8 @@ out, and the height picked last keeps its place until another weighs half as muc
   after the mirror is drawn, so they count for the next frame.
 
 - The mirror rests while hardly any water shows (`WaterSight`). The client queues all water in its frustum, also what
-  lies behind trees and hills. An occlusion query around its liquid draws counts the pixels they cover; after 20 frames
+  lies behind trees and hills. An occlusion query around its liquid draws counts the samples they cover (four a pixel
+  with 4x multisampling, which test.25 took for pixels, so the mirror did not rest there); after 20 frames
   under 0.2% of the view the mirror is no longer drawn, and the first count over 0.4% brings it back, one to three
   frames late, with the screen's reflections until then. At Fairbreeze Village (8715, −6655, 99) no water could be seen,
   yet the sea at height 0 had 3011 draws mirrored for it: 21.7 ms a frame, 18.7 without (test.24, 2026-12-31).
@@ -1421,10 +1425,12 @@ owner found the client's finer and more natural.
   knows no material: cloth and skin in the rain darken like stone.
 - **Puddles.** They need level ground, more so in dents within 3 yd, and reflect the sky's colours and what is on the
   screen. `rain_shelter` works out their shape for each yard on the CPU and the shader joins the yards with a quadratic
-  spline. Up to test.23 the shader made it from a hash of the world position: at coordinates in the thousands the order
-  in which a GPU rounds the products gave a corner two values in neighbouring cells, which cut the puddles along
-  straight lines (owner's screenshots near Goldshire, 2026-12-31). The hash left for the rings of raindrops works with
-  whole numbers under 2^24.
+  spline. The reflection leaves out low ground ahead (up to 0.3 yd plus 0.12 yd a yard above the puddle): the puddle is
+  level and the land under it is not, so from low down the rays hit the dry picture of that ground and distant puddles
+  vanished (owner's screenshots of test.25). Up to test.23 the shader made it from a hash of the world position: at
+  coordinates in the thousands the order in which a GPU rounds the products gave a corner two values in neighbouring
+  cells, which cut the puddles along straight lines (owner's screenshots near Goldshire, 2026-12-31). The hash left for
+  the rings of raindrops works with whole numbers under 2^24.
 - **Steps.** `puddle_steps` follows the units within 30 yd of the camera (`CaptureWalkers`, the object list the ripples
   read) by the distance they cover, a stride of 1.1 to 2.3 yd by speed and size, and lands their jumps. A step on a
   puddle spreads a ring on it for 1.4 s and throws 44 drops up, for the last 16 steps.

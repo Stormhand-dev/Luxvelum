@@ -59,6 +59,19 @@ bool __cdecl TopOfOpenLand(const float*, float& top)
     return true;
 }
 
+constexpr float kRisingLand = 0.03f;
+
+float RisingLandAt(float x)
+{
+    return kLandZ + kRisingLand * x;
+}
+
+bool __cdecl TopOfRisingLand(const float* position, float& top)
+{
+    top = kGameLikeWorldOffset.z + RisingLandAt(position[0] - kGameLikeWorldOffset.x);
+    return true;
+}
+
 bool __cdecl TopOfHugeRoof(const float*, float& top)
 {
     top = kGameLikeWorldOffset.z + kHugeRoof;
@@ -306,10 +319,13 @@ void CheckWeatherRules()
 class WeatherScene
 {
 public:
-    WeatherScene(Harness& h, Vec3 eye, Vec3 at) : m_view(MakeClientDepthView(eye, at)), m_client(h, m_view)
+    WeatherScene(Harness& h, Vec3 eye, Vec3 at, bool rising = false)
+        : m_view(MakeClientDepthView(eye, at)), m_client(h, m_view)
     {
-        AddQuad(m_scene, {-kLandExtent, -kLandExtent, kLandZ}, {kLandExtent, -kLandExtent, kLandZ},
-                {kLandExtent, kLandExtent, kLandZ}, {-kLandExtent, kLandExtent, kLandZ}, kLandColour);
+        const float low = rising ? RisingLandAt(-kLandExtent) : kLandZ;
+        const float high = rising ? RisingLandAt(kLandExtent) : kLandZ;
+        AddQuad(m_scene, {-kLandExtent, -kLandExtent, low}, {kLandExtent, -kLandExtent, high},
+                {kLandExtent, kLandExtent, high}, {-kLandExtent, kLandExtent, low}, kLandColour);
         AddBox(m_scene, {kRoofNear, -kRoofHalfWidth, kRoofUnderside}, {kRoofFar, kRoofHalfWidth, kRoofTop},
                kDeckColour);
         AddBox(m_scene, {kRoofNear, kRoofHalfWidth - 0.4f, kLandZ}, {kRoofFar, kRoofHalfWidth, kRoofUnderside},
@@ -565,6 +581,32 @@ void CheckStepsSplashInPuddles(Harness& h, const std::wstring& outDir)
           "steps into puddles spread rings on them and throw drops up");
 }
 
+void CheckPuddlesReflectTheSkyFromLowDown(Harness& h, const std::wstring& outDir)
+{
+    const Vec3 puddle = MiddleOfAPuddle();
+    const float ground = RisingLandAt(puddle.x);
+    const Vec3 eye = {puddle.x - 6.0f, puddle.y, ground + 0.7f};
+    WeatherScene scene(h, eye, {puddle.x + 6.0f, puddle.y, ground + 0.4f}, true);
+    scene.Begin(&TopOfRisingLand, 1.0f, kFineRain, kSoakingFrames);
+    scene.Continue(0.0f, 0, 10);
+    scene.Draw({kWetGroundPass});
+    const Image wet = scene.Draw({kWetGroundPass});
+    SaveImage(outDir, L"weather-puddle-from-low-down", wet);
+    size_t dry = 0;
+    size_t blue = 0;
+    for (UINT y = 0; y < scene.View().world.Height; ++y)
+        for (UINT x = 0; x < scene.View().world.Width; ++x)
+        {
+            const unsigned char* pixel = wet.At(x, y);
+            const bool belowTheHorizon = PixelRay(scene.View(), x + 0.5f, y + 0.5f).z < -0.02f;
+            dry += belowTheHorizon && NearColour(pixel, kLandColour, 14) ? 1 : 0;
+            blue += belowTheHorizon && pixel[0] > pixel[1] ? 1 : 0;
+        }
+    std::printf("     from 0.7 yd above rising land %zu pixels of the puddles show the sky and %zu the dry ground\n", blue,
+                dry);
+    Check(blue > 20000 && dry < blue / 100, "puddles seen from low down reflect the sky, not the ground behind them");
+}
+
 void CheckLightningLightsTheSkyAndTheLand(Harness& h, const std::wstring& outDir)
 {
     WeatherScene scene(h, {0, 0, 3.2f}, {20, 0, 3.0f});
@@ -652,6 +694,7 @@ void CheckWeatherPasses(Harness& h, const std::wstring& outDir)
     CheckRainWetsOnlyTheOpenGround(h, outDir);
     CheckPuddlesHaveNoStraightEdges(h, outDir);
     CheckStepsSplashInPuddles(h, outDir);
+    CheckPuddlesReflectTheSkyFromLowDown(h, outDir);
     CheckLightningLightsTheSkyAndTheLand(h, outDir);
     CheckWeatherKeepsTheClientsState(h);
     vf_test_weather_reset();

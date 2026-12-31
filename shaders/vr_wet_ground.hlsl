@@ -18,6 +18,7 @@ static const float kWetDarkening = 0.36;
 static const float kPuddleDarkening = 0.24;
 static const float kWetGloss = 0.22;
 static const float kFresnelAtNormal = 0.03;
+static const float kGlintSharpness = 500;
 static const float kPuddleReach = 70;
 static const float kPuddleOnGround = 0.45;
 static const float kRippleReach = 18;
@@ -31,6 +32,9 @@ static const int kTraceSteps = 14;
 static const float kFirstTraceStep = 0.25;
 static const float kTraceGrowth = 1.45;
 static const float kTraceThickness = 1.5;
+static const float kGroundThickness = 0.6;
+static const float kLowGround = 0.3;
+static const float kLowGroundPerYard = 0.12;
 static const int kTraceRefinements = 4;
 
 float3 ViewPositionAt(float2 pixel)
@@ -128,6 +132,15 @@ float BehindTheScene(float3 position)
     return BeyondFarClip(depth) ? -1 : position.z - ViewZAtDepth(depth);
 }
 
+bool OnTheGroundAhead(float3 from, float2 pixel)
+{
+    float3 seen = ViewToWorldDirection(ViewPositionAt(pixel));
+    float3 start = ViewToWorldDirection(from);
+    float low = kLowGround + kLowGroundPerYard * length(seen.xy - start.xy);
+    float top = ShelterTexel(floor(cShelter.xy + seen.xy)).x;
+    return seen.z - start.z < low && abs(seen.z + cShelter.z - top) < kGroundThickness;
+}
+
 float4 SceneTowards(float3 from, float3 direction)
 {
     float before = 0;
@@ -144,8 +157,9 @@ float4 SceneTowards(float3 from, float3 direction)
         float behind = BehindTheScene(at);
         [branch] if (behind > 0 && behind < kTraceThickness + (reach - before))
         {
-            hit = 1;
-            break;
+            hit = OnTheGroundAhead(from, pixel) ? 0 : 1;
+            [branch] if (hit > 0)
+                break;
         }
         before = reach;
         reach *= kTraceGrowth;
@@ -208,7 +222,7 @@ float4 main(float2 vpos : VPOS) : COLOR
         float4 seen = SceneTowards(view, mul(mirrored, (float3x3)cWorldToView));
         reflected = lerp(reflected, seen.rgb, seen.a);
     }
-    float glint = pow(saturate(dot(mirrored, cToLight.xyz)), 180) * cToLight.w;
+    float glint = pow(saturate(dot(mirrored, cToLight.xyz)), kGlintSharpness) * cToLight.w * (1 - cSkyTop.w);
     reflected += cLight.rgb * glint;
     float gloss = wet * smoothstep(0.35, 0.9, normal.z) * kWetGloss;
     float mirror = saturate(fresnel * max(gloss, puddle * (1 + cWet.y)));

@@ -48,14 +48,14 @@ void WaterSight::Collect()
             return;
         count.pending = false;
         m_oldest = (m_oldest + 1) % kCounts;
-        if (result == S_OK && count.pixels > 0.0f)
-            m_seen.Note(static_cast<float>(drawn) / count.pixels);
+        if (result == S_OK && count.samples > 0.0f)
+            m_seen.Note(static_cast<float>(drawn) / count.samples);
         else
             m_seen.Forget();
     }
 }
 
-void WaterSight::Begin(IDirect3DDevice9* dev, float pixels)
+void WaterSight::Begin(IDirect3DDevice9* dev, float samples)
 {
     Collect();
     Count& count = m_counts[m_next];
@@ -68,7 +68,7 @@ void WaterSight::Begin(IDirect3DDevice9* dev, float pixels)
         m_seen.Forget();
         return;
     }
-    count.pixels = pixels;
+    count.samples = samples;
     m_open = SUCCEEDED(count.query->Issue(D3DISSUE_BEGIN));
 }
 

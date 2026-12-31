@@ -26,7 +26,7 @@ public:
     ~WaterSight() { Release(); }
 
     void Release();
-    void Begin(IDirect3DDevice9* dev, float pixels);
+    void Begin(IDirect3DDevice9* dev, float samples);
     void End();
     const WaterInView& Seen() const { return m_seen; }
 
@@ -34,7 +34,7 @@ private:
     struct Count
     {
         IDirect3DQuery9* query = nullptr;
-        float pixels = 0.0f;
+        float samples = 0.0f;
         bool pending = false;
     };
 

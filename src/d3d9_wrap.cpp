@@ -472,6 +472,7 @@ public:
             ++GlobalFrameWork().mirroredDraws;
             return m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
         }
+        const PartClock clock(CostPart::ClientDraws);
         FollowBoundGrassShader();
         if (m_grassBound && m_grassSampled)
             BindGrassWeights(GrassWeightTextureForDraw(m_real, t, base, start, count));
@@ -480,7 +481,11 @@ public:
         const bool lit = TerrainChunkLit() && m_terrainLighting.Begin(m_real);
         const bool moving = m_lavaMotion.Begin(m_real);
         const bool softened = !lit && m_softParticles.Begin(m_real);
-        const HRESULT drawn = m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
+        HRESULT drawn = D3D_OK;
+        {
+            const PartClock theClientsDraw(CostPart::ClientDraws, -1.0);
+            drawn = m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
+        }
         if (softened)
             m_softParticles.End(m_real);
         if (moving)
