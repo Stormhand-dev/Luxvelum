@@ -154,7 +154,10 @@ public:
     bool Save();
     void Revert();
     bool HasUnsavedChanges() const { return !SameLiveSettings(m_config, m_saved); }
-    const Config& Get() const { return m_config; }
+    const Config& Get() const { return m_measuring ? m_measured : m_config; }
+    const Config& Chosen() const { return m_config; }
+    void Measure(void (*change)(Config& config));
+    void StopMeasuring() { m_measuring = false; }
     const std::string& Path() const { return m_path; }
 
 private:
@@ -168,6 +171,8 @@ private:
     Config m_config;
     Config m_saved;
     Config m_logged;
+    Config m_measured;
+    bool m_measuring = false;
 };
 
 const char* AdoptEarlierSettings(const std::string& directory, const std::string& ini);

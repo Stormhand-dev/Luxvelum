@@ -281,7 +281,7 @@ bool ReadMirrorClient(MirrorClient& out)
     return true;
 }
 
-bool DrawTheWorldThrough(const MirrorView& mirrored, const MirroredPasses& passes)
+bool DrawTheWorldThrough(const MirrorView& mirrored)
 {
     SavedClient client;
     if (!ReadDevice(client))
@@ -298,10 +298,8 @@ bool DrawTheWorldThrough(const MirrorView& mirrored, const MirroredPasses& passe
         KeepVisibleLists({}, true);
         UseShadowRows(rows, sun);
         UseCamera(client.device, mirrored.view, mirrored.projection);
-        if (passes.ground)
-            reinterpret_cast<PassFn>(kTerrainPassTarget)();
-        if (passes.buildings)
-            reinterpret_cast<PassFn>(kMapObjectPass)();
+        reinterpret_cast<PassFn>(kTerrainPassTarget)();
+        reinterpret_cast<PassFn>(kMapObjectPass)();
     }
     __finally
     {

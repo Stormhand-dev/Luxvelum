@@ -15,7 +15,7 @@ float4 cSteps[STEPS] : register(c20);
 
 static const float kOutsideTheWall = 0.45;
 static const float kWetDarkening = 0.36;
-static const float kPuddleDarkening = 0.45;
+static const float kPuddleDarkening = 0.24;
 static const float kWetGloss = 0.22;
 static const float kFresnelAtNormal = 0.03;
 static const float kPuddleReach = 70;
@@ -191,7 +191,7 @@ float4 main(float2 vpos : VPOS) : COLOR
     float score = puddles.z + 0.9 * (pool - 0.45);
     float edge = lerp(0.8, 0.6, smoothstep(0.4, 1, cWet.x));
     float puddle = smoothstep(edge, edge + 0.1, score) * smoothstep(0, 0.2, pool) * smoothstep(0.5, 0.8, normal.z) *
-                   smoothstep(0.35, 0.8, cWet.x) * open * cWet.y;
+                   smoothstep(0.35, 0.8, cWet.x) * open * saturate(cWet.y);
 
     float2 slope = 0;
     [branch] if (puddle > 0.01)
@@ -211,7 +211,7 @@ float4 main(float2 vpos : VPOS) : COLOR
     float glint = pow(saturate(dot(mirrored, cToLight.xyz)), 180) * cToLight.w;
     reflected += cLight.rgb * glint;
     float gloss = wet * smoothstep(0.35, 0.9, normal.z) * kWetGloss;
-    float mirror = saturate(fresnel * max(gloss, puddle));
+    float mirror = saturate(fresnel * max(gloss, puddle * (1 + cWet.y)));
     float darkening = (1 - kWetDarkening * wet) * (1 - kPuddleDarkening * puddle);
     return float4(reflected * mirror, darkening * (1 - mirror));
 }

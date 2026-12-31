@@ -367,6 +367,11 @@ extern "C" void __cdecl vf_test_water_end_mirror()
     EndWaterMirror(LatestFogDevice());
 }
 
+extern "C" float __cdecl vf_test_water_share()
+{
+    return WaterShareOfTheView(LatestFogDevice());
+}
+
 extern "C" int __cdecl vf_test_water_mirror_shaded()
 {
     return WaterMirrorShaded(LatestFogDevice()) ? 1 : 0;

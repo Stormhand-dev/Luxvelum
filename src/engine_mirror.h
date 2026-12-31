@@ -24,12 +24,7 @@ bool WorldSeenFromOutdoors();
 void ReadMirrorCamera(float (&position)[3]);
 bool ReadBuildingWater(const void* geometry, const float* world, const float* bounds, float (&box)[6]);
 bool ReadMirrorClient(MirrorClient& out);
-struct MirroredPasses
-{
-    bool ground = true;
-    bool buildings = true;
-};
-bool DrawTheWorldThrough(const MirrorView& mirrored, const MirroredPasses& passes);
+bool DrawTheWorldThrough(const MirrorView& mirrored);
 using DrawClientModelsFn = void (*)(const void* list);
 bool DrawModelsBehindTheView(const float* projection, DrawClientModelsFn draw, const void* list);
 }

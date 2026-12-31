@@ -8,6 +8,7 @@ constexpr unsigned kRequestedOff = 1u;
 
 std::atomic<unsigned> g_request{0u};
 bool g_switchedOff = false;
+bool g_heldOff = false;
 }
 
 void FlipLuxvelumSwitch()
@@ -25,9 +26,14 @@ bool LuxvelumSwitchFlippedOff()
     return (g_request.load() & kRequestedOff) != 0;
 }
 
+void HoldLuxvelumOff(bool held)
+{
+    g_heldOff = held;
+}
+
 bool LatchLuxvelumSwitch()
 {
-    const bool off = LuxvelumSwitchFlippedOff();
+    const bool off = g_heldOff || LuxvelumSwitchFlippedOff();
     const bool changed = off != g_switchedOff;
     g_switchedOff = off;
     return changed;

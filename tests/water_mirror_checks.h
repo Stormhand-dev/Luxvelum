@@ -339,23 +339,57 @@ void CheckTheMirrorLeavesTheGroundsTextureSize()
           "far ground still wants its small textures after the mirrored draw, and is not made anew twice a frame");
 }
 
-void CheckTheMirrorIsMeasuredPartByPart()
+void CheckEveryPartIsMeasuredOnItsOwn()
 {
-    MirrorProbe probe;
-    MirrorProbeFrame frame;
-    const bool idle = !probe.Running() && !probe.Advance(0.0, frame) && probe.Mode() == MirrorProbeMode::Whole;
+    CostProbe probe;
+    CostFrame frame;
+    const bool idle = !probe.Running() && probe.Advance(0.0, frame) == CostStep::Idle;
     probe.Start();
     double seconds = 100.0;
-    int finished = 0;
+    int begun = 0;
+    int ended = 0;
     for (int i = 0; i < 10000 && probe.Running(); ++i, seconds += 0.02)
     {
-        frame.frame = 0.01 * (1 + static_cast<int>(probe.Mode()));
-        finished += probe.Advance(seconds, frame) ? 1 : 0;
+        frame.frame = 0.01 * (1 + probe.Stage());
+        const CostStep step = probe.Advance(seconds, frame);
+        begun += step == CostStep::MeasuringBegins ? 1 : 0;
+        ended += step == CostStep::StageEnds ? 1 : 0;
     }
-    Check(idle && finished == 1 && !probe.Running() && probe.Frames(MirrorProbeMode::Whole) > 150 &&
-              std::fabs(probe.Median(MirrorProbeMode::WithoutModels).frame - 0.03) < 1e-9 &&
-              std::fabs(probe.Median(MirrorProbeMode::Off).frame - 0.07) < 1e-9,
-          "the measurement goes through every part of the mirror once and keeps the times apart");
+    bool apart = true;
+    for (int stage = 0; stage < kCostStages; ++stage)
+        apart &= probe.Frames(stage) > 100 && std::fabs(probe.Median(stage).frame - 0.01 * (1 + stage)) < 1e-9;
+    Check(idle && begun == kCostStages && ended == kCostStages && probe.Finished() && !probe.Running() && apart,
+          "the cost measurement goes through every part once and keeps the times apart");
+
+    int changing = 0;
+    for (const CostStage& stage : kCostStage)
+    {
+        ConfigStore store;
+        store.Measure(stage.change);
+        changing += SameLiveSettings(store.Get(), store.Chosen()) ? 0 : 1;
+        store.StopMeasuring();
+        apart &= SameLiveSettings(store.Get(), store.Chosen()) && !store.HasUnsavedChanges();
+    }
+    Check(apart && changing >= 9, "measuring leaves the chosen settings alone");
+}
+
+void CheckTheMirrorRestsWhenTheWaterIsHidden()
+{
+    WaterInView water;
+    const bool unknown = !water.MirrorRests();
+    for (int i = 0; i < kSmallWaterFramesBeforeTheMirrorRests - 1; ++i)
+        water.Note(0.0f);
+    const bool patient = !water.MirrorRests();
+    water.Note(0.001f);
+    const bool rests = water.MirrorRests();
+    water.Note(0.003f);
+    const bool steady = water.MirrorRests();
+    water.Note(0.01f);
+    const bool back = !water.MirrorRests();
+    for (int i = 0; i < 100; ++i)
+        water.Note(0.003f);
+    Check(unknown && patient && rests && steady && back && !water.MirrorRests(),
+          "the mirror rests after a while of hardly any water in view and is back with the first frame of it");
 }
 
 void CheckMirroredListKeepsGroupsWhole()
@@ -530,6 +564,40 @@ void CheckModelsJoinTheMirror(Harness& h, const Config& base, const std::wstring
           "models drawn into the mirror in a second step, through the client's view, are reflected");
 }
 
+void CheckHiddenWaterDrawsNoMirror(Harness& h, const Config& base)
+{
+    const WaterView view = MakeClientDepthView({22, 0, 6}, {48, 0, 0});
+    BasinClient client(h, view);
+    std::vector<SceneVertex> open = BuildBasinScene();
+    std::vector<SceneVertex> walled = open;
+    AddBox(walled, {22.3f, -30, -30}, {23.5f, 30, 40}, kDeckColour);
+    const Config cfg = WaterConfig(base);
+    vf_test_set_config(&cfg);
+    WaterFrame frame;
+    frame.mirrored = true;
+    frame.otherPass = false;
+    const auto framesUntil = [&](const std::vector<SceneVertex>& scene, bool mirrored) {
+        client.UseScene(scene);
+        int frames = 0;
+        while (frames < 200 && client.Render(frame).mirrored != mirrored)
+            ++frames;
+        return frames;
+    };
+    client.UseScene(open);
+    client.Render(WaterFrame());
+    const bool atFirst = client.Render(frame).mirrored;
+    const float openShare = vf_test_water_share();
+    const int untilRest = framesUntil(walled, false);
+    const float walledShare = vf_test_water_share();
+    const int untilBack = framesUntil(open, true);
+    std::printf("     water covers %.1f%% of the open view and %.3f%% behind a wall, where the mirror rests after %d "
+                "frames; it is back %d after the wall is gone\n",
+                100.0f * openShare, 100.0f * walledShare, untilRest, untilBack);
+    Check(atFirst && untilRest >= kSmallWaterFramesBeforeTheMirrorRests - 1 &&
+              untilRest <= kSmallWaterFramesBeforeTheMirrorRests + 6 && untilBack <= 6,
+          "water hidden behind a wall costs no mirror, and the mirror is back as soon as it shows");
+}
+
 void CheckTheReflectionFollowsTheCamera(Harness& h, const Config& base, const std::wstring& outDir)
 {
     constexpr int kSteps = 12;
@@ -577,7 +645,8 @@ void CheckMirrorMath()
     CheckNothingTheWaterShowsIsLeftOut();
     CheckMirroredListKeepsGroupsWhole();
     CheckTheMirrorLeavesTheGroundsTextureSize();
-    CheckTheMirrorIsMeasuredPartByPart();
+    CheckEveryPartIsMeasuredOnItsOwn();
+    CheckTheMirrorRestsWhenTheWaterIsHidden();
     CheckWhatLeavesTheScreenStaysInTheWater();
 }
 
@@ -589,6 +658,7 @@ void CheckMirroredWater(Harness& h, const std::wstring& outDir, const std::strin
     vf_test_set_water_seconds(12.5);
     CheckTheWaterShowsTheUndersideOfADeck(h, base, outDir);
     CheckModelsJoinTheMirror(h, base, outDir);
+    CheckHiddenWaterDrawsNoMirror(h, base);
     CheckTheReflectionFollowsTheCamera(h, base, outDir);
     vf_test_set_config(&base);
     vf_test_set_water_seconds(kRealTime);

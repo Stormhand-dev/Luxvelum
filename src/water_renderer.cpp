@@ -496,6 +496,7 @@ void WaterRenderer::ReleaseDefaultPool()
     m_mirrorTimer.Release();
     m_modelMirrorTimer.Release();
     m_mirror.Release();
+    m_sight.Release();
     m_mirrorPlaced = false;
     m_groundDepthKept = false;
     ReleaseMasks();
@@ -1210,7 +1211,7 @@ bool WaterRenderer::PlaceSurroundings(IDirect3DDevice9* dev, double seconds)
 bool WaterRenderer::WantsMirror() const
 {
     return m_framesSinceShaded < kWaterFramesBeforeGroundDepthStops && m_sceneColour && HasRoomForTheMirror() &&
-           m_mirrorShader;
+           m_mirrorShader && !m_sight.Seen().MirrorRests();
 }
 
 bool WaterRenderer::BeginMirror(IDirect3DDevice9* dev, const MirrorView& view)
@@ -1498,6 +1499,7 @@ bool WaterRenderer::Begin(IDirect3DDevice9* dev, const SceneDepth& depth, const 
     m_cfg = ConfigForFrame(cfg, in);
     EnsureFlowWindow(dev);
     std::fill(std::begin(m_draws), std::end(m_draws), 0u);
+    m_sight.Begin(dev, static_cast<float>(vp.Width) * static_cast<float>(vp.Height));
     m_armed = true;
     return true;
 }
@@ -1525,6 +1527,7 @@ void WaterRenderer::Abort(IDirect3DDevice9* dev)
         ReleaseTargets();
     RestoreClientStencil(dev);
     m_gpuTimer.Cancel();
+    m_sight.End();
     m_armed = false;
 }
 
@@ -2245,6 +2248,7 @@ bool WaterRenderer::End(IDirect3DDevice9* dev, const SceneDepth& depth)
     m_ripplesShaded = false;
     if (!m_armed)
         return Skip("water pass not armed");
+    m_sight.End();
     RestoreClientStencil(dev);
     m_armed = false;
     m_gpuTimer.Resume();
@@ -2260,6 +2264,8 @@ void WaterRenderer::AddToSummary(bool shaded)
     if (!shaded)
         return;
     m_summaryClasses |= m_shadedClassMask;
+    ++m_summaryFrames;
+    m_summaryRestingFrames += m_sight.Seen().MirrorRests() ? 1 : 0;
     if (!m_wavesSimulated)
         return;
     m_summaryWaveResolution = m_waveSettings.resolution;
@@ -2332,6 +2338,10 @@ void WaterRenderer::LogSummaryWhenDue(IDirect3DDevice9* dev)
         DescribeGpuTime(m_modelMirrorTimer, dev, models, sizeof(models));
     if (models[0])
         VF_LOG_INFO("  %s", models);
+    VF_LOG_INFO("  water covers %.3f%% of the view now; too little for the mirror in %u of %u frames",
+                100.0f * m_sight.Seen().Share(), m_summaryRestingFrames, m_summaryFrames);
+    m_summaryFrames = 0;
+    m_summaryRestingFrames = 0;
     m_summaryClasses = 0;
     m_summaryRegions = 0;
     m_summaryWaveResolution = 0;

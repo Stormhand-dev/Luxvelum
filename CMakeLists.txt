@@ -210,8 +210,9 @@ add_library(Luxvelum SHARED
     src/mirror_culling.cpp
     src/mirror_sight.cpp
     src/mirror_clipping.cpp
-    src/mirror_probe.cpp
+    src/cost_probe.cpp
     src/world_constants.cpp
+    src/water_sight.cpp
     src/engine_weather.cpp
     src/weather_effects.cpp
     src/weather_renderer.cpp
@@ -269,8 +270,8 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/world_image.cpp src/world_shadows.cpp
                src/engine_ships.cpp src/engine_mirror.cpp src/water_mirror.cpp
                src/mirror_culling.cpp src/mirror_sight.cpp
-               src/mirror_probe.cpp src/rain_shelter.cpp src/ground_wetness.cpp src/lightning.cpp src/puddle_steps.cpp
-               src/ship_wakes.cpp src/water_surroundings.cpp src/lava_motion.cpp)
+               src/cost_probe.cpp src/water_sight.cpp src/rain_shelter.cpp src/ground_wetness.cpp src/lightning.cpp
+               src/puddle_steps.cpp src/ship_wakes.cpp src/water_surroundings.cpp src/lava_motion.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})
 target_compile_definitions(vfog_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(vfog_harness PRIVATE Luxvelum user32 ole32 windowscodecs)

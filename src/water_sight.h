@@ -1,0 +1,51 @@
+#pragma once
+
+#include <d3d9.h>
+
+constexpr float kWaterTooSmallForTheMirror = 0.002f;
+constexpr float kWaterLargeEnoughForTheMirror = 0.004f;
+constexpr int kSmallWaterFramesBeforeTheMirrorRests = 20;
+
+class WaterInView
+{
+public:
+    void Note(float share);
+    void Forget();
+    float Share() const { return m_share; }
+    bool MirrorRests() const { return m_rests; }
+
+private:
+    float m_share = 1.0f;
+    int m_smallFrames = 0;
+    bool m_rests = false;
+};
+
+class WaterSight
+{
+public:
+    ~WaterSight() { Release(); }
+
+    void Release();
+    void Begin(IDirect3DDevice9* dev, float pixels);
+    void End();
+    const WaterInView& Seen() const { return m_seen; }
+
+private:
+    struct Count
+    {
+        IDirect3DQuery9* query = nullptr;
+        float pixels = 0.0f;
+        bool pending = false;
+    };
+
+    static constexpr int kCounts = 6;
+
+    void Collect();
+
+    Count m_counts[kCounts];
+    WaterInView m_seen;
+    int m_next = 0;
+    int m_oldest = 0;
+    bool m_open = false;
+    bool m_unsupported = false;
+};

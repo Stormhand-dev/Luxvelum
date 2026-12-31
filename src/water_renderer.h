@@ -14,6 +14,7 @@
 #include "water_rain.h"
 #include "water_regions.h"
 #include "water_ripples.h"
+#include "water_sight.h"
 #include "water_surroundings.h"
 #include "water_wind.h"
 #include "water_types.h"
@@ -70,6 +71,7 @@ public:
     bool ContinueMirror(IDirect3DDevice9* dev);
     void EndMirror(IDirect3DDevice9* dev);
     WaterMirror& Mirror() { return m_mirror; }
+    const WaterInView& Seen() const { return m_sight.Seen(); }
     bool MirrorShaded() const { return m_mirrorPlaced; }
     bool WantsGroundDepth() const;
     bool KeepGroundDepth(IDirect3DDevice9* dev, const SceneDepth& depth);
@@ -276,6 +278,9 @@ private:
     IDirect3DPixelShader9* m_mirrorShader = nullptr;
     IDirect3DPixelShader9* m_shadeMirrored[kWaterQualityLevels] = {};
     WaterMirror m_mirror;
+    WaterSight m_sight;
+    unsigned m_summaryFrames = 0;
+    unsigned m_summaryRestingFrames = 0;
     bool m_mirrorPlaced = false;
     UINT m_memoryRows = 0;
     UINT m_blurLevels = 0;

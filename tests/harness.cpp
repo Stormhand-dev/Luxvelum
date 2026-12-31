@@ -7,6 +7,7 @@
 #include "client_map.h"
 #include "client_ripple_sprites.h"
 #include "config.h"
+#include "cost_probe.h"
 #include "character_last.h"
 #include "draw_order_survey.h"
 #include "dxvk_vendor.h"
@@ -27,7 +28,6 @@
 #include "ship_wakes.h"
 #include "engine_mirror.h"
 #include "mirror_culling.h"
-#include "mirror_probe.h"
 #include "mirror_sight.h"
 #include "water_mirror.h"
 #include "water_surroundings.h"
@@ -58,6 +58,7 @@
 #include "water_regions.h"
 #include "water_fft.h"
 #include "water_ripples.h"
+#include "water_sight.h"
 #include "water_spectrum.h"
 #include "water_foam_strength.h"
 #include "water_glint.h"
@@ -118,6 +119,7 @@ extern "C" __declspec(dllimport) int __cdecl vf_test_water_begin_mirror(const Mi
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_continue_mirror();
 extern "C" __declspec(dllimport) void __cdecl vf_test_water_end_mirror();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_mirror_shaded();
+extern "C" __declspec(dllimport) float __cdecl vf_test_water_share();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_keep_ground_depth();
 extern "C" __declspec(dllimport) int __cdecl vf_test_water_underwater(const FrameInputs*, const WaterInputs*, int,
                                                                       const char**);

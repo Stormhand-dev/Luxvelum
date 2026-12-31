@@ -1,8 +1,8 @@
 #include "settings_panel.h"
 
 #include "build_id.h"
+#include "cost_probe.h"
 #include "luxvelum_switch.h"
-#include "mirror_probe.h"
 #include "zone_halo.h"
 
 #include "imgui.h"
@@ -652,18 +652,12 @@ bool DrawWeather(Config& c)
     return changed;
 }
 
-void DrawMirrorProbeButton()
+void DrawCostButton()
 {
-    MirrorProbe& probe = GlobalMirrorProbe();
-    if (probe.Running())
-    {
-        ImGui::TextDisabled("Measuring the mirror: %s", MirrorProbeModeName(probe.Mode()));
-        return;
-    }
-    if (ImGui::Button("Measure the mirror"))
-        probe.Start();
-    ImGui::SetItemTooltip("Stand still at water for 40 seconds: the mirrored reflections are drawn whole, then without "
-                          "one of their parts after the other, and Luxvelum.log gets the time of each");
+    if (ImGui::Button("Measure the cost"))
+        GlobalCostProbe().Start();
+    ImGui::SetItemTooltip("Stand still for about a minute: one part of Luxvelum after the other is left out, and "
+                          "Luxvelum.log gets the time of a frame without each. The settings stay as they are");
 }
 
 bool DrawDebug(Config& c)
@@ -674,7 +668,7 @@ bool DrawDebug(Config& c)
     bool changed = Choice("View", c.debugView, 0, kDebugViewNames, "Show one input of the fog instead of the scene");
     changed |= Toggle("Sun marker", c.sunMarker, "Red marker where the sun direction projects on screen");
     changed |= Choice("Log level", c.logLevel, 0, kLogLevelNames, "Detail written to Luxvelum.log");
-    DrawMirrorProbeButton();
+    DrawCostButton();
     return changed;
 }
 
@@ -761,9 +755,15 @@ void SettingsPanel::Draw(ConfigStore& store, const FogFrameStatus& fogStatus, co
     }
     RememberPlacement();
     ImGui::PushTextWrapPos(0.0f);
-    Config edited = store.Get();
+    Config edited = store.Chosen();
+    const CostProbe& probe = GlobalCostProbe();
+    const bool measuring = probe.Running();
+    if (measuring)
+        ImGui::Text("Measuring %d of %d: %s", probe.Stage() + 1, kCostStages, kCostStage[probe.Stage()].name);
+    ImGui::BeginDisabled(measuring);
     if (DrawSettings(edited, fogStatus))
         store.Apply(edited);
+    ImGui::EndDisabled();
     if (!ImGui::IsAnyItemActive())
         store.LogSettledEdits();
     DrawFooter(store, waterStatus, multisampling);

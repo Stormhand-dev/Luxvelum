@@ -4,6 +4,7 @@
 #include "client_glue.h"
 #include "client_ripple_sprites.h"
 #include "config.h"
+#include "cost_probe.h"
 #include "d3d9_wrap.h"
 #include "draw_order_survey.h"
 #include "engine.h"
@@ -11,7 +12,6 @@
 #include "engine_weather.h"
 #include "mirror_clipping.h"
 #include "mirror_culling.h"
-#include "mirror_probe.h"
 #include "fog_model.h"
 #include "forever_look.h"
 #include "log.h"
@@ -1397,12 +1397,6 @@ void DrawWholeOpaqueList(const void* list)
                                                                opaque.indices, opaque.count);
 }
 
-bool ProbeLeavesOut(MirrorProbeMode part)
-{
-    const MirrorProbeMode mode = GlobalMirrorProbe().Mode();
-    return mode == part || mode == MirrorProbeMode::NothingDrawn;
-}
-
 class MirrorDrawClock
 {
 public:
@@ -1455,8 +1449,7 @@ void DrawModelsInTheMirror(const OpaqueList& list)
 
 void DrawModelsInTheMirrorGuarded(const OpaqueList& list)
 {
-    if (!g_mirror.takesModels || g_mirror.failed || !g_drawingWorldModels || !list.count ||
-        ProbeLeavesOut(MirrorProbeMode::WithoutModels))
+    if (!g_mirror.takesModels || g_mirror.failed || !g_drawingWorldModels || !list.count)
         return;
     __try
     {
@@ -1908,7 +1901,7 @@ bool WantsTheMirror(const Config& cfg)
 {
     return g_mirror.hooked && !g_mirror.failed && g_mirror.planeKnown && !g_waterFailed && !g_failed &&
            cfg.water && cfg.waterMirror > 0.0f && cfg.waterReflections > 0.0f && cfg.waterQuality > 1 &&
-           !LuxvelumSwitchedOff() && GlobalMirrorProbe().Mode() != MirrorProbeMode::Off;
+           !LuxvelumSwitchedOff();
 }
 
 void LogMirroredDraws()
@@ -1944,8 +1937,7 @@ void LogKeptForTheMirror()
 void KeepTheMirroredWorldVisible(FogDevice* device)
 {
     const bool waterSeen = g_mirror.cullingHooked && WaterWantsMirror(device);
-    const bool keep = waterSeen && WantsTheMirror(GlobalConfig().Get()) &&
-                      GlobalMirrorProbe().Mode() != MirrorProbeMode::WithoutThingsKept;
+    const bool keep = waterSeen && WantsTheMirror(GlobalConfig().Get());
     KeepWhatTheWaterReflects(keep, g_mirror.planeHeight);
     if (waterSeen)
         LogKeptForTheMirror();
@@ -1961,8 +1953,7 @@ void DrawTheMirrorOn(FogDevice* device, const MirrorView& view)
         g_mirroring = 1;
         if (g_mirror.clippingHooked)
             ClipToTheMirror(g_mirror.sight);
-        drawn = engine::DrawTheWorldThrough(view, {!ProbeLeavesOut(MirrorProbeMode::WithoutGround),
-                                                   !ProbeLeavesOut(MirrorProbeMode::WithoutBuildings)});
+        drawn = engine::DrawTheWorldThrough(view);
     }
     __finally
     {
@@ -2176,20 +2167,56 @@ extern "C" float __cdecl vf_far_clip_clamp(float farClipSetting, int mapId)
     }
 }
 
-void LogMirrorProbe()
+void LogCosts(const GpuTime (&gpu)[kCostStages])
 {
-    const MirrorProbe& probe = GlobalMirrorProbe();
-    VF_LOG_INFO("mirror measurement, medians a frame:");
-    for (int i = 0; i < kMirrorProbeModes; ++i)
+    const CostProbe& probe = GlobalCostProbe();
+    const CostFrame whole = probe.Median(0);
+    VF_LOG_INFO("cost measurement, medians a frame:");
+    for (int stage = 0; stage < kCostStages; ++stage)
     {
-        const auto mode = static_cast<MirrorProbeMode>(i);
-        const MirrorProbeFrame m = probe.Median(mode);
-        VF_LOG_INFO("  %s: %.2f ms (%.1f FPS), world %.2f ms, mirror %.2f ms, Present %.2f ms, %.0f draws, %.0f of "
-                    "them mirrored with %.0f triangles (%u frames)",
-                    MirrorProbeModeName(mode), 1000.0 * m.frame, m.frame > 0.0 ? 1.0 / m.frame : 0.0,
+        const CostFrame m = probe.Median(stage);
+        VF_LOG_INFO("  %s: %.2f ms (%.1f FPS, %+.2f ms), gpu %.2f ms (%+.2f ms), world %.2f ms, mirror %.2f ms, "
+                    "Present %.2f ms, %.0f draws, %.0f of them mirrored (%u frames)",
+                    kCostStage[stage].name, 1000.0 * m.frame, m.frame > 0.0 ? 1.0 / m.frame : 0.0,
+                    1000.0 * (m.frame - whole.frame), gpu[stage].medianMs, gpu[stage].medianMs - gpu[0].medianMs,
                     1000.0 * m.world, 1000.0 * m.mirror, 1000.0 * m.present, m.draws, m.mirroredDraws,
-                    m.mirroredTriangles, probe.Frames(mode));
+                    probe.Frames(stage));
     }
+}
+
+void UseCostStage()
+{
+    const CostProbe& probe = GlobalCostProbe();
+    HoldLuxvelumOff(probe.Running() && kCostStage[probe.Stage()].switchedOff);
+    if (probe.Running())
+        GlobalConfig().Measure(kCostStage[probe.Stage()].change);
+    else
+        GlobalConfig().StopMeasuring();
+}
+
+void MeasureCosts(double now, const CostFrame& frame)
+{
+    static GpuTime gpu[kCostStages];
+    CostProbe& probe = GlobalCostProbe();
+    const int stage = probe.Stage();
+    FogDevice* const device = g_worldClient->device();
+    switch (probe.Advance(now, frame))
+    {
+    case CostStep::Idle:
+        return;
+    case CostStep::MeasuringBegins:
+        TakeFrameGpuTime(device);
+        break;
+    case CostStep::StageEnds:
+        gpu[stage] = TakeFrameGpuTime(device);
+        if (probe.Finished())
+            LogCosts(gpu);
+        break;
+    default:
+        break;
+    }
+    UseCostStage();
+    TimeTheFrameOnTheGpu(device, probe.Running());
 }
 
 struct FrameClock
@@ -2210,13 +2237,10 @@ void MeasureTheFrameBefore()
     const double frameSeconds = now - g_frameClock.began;
     const bool measured = g_frameClock.began >= 0.0;
     g_frameClock.began = now;
-    if (!measured || !GlobalMirrorProbe().Running())
+    if (!measured)
         return;
-    const MirrorProbeFrame frame = {frameSeconds, g_frameClock.worldSeconds, mirrorSeconds, work.presentSeconds,
-                                    static_cast<double>(work.draws), static_cast<double>(work.mirroredDraws),
-                                    static_cast<double>(work.mirroredTriangles)};
-    if (GlobalMirrorProbe().Advance(now, frame))
-        LogMirrorProbe();
+    MeasureCosts(now, {frameSeconds, g_frameClock.worldSeconds, mirrorSeconds, work.presentSeconds,
+                       static_cast<double>(work.draws), static_cast<double>(work.mirroredDraws)});
 }
 
 extern "C" void __cdecl vf_on_frame_begin()

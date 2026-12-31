@@ -1,6 +1,7 @@
 #include "d3d9_wrap.h"
 
 #include "client_ripple_sprites.h"
+#include "cost_probe.h"
 #include "engine.h"
 #include "forever_look.h"
 #include "grass_blade_survey.h"
@@ -8,7 +9,6 @@
 #include "lava_motion.h"
 #include "log.h"
 #include "luxvelum_switch.h"
-#include "mirror_probe.h"
 #include "msaa_depth.h"
 #include "overlay.h"
 #include "renderer.h"
@@ -182,6 +182,13 @@ public:
     bool BeginWaterMirror(const MirrorView& view) { return FogActive() && m_water.BeginMirror(m_real, view); }
     bool ContinueWaterMirror() { return FogActive() && m_water.ContinueMirror(m_real); }
     void EndWaterMirror() { m_water.EndMirror(m_real); }
+    void TimeTheFrame(bool measuring)
+    {
+        m_frameTimer.End();
+        if (measuring && m_frameTimer.Prepare(m_real))
+            m_frameTimer.Begin(m_real);
+    }
+    GpuTimer& FrameTimer() { return m_frameTimer; }
     bool KeepWaterGroundDepth() { return FogActive() && m_water.KeepGroundDepth(m_real, Depth()); }
     bool Grade(const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass, const char** skip);
     bool GradeBackBuffer(const float* curve, const GradingPass& pass, const char** skip);
@@ -463,7 +470,6 @@ public:
         if (m_water.Mirror().Drawing())
         {
             ++GlobalFrameWork().mirroredDraws;
-            GlobalFrameWork().mirroredTriangles += count;
             return m_real->DrawIndexedPrimitive(t, base, minIndex, vertices, start, count);
         }
         FollowBoundGrassShader();
@@ -793,6 +799,7 @@ private:
     LavaMotion m_lavaMotion;
     WaterRenderer m_water;
     GradingRenderer m_grading;
+    GpuTimer m_frameTimer{"frame"};
     WeatherRenderer m_weather;
     std::unordered_map<IDirect3DVertexShader9*, bool> m_grassShaders;
     bool m_grassBound = false;
@@ -1180,6 +1187,7 @@ FogDevice::~FogDevice()
     Unregister(this);
     AbortWater();
     m_grading.ReleaseAll();
+    m_frameTimer.Release();
     m_weather.ReleaseAll();
     m_water.ReleaseAll();
     m_softParticles.Release();
@@ -1339,6 +1347,7 @@ HRESULT FogDevice::Reset(D3DPRESENT_PARAMETERS* pp)
     AbortWater();
     m_water.ReleaseDefaultPool();
     m_grading.ReleaseDefaultPool();
+    m_frameTimer.Release();
     m_weather.ReleaseDefaultPool();
     if (!m_fog)
         return m_real->Reset(pp);
@@ -1715,6 +1724,22 @@ void EndWaterMirror(FogDevice* device)
 {
     if (device)
         device->EndWaterMirror();
+}
+
+void TimeTheFrameOnTheGpu(FogDevice* device, bool measuring)
+{
+    if (device)
+        device->TimeTheFrame(measuring);
+}
+
+GpuTime TakeFrameGpuTime(FogDevice* device)
+{
+    return device ? device->FrameTimer().TakeInterval() : GpuTime();
+}
+
+float WaterShareOfTheView(FogDevice* device)
+{
+    return device ? device->Water().Seen().Share() : 1.0f;
 }
 
 bool WaterWantsMirror(FogDevice* device)

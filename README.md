@@ -778,6 +778,10 @@ leaves them out; a ship beside the water faded out of it as the camera looked do
 which the foam uses, stand in for them: a ray that the screen cannot answer and that crosses one below 5 to 9 yd of
 height takes the sky as dark as a hull.
 
+**Cost.** `Measure the cost` in the Debug section leaves out one part of Luxvelum after the other for 4 s each
+(`CostProbe`), the last time all of it, and logs the median frame, its GPU time, the time between the start and the end
+of the world, and the draws. It changes a copy of the settings, never the chosen ones.
+
 **Mirrored world.** The screen does not hold what the water under a ship's stern or a pier reflects: their undersides.
 Rules that guessed it from the screen's depth failed on real ships (owner's videos of Menethil Harbor, 2026-12-28), so
 the client's terrain and map objects, ships included, are drawn a second time through a camera mirrored in the water
@@ -798,6 +802,11 @@ out, and the height picked last keeps its place until another weighs half as muc
   at `+0x138` (hidden with the low four bits set, as `0x7C8C34` tests), through the matrix of the draw. These are known
   after the mirror is drawn, so they count for the next frame.
 
+- The mirror rests while hardly any water shows (`WaterSight`). The client queues all water in its frustum, also what
+  lies behind trees and hills. An occlusion query around its liquid draws counts the pixels they cover; after 20 frames
+  under 0.2% of the view the mirror is no longer drawn, and the first count over 0.4% brings it back, one to three
+  frames late, with the screen's reflections until then. At Fairbreeze Village (8715, −6655, 99) no water could be seen,
+  yet the sea at height 0 had 3011 draws mirrored for it: 21.7 ms a frame, 18.7 without (test.24, 2026-12-31).
 - `0x79AC30` calls the terrain pass `0x798DA0` and `0x79AC35` the map object pass `0x7964A0`, both without arguments and
   each from there only. The hook on the first draws both mirrored, then runs the original.
 - The client's scissor test and rectangle are kept as it sets them while it draws into the mirror, and put back at the
@@ -829,8 +838,8 @@ out, and the height picked last keeps its place until another weighs half as muc
   `0x793BA0` and through the pointer at `0xD25098` that `0x798A89` calls (sphere at `+0x24`), and the elements of the
   opaque model lists by their model's sphere, groups kept whole. The log gives the counts and the processor's time.
 - That did not raise the FPS (owner's test of v2.0.0-test.18: 42 FPS at the canal, 72 with `WaterMirror=0`), and the
-  mirrored draws took only 3.2 ms of the processor. `Measure the mirror` in the Debug section draws the mirror whole
-  and then without one part after the other for 5.5 s each and logs the median frame of each (`MirrorProbe`).
+  mirrored draws took only 3.2 ms of the processor. A button in the Debug section then drew the mirror whole and
+  without one part after the other and logged the median frame of each.
 - The measurement (v2.0.0-test.19, 2026-12-29): 24.4 ms a frame with the whole mirror, 24.1 without models, 24.2 without
   buildings, 13.9 (the frame cap) without the ground. The ground took 3.5 ms in the mirror and 9 ms more in the rest of
   the world. Before each piece of ground `0x7BA050` (from `0x7D04B1`) packs its blend textures anew when bit `0x20` of

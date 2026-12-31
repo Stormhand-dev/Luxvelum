@@ -45,6 +45,9 @@ bool BeginWaterMirror(FogDevice* device, const MirrorView& view);
 bool ContinueWaterMirror(FogDevice* device);
 void EndWaterMirror(FogDevice* device);
 bool WaterWantsMirror(FogDevice* device);
+float WaterShareOfTheView(FogDevice* device);
+void TimeTheFrameOnTheGpu(FogDevice* device, bool measuring);
+GpuTime TakeFrameGpuTime(FogDevice* device);
 bool DrawWetGround(FogDevice* device, const FrameInputs& in, const WaterInputs& sky, WeatherEffects& effects,
                    const Config& cfg);
 bool DrawPuddleSplashes(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg);

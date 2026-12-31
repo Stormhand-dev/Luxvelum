@@ -674,6 +674,13 @@ void ConfigStore::Apply(const Config& edited)
     LogSetLevel(c.logLevel);
 }
 
+void ConfigStore::Measure(void (*change)(Config& config))
+{
+    m_measured = m_config;
+    change(m_measured);
+    m_measuring = true;
+}
+
 bool ConfigStore::Save()
 {
     LogSettledEdits();
