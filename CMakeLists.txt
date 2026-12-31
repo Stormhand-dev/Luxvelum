@@ -242,7 +242,7 @@ add_library(Luxvelum SHARED
 add_dependencies(Luxvelum vf_shaders)
 target_include_directories(Luxvelum PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})
 target_compile_definitions(Luxvelum PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
-target_compile_options(Luxvelum PRIVATE /W4 /wd4100 /arch:SSE2 /fp:fast /GS)
+target_compile_options(Luxvelum PRIVATE /W4 /we4505 /wd4100 /arch:SSE2 /fp:fast /GS)
 target_link_libraries(Luxvelum PRIVATE kernel32 user32 imgui)
 
 add_library(version SHARED proxy/version_proxy.cpp proxy/version.def)

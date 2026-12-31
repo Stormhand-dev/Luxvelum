@@ -732,6 +732,7 @@ bool SettingsPanel::DrawSettings(Config& edited, const FogFrameStatus& fogStatus
     changed |= DrawWorld(edited);
     changed |= DrawAntialiasing(edited);
     changed |= DrawWater(edited);
+    changed |= DrawWeather(edited);
     changed |= DrawDebug(edited);
     ImGui::PopItemWidth();
     ImGui::EndChild();

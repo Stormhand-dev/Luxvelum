@@ -118,10 +118,10 @@ reverse-engineering evidence.
   height into a uv weight map that the motion samples as a vertex texture), `still_clutter` (the bones, stones and
   shells among the client's ground clutter, known by its model names and found again in the draws by their texture
   coordinates), `lava_motion` (the client's lava and slime drawn flowing), `engine_weather` (the client's
-  weather calls and its height query), `weather_effects` (the rain, wet ground and lightning of the moment and which of them are drawn),
-  `rain_shelter` (the highest surface over each yard around the camera, so roofs keep the rain off), `ground_wetness`,
-  `lightning` (the bolts and their pace), `weather_renderer` (their passes), `world_constants` (the constants of a pass
-  that reads the world's depth), `overlay` (ImGui settings window: input
+  weather calls and its height query), `weather_effects` (the rain, wet ground and lightning of the moment and which of
+  them are drawn), `rain_shelter` (the highest surface over each yard around the camera, so roofs keep the rain off),
+  `ground_wetness`, `lightning` (the bolts and their pace), `weather_renderer` (their passes), `world_constants` (the
+  constants of a pass that reads the world's depth), `overlay` (ImGui settings window: input
   chaining, `OverlayKey` and `ToggleKey`, drawing at `Present`), `settings_panel` (its widgets), `luxvelum_switch` (the
   off and on request of `ToggleKey` and the window, taken once per world frame by the hooks), `config`, `install_paths`
   (the client folder's `Logs`, `WTF` and `Data\Luxvelum`, the DLL's folder as fallback), `zone_halo` (the sun and moon
@@ -147,8 +147,7 @@ reverse-engineering evidence.
   and their late composite after an early one, the on-screen halo shadow, depth probe and depth-copy check), `vw_*`
   water (FFT, ripple step, depth copy, the shadows on it, the remembered surroundings, shading, the medium under water),
   `vr_*` weather (drops, wet ground, bolt, flash), `vl_lava` and `vp_grade` (colour grading). Among the includes,
-  `vf_pixel_noise` holds the pixel noise of the step
-  jitter and the display dither and `vf_world_shadow` the client's shadow maps.
+  `vf_pixel_noise` holds the pixel noise of the step jitter and the display dither and `vf_world_shadow` the client's shadow maps.
 - `tests/harness.cpp` — the offline D3D9 harness; `--scene harbour` renders a logged in-game frame, `--scene ripples`
   units wading through the basin. `tests/shaders/` holds a copy of the client's M2 fog shader for the transparent fog
   checks.

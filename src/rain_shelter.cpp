@@ -6,7 +6,7 @@
 namespace
 {
 constexpr unsigned kQueriesBetweenClockReads = 8;
-constexpr unsigned kAskedAgainPerFrame = 24;
+constexpr unsigned kAskedAgainPerFrame = 2;
 constexpr float kChangedTop = 0.02f;
 constexpr int kPoolNeighbours = 3;
 constexpr float kLevelGround = 0.10f;

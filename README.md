@@ -1404,7 +1404,8 @@ the client's, and so do its drops while the record's first number says black rai
 
 - **Roofs.** After each weather update `rain_shelter` asks the client for the highest surface over a yard of ground
   (`0x7ADE10`, cdecl: position, reach, height; terrain, buildings, liquid and the collision of models), nearest first,
-  for at most 0.4 ms a frame, and keeps 160 by 160 yd around the camera in a texture. The drops, the wet ground and the
+  for at most 0.4 ms a frame, and keeps 160 by 160 yd around the camera in a texture. A query took about 50 us in the
+  owner's client (test.22), so once all are known only two a frame are asked again. The drops, the wet ground and the
   flash read it: what lies more than about a yard under that height is sheltered. Beyond 78 yd nothing is known to be
   sheltered. Leaves of trees have no collision and keep nothing dry.
 - **Drops.** One vertex buffer of up to 50000 triangles falls through a box that moves with the camera; the vertex
