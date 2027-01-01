@@ -213,6 +213,7 @@ add_library(Luxvelum SHARED
     src/cost_probe.cpp
     src/world_constants.cpp
     src/water_sight.cpp
+    src/engine_footsteps.cpp
     src/engine_weather.cpp
     src/weather_effects.cpp
     src/weather_renderer.cpp

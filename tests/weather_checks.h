@@ -199,6 +199,18 @@ void CheckStepsFollowTheStride()
     Check(standing == stopped && moved == standing && jumping == moved && steps.Count() == jumping + 1 &&
               steps.AnyLive(seconds + 1.0) && !steps.AnyLive(seconds + 2.0),
           "standing, a teleport and a jump splash nothing, landing splashes once, and it is over soon");
+
+    const unsigned landed = steps.Count();
+    const float foot[3] = {62.1f, 0.3f, 0.2f};
+    steps.Footfall(OneWalker(0, 0, false).walkers[0].guid, foot, true, seconds, puddleFrom);
+    steps.Footfall(987654321u, foot, true, seconds, puddleFrom);
+    const PuddleStep heard = steps.Steps()[landed % kMostPuddleSteps];
+    const unsigned told = steps.Count();
+    walk(62.0f, 69.0f, 7.0f);
+    Check(told == landed + 1 && heard.position[0] == foot[0] && heard.position[1] == foot[1] && heard.drops == 0.0f &&
+              steps.Count() == told,
+          "a footfall of the client puts the ring under that foot, leaves the drops to the client's spray and replaces "
+          "the counted strides");
 }
 
 void CheckPuddlesKeepTheirPlace()
@@ -331,6 +343,12 @@ public:
         AddBox(m_scene, {kRoofNear, kRoofHalfWidth - 0.4f, kLandZ}, {kRoofFar, kRoofHalfWidth, kRoofUnderside},
                kUndersideColour);
         AddBox(m_scene, {34, -14, kLandZ}, {38, -9, 7}, kDeckColour);
+        m_client.UseScene(m_scene);
+    }
+
+    void Add(Vec3 low, Vec3 high, DWORD colour)
+    {
+        AddBox(m_scene, low, high, colour);
         m_client.UseScene(m_scene);
     }
 
@@ -607,6 +625,70 @@ void CheckPuddlesReflectTheSkyFromLowDown(Harness& h, const std::wstring& outDir
     Check(blue > 20000 && dry < blue / 100, "puddles seen from low down reflect the sky, not the ground behind them");
 }
 
+struct Rail
+{
+    float low;
+    float high;
+};
+
+constexpr Rail kRails[] = {{0.35f, 0.47f}, {0.85f, 0.97f}};
+constexpr float kRailThickness = 0.1f;
+constexpr float kRailPixelMargin = 1.5f;
+constexpr int kSeenReflected = 24;
+
+int RailBehindThePuddle(const WaterView& view, UINT x, UINT y, float railX)
+{
+    int inside = 0;
+    for (const float face : {railX, railX + kRailThickness})
+    for (const float margin : {-kRailPixelMargin, kRailPixelMargin})
+    {
+        const Vec3 ray = PixelRay(view, x + 0.5f, y + 0.5f + margin);
+        const float depth = ViewDepthOfPlane(view, ray, kLandZ);
+        const float ground = view.eye.x + ray.x * depth - kGameLikeWorldOffset.x;
+        const float risen = -ray.z * (face - ground) / ray.x;
+        for (const Rail& rail : kRails)
+            inside += risen > rail.low && risen < rail.high ? 1 : 0;
+    }
+    return inside == 4 ? 1 : inside == 0 ? 0 : -1;
+}
+
+void CheckPuddlesReflectAFenceWhole(Harness& h, const std::wstring& outDir)
+{
+    const Vec3 puddle = MiddleOfAPuddle();
+    const Vec3 eye = {puddle.x - 6.0f, puddle.y, kLandZ + 2.2f};
+    const float railX = puddle.x + 3.5f;
+    WeatherScene scene(h, eye, {puddle.x + 3.0f, puddle.y, kLandZ + 0.6f});
+    scene.Begin(&TopOfOpenLand, 1.0f, kFineRain, kSoakingFrames);
+    scene.Continue(0.0f, 0, 10);
+    scene.Draw({kWetGroundPass});
+    const Image open = scene.Draw({kWetGroundPass});
+    for (const Rail& rail : kRails)
+        scene.Add({railX, puddle.y - 20.0f, kLandZ + rail.low},
+                  {railX + kRailThickness, puddle.y + 20.0f, kLandZ + rail.high}, kUndersideColour);
+    const Image fenced = scene.Draw({kWetGroundPass});
+    SaveImage(outDir, L"weather-puddle-fence", fenced);
+    size_t counts[2][2] = {};
+    for (UINT y = 0; y < scene.View().world.Height; ++y)
+        for (UINT x = 0; x < scene.View().world.Width; ++x)
+        {
+            Vec3 land;
+            const unsigned char* before = open.At(x, y);
+            if (!LandAt(scene.View(), x, y, land) || land.x > railX - 0.5f || before[0] <= before[1] + kSeenReflected)
+                continue;
+            const int expected = RailBehindThePuddle(scene.View(), x, y, railX);
+            if (expected >= 0)
+            {
+                const DWORD sky = D3DCOLOR_XRGB(before[2], before[1], before[0]);
+                ++counts[expected][NearColour(fenced.At(x, y), sky, 6) ? 0 : 1];
+            }
+        }
+    std::printf("     of the puddle's pixels %zu show the rails as they should and %zu miss them; %zu show the sky "
+                "between them and %zu a rail that is not there\n",
+                counts[1][1], counts[1][0], counts[0][0], counts[0][1]);
+    Check(counts[1][1] > 800 && counts[1][0] * 50 < counts[1][1] && counts[0][1] * 50 < counts[0][0],
+          "a puddle reflects the thin rails of a fence whole and once, with the sky between them");
+}
+
 void CheckLightningLightsTheSkyAndTheLand(Harness& h, const std::wstring& outDir)
 {
     WeatherScene scene(h, {0, 0, 3.2f}, {20, 0, 3.0f});
@@ -695,6 +777,7 @@ void CheckWeatherPasses(Harness& h, const std::wstring& outDir)
     CheckPuddlesHaveNoStraightEdges(h, outDir);
     CheckStepsSplashInPuddles(h, outDir);
     CheckPuddlesReflectTheSkyFromLowDown(h, outDir);
+    CheckPuddlesReflectAFenceWhole(h, outDir);
     CheckLightningLightsTheSkyAndTheLand(h, outDir);
     CheckWeatherKeepsTheClientsState(h);
     vf_test_weather_reset();

@@ -9,6 +9,7 @@
 #include "draw_order_survey.h"
 #include "engine.h"
 #include "engine_mirror.h"
+#include "engine_footsteps.h"
 #include "engine_weather.h"
 #include "mirror_clipping.h"
 #include "mirror_culling.h"
@@ -1562,6 +1563,35 @@ void OnWeatherUpdated()
     }
 }
 
+bool FootInPuddle(const float* foot)
+{
+    if (!WeatherEffectsRun() || !g_weather.effects.HasPuddles(GlobalConfig().Get()))
+        return false;
+    __try
+    {
+        return g_weather.effects.PuddleUnder(foot) >= kShallowestPuddle;
+    }
+    __except (WeatherGuardFilter(GetExceptionCode(), "puddle under a foot"))
+    {
+        g_weather.failed = true;
+        return false;
+    }
+}
+
+void OnFootfall(uint64_t guid, const float* foot, bool sprayed)
+{
+    if (!WeatherEffectsRun() || !g_weather.effects.HasPuddles(GlobalConfig().Get()))
+        return;
+    __try
+    {
+        g_weather.effects.Footfall(guid, foot, sprayed);
+    }
+    __except (WeatherGuardFilter(GetExceptionCode(), "footfall"))
+    {
+        g_weather.failed = true;
+    }
+}
+
 void LogTheWeather(FogDevice* device)
 {
     const DWORD now = GetTickCount();
@@ -1573,10 +1603,11 @@ void LogTheWeather(FogDevice* device)
     char gpu[224];
     DescribeWeatherGpuTimes(device, gpu, sizeof(gpu));
     VF_LOG_INFO("weather %u: rain %.2f, ground %.2f wet, roofs known %.0f%%; %u frames, ground drawn wet in %u, "
-                "splashes in %u, %u steps in puddles, %u lightning strikes; %.1f heights a frame in %.2f ms; %s",
+                "splashes in %u, %u steps in puddles (%u footfalls of the client, %u with its spray), "
+                "%u lightning strikes; %.1f heights a frame in %.2f ms; %s",
                 g_weather.effects.Weather(), g_weather.effects.Intensity(), g_weather.effects.Wetness(),
                 100.0f * g_weather.effects.Shelter().KnownShare(), s.frames, s.wetFrames, s.splashFrames,
-                g_weather.effects.Steps().Count(), s.strikes,
+                g_weather.effects.Steps().Count(), s.wetFootfalls, s.sprays, s.strikes,
                 s.queries / frames, 1000.0 * s.querySeconds / frames, gpu);
 }
 
@@ -2960,6 +2991,15 @@ void InstallWeatherEffectHooks()
     }
     engine::ListenToTheWeather({&OnWeatherUpdated, &OnWeatherDrawn});
     VF_LOG_INFO("weather hooks installed at 0x%08X", static_cast<unsigned>(kWeatherSites[0].site));
+    if (!engine::FootstepLayoutMatches() || !SitesHoldTheClientCalls(kFootstepSites, "footsteps in puddles") ||
+        !PatchCallSites(kFootstepSites))
+    {
+        VF_LOG_ERROR("footstep hooks not installed: the client's footsteps differ from the 12340 client; steps in "
+                     "puddles sound dry");
+        return;
+    }
+    engine::ListenToTheFootsteps({&FootInPuddle, &OnFootfall});
+    VF_LOG_INFO("footstep hooks installed at 0x%08X", static_cast<unsigned>(kFootstepSites[0].site));
 }
 
 bool InstallTransparentFogHooks()

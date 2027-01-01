@@ -482,6 +482,8 @@ bool WeatherRenderer::DrawSplashes(IDirect3DDevice9* dev, const FrameInputs& in,
     float place[kMostPuddleSteps][4];
     float way[kMostPuddleSteps][4];
     StepsAround(in, steps, now, place, way);
+    for (size_t i = 0; i < kMostPuddleSteps; ++i)
+        way[i][2] *= steps.Steps()[i].drops;
     client.KeepOnlyTheFirstTarget();
     SetDrawState(dev, in.viewport, true);
     Blend(dev, D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA);

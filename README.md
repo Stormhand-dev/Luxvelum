@@ -1431,6 +1431,20 @@ owner found the client's finer and more natural.
   coordinates in the thousands the order in which a GPU rounds the products gave a corner two values in neighbouring
   cells, which cut the puddles along straight lines (owner's screenshots near Goldshire, 2026-12-31). The hash left for
   the rings of raindrops works with whole numbers under 2^24.
+- **Reflections.** A mirrored ray is followed across the screen pixel by pixel (up to 95 steps, longer ones only when
+  its path is longer) instead of in 14 growing strides: those jumped over fences and grass and took whatever stood up
+  to 1.5 yd plus a stride in front of the ray, which drew teeth and bands (owner's screenshots of test.26, 2027-01-01).
+  Each time the ray passes behind something the crossing is halved six times, and it counts only if the ray is then as
+  near to the surface as one pixel of both allows. The low ground ahead is told by the height of the land between four
+  cells, not by one cell of a yard. What no ray finds is taken from the far picture in that direction (18 to 45 yd and
+  beyond), or from the edge of the screen nearest to it, blurred, and only then from the sky's colours.
+- **Footsteps.** `engine_footsteps` patches five calls. `0x7472F5` calls the footstep sound `0x4CF170` (cdecl: footstep
+  id, foot, terrain, splash, loud, unit) with the answer of `0x71A030`, whether the foot is in liquid; a foot in a
+  puddle answers yes too, so the client plays the splash sound of that creature and terrain
+  (`FootstepTerrainLookup.dbc`). `0x7326F5` and `0x732A07` call the footfall `0x723A50` (thiscall: foot, left), which
+  asks for the unit's liquid at `0x723BF9` (`0x77F1E0`) and its flags at `0x723C18` (`0x77F220`); for a foot in a
+  puddle both answer with shallow water at the height of the ground, so the client draws its own water spray. The same
+  footfalls then place the rings; the counted strides below serve units whose models tell none, and landings.
 - **Steps.** `puddle_steps` follows the units within 30 yd of the camera (`CaptureWalkers`, the object list the ripples
   read) by the distance they cover, a stride of 1.1 to 2.3 yd by speed and size, and lands their jumps. A step on a
   puddle spreads a ring on it for 1.4 s and throws 44 drops up, for the last 16 steps.
@@ -2332,7 +2346,7 @@ from Classic.
 - Ripples are harness-checked only; walkers (2.5 yd/s) push a mound rather than a V, and every unit is stamped round.
 - The ripple step, texel, window, footprint, fades, splash and contact limits are choices, not recovered values.
 - The sprite hold is global: units past the 32 nearest, the 41 yd window or the modern water get no wake at all.
-- The client's footstep spray (`0x723A50`) is not hooked, and small boats and rafts make no ripples; ships do.
+- Small boats and rafts make no ripples; ships do.
 - The zone lights' edges follow the modern client's rule, `(depth + 50)/100` clamped to 0..1 with the depth signed
   inward from the outline and the height range, eased; up to v1.5.2 they faded in over the 100 yd inside.
 

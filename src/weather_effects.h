@@ -13,6 +13,8 @@ struct WeatherEffectsStats
     unsigned frames = 0;
     unsigned wetFrames = 0;
     unsigned splashFrames = 0;
+    unsigned wetFootfalls = 0;
+    unsigned sprays = 0;
     unsigned strikes = 0;
     unsigned queries = 0;
     double querySeconds = 0.0;
@@ -24,6 +26,8 @@ public:
     void Advance(double seconds, int map, const float* camera, float rain, uint32_t weather, const Config& cfg,
                  const SurfaceQuery& query);
     void Walk(const WalkerFrame& walkers);
+    float PuddleUnder(const float* foot) const;
+    void Footfall(uint64_t guid, const float* foot, bool sprayed);
     void Stop();
 
     bool WetsTheGround(const Config& cfg) const;

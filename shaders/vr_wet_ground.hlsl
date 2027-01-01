@@ -28,14 +28,24 @@ static const float kRingStart = 0.1;
 static const float kRingSpeed = 1.2;
 static const float kRingSteepness = 0.55;
 static const float kHashCells = 289;
-static const int kTraceSteps = 14;
-static const float kFirstTraceStep = 0.25;
-static const float kTraceGrowth = 1.45;
-static const float kTraceThickness = 1.5;
-static const float kGroundThickness = 0.6;
+static const int kTraceSteps = 96;
+static const float kTraceReach = 60;
+static const float kNearestTraced = 0.3;
+static const float kTraceThickness = 0.35;
+static const float kTraceContact = 0.05;
+static const float kSteepestPerPixel = 3;
+static const float kTraceContactPerYard = 0.006;
+static const float kNothingThere = 100000;
+static const float kLeastAhead = 0.05;
+static const float kNearestFarScene = 18;
+static const float kFullyFarScene = 45;
+static const float kFarBlurPixels = 24;
+static const float kLevelWithTheGround = 0.15;
+static const float kClearOfTheGround = 0.35;
 static const float kLowGround = 0.3;
 static const float kLowGroundPerYard = 0.12;
-static const int kTraceRefinements = 4;
+static const float kGroundRises = 1.5;
+static const int kTraceRefinements = 6;
 
 float3 ViewPositionAt(float2 pixel)
 {
@@ -126,58 +136,172 @@ float2 PixelOfView(float3 position)
     return NdcToPixel(position.xy / position.z * ViewToNdcScale() + ViewToNdcOffset());
 }
 
-float BehindTheScene(float3 position)
+float SceneViewZ(float2 pixel)
 {
-    float depth = SampleDepth(sDepth, PixelOfView(position));
-    return BeyondFarClip(depth) ? -1 : position.z - ViewZAtDepth(depth);
+    float depth = SampleDepth(sDepth, pixel);
+    return BeyondFarClip(depth) ? kNothingThere : ViewZAtDepth(depth);
 }
 
-bool OnTheGroundAhead(float3 from, float2 pixel)
+float3 SceneColour(float2 pixel)
 {
-    float3 seen = ViewToWorldDirection(ViewPositionAt(pixel));
-    float3 start = ViewToWorldDirection(from);
+    return tex2Dlod(sScene, float4((floor(pixel) + 0.5) * DepthTexelSize(), 0, 0)).rgb;
+}
+
+float HighAbove(float3 start, float3 seen)
+{
     float low = kLowGround + kLowGroundPerYard * length(seen.xy - start.xy);
-    float top = ShelterTexel(floor(cShelter.xy + seen.xy)).x;
-    return seen.z - start.z < low && abs(seen.z + cShelter.z - top) < kGroundThickness;
+    return smoothstep(low, low * kGroundRises, seen.z - start.z);
+}
+
+float3 WorldPlace(float2 pixel, float viewZ)
+{
+    return ViewToWorldDirection(ViewRayAtUnitDepth(pixel) * viewZ);
+}
+
+float NotTheGroundAhead(float3 from, float2 pixel, float viewZ)
+{
+    float3 seen = WorldPlace(pixel, viewZ);
+    ShelterCorners shelter = ShelterAround(seen.xy);
+    float above = abs(seen.z + cShelter.z - dot(shelter.top, shelter.weights));
+    return max(HighAbove(ViewToWorldDirection(from), seen), smoothstep(kLevelWithTheGround, kClearOfTheGround, above));
+}
+
+struct Trace
+{
+    float2 start;
+    float2 along;
+    float nearness;
+    float nearnessAlong;
+};
+
+float2 TracePixel(Trace trace, float share)
+{
+    return trace.start + trace.along * share;
+}
+
+float TraceViewZ(Trace trace, float share)
+{
+    return 1 / (trace.nearness + trace.nearnessAlong * share);
+}
+
+float ShareInsideTheView(float2 start, float2 along)
+{
+    float2 first = ViewportOrigin() + 1;
+    float2 last = ViewportOrigin() + ViewportSize() - 1;
+    float2 wall = along > 0 ? last : first;
+    float2 share = (wall - start) / (abs(along) > 1e-4 ? along : 1e-4);
+    return saturate(min(share.x > 0 ? share.x : 1, share.y > 0 ? share.y : 1));
+}
+
+Trace TraceFrom(float3 from, float3 direction)
+{
+    float reach = direction.z < 0 ? min(kTraceReach, (from.z - kNearestTraced) / -direction.z) : kTraceReach;
+    float3 end = from + direction * max(reach, 0.01);
+    Trace trace;
+    trace.start = PixelOfView(from);
+    trace.along = PixelOfView(end) - trace.start;
+    trace.nearness = 1 / from.z;
+    trace.nearnessAlong = 1 / end.z - trace.nearness;
+    float share = ShareInsideTheView(trace.start, trace.along);
+    trace.along *= share;
+    trace.nearnessAlong *= share;
+    return trace;
+}
+
+float2 RefinedShares(Trace trace, float before, float after)
+{
+    for (int i = 0; i < kTraceRefinements; ++i)
+    {
+        float middle = 0.5 * (before + after);
+        bool behindIt = TraceViewZ(trace, middle) > SceneViewZ(TracePixel(trace, middle));
+        after = behindIt ? middle : after;
+        before = behindIt ? before : middle;
+    }
+    return float2(before, after);
+}
+
+float SceneDepthPerPixel(float2 pixel, float2 along, float sceneZ)
+{
+    float2 next = along / max(length(along), 1e-3) * 1.5;
+    return min(abs(SceneViewZ(pixel + next) - sceneZ), abs(SceneViewZ(pixel - next) - sceneZ));
 }
 
 float4 SceneTowards(float3 from, float3 direction)
 {
+    Trace trace = TraceFrom(from, direction);
+    float pixels = length(trace.along);
+    float stride = 1 / clamp(pixels, 1, kTraceSteps - 1);
     float before = 0;
-    float reach = kFirstTraceStep;
-    float hit = 0;
+    float beforeZ = from.z;
+    float beforeSceneZ = from.z;
+    bool wasBehind = false;
+    float4 found = 0;
     [loop] for (int i = 0; i < kTraceSteps; ++i)
     {
-        float3 at = from + direction * reach;
-        [branch] if (at.z < 0.3)
+        float share = before + stride;
+        [branch] if (share > 1)
             break;
-        float2 pixel = PixelOfView(at);
-        [branch] if (OutsideViewport(pixel))
-            break;
-        float behind = BehindTheScene(at);
-        [branch] if (behind > 0 && behind < kTraceThickness + (reach - before))
+        float viewZ = TraceViewZ(trace, share);
+        float2 pixel = TracePixel(trace, share);
+        float sceneZ = SceneViewZ(pixel);
+        bool isBehind = viewZ > sceneZ;
+        float thickness = sceneZ - beforeSceneZ > kTraceThickness ? kTraceThickness + abs(viewZ - beforeZ) : 0;
+        beforeZ = viewZ;
+        beforeSceneZ = sceneZ;
+        [branch] if (isBehind && !wasBehind)
         {
-            hit = OnTheGroundAhead(from, pixel) ? 0 : 1;
-            [branch] if (hit > 0)
-                break;
+            float2 shares = RefinedShares(trace, before, share);
+            pixel = TracePixel(trace, shares.y);
+            sceneZ = SceneViewZ(pixel);
+            viewZ = TraceViewZ(trace, shares.y);
+            thickness = kTraceContact + kTraceContactPerYard * viewZ +
+                        2 * abs(viewZ - TraceViewZ(trace, shares.x)) +
+                        abs(viewZ - TraceViewZ(trace, shares.y - 1 / max(pixels, 1))) +
+                        min(SceneDepthPerPixel(pixel, trace.along, sceneZ), kSteepestPerPixel);
         }
-        before = reach;
-        reach *= kTraceGrowth;
+        [branch] if (isBehind && viewZ - sceneZ < thickness)
+        {
+            float seen = NotTheGroundAhead(from, pixel, sceneZ);
+            [branch] if (seen > 0)
+            {
+                found = float4(SceneColour(pixel), seen);
+                break;
+            }
+        }
+        wasBehind = isBehind;
+        before = share;
     }
-    [branch] if (hit <= 0)
+    return found;
+}
+
+float4 FarSceneTowards(float3 from, float3 direction)
+{
+    [branch] if (direction.z < kLeastAhead)
         return 0;
-    float after = reach;
-    for (int j = 0; j < kTraceRefinements; ++j)
+    float2 wanted = PixelOfView(direction);
+    float2 first = ViewportOrigin() + kFarBlurPixels;
+    float2 last = ViewportOrigin() + ViewportSize() - kFarBlurPixels;
+    float2 pixel = clamp(wanted, first, last);
+    float outside = length(wanted - pixel) / ViewportSize().y;
+    float spread = kFarBlurPixels * (0.1 + saturate(outside * 4));
+    float4 sum = 0;
+    for (int i = -2; i <= 2; ++i)
     {
-        float middle = 0.5 * (before + after);
-        bool behindIt = BehindTheScene(from + direction * middle) > 0;
-        after = behindIt ? middle : after;
-        before = behindIt ? before : middle;
+        float2 tap = pixel + float2(i * 0.5 * spread, 0);
+        float viewZ = SceneViewZ(tap);
+        float far = smoothstep(kNearestFarScene, kFullyFarScene, viewZ) *
+                    HighAbove(ViewToWorldDirection(from), WorldPlace(tap, viewZ));
+        sum += float4(SceneColour(tap) * far, far);
     }
-    float2 pixel = PixelOfView(from + direction * after);
-    float2 edge = abs(PixelToNdc(pixel));
-    float fade = saturate((1 - max(edge.x, edge.y)) * 8);
-    return float4(tex2Dlod(sScene, float4(pixel * DepthTexelSize(), 0, 0)).rgb, fade);
+    return float4(sum.rgb / max(sum.a, 1e-3), sum.a / 5 * (1 - smoothstep(0.5, 1.2, outside)));
+}
+
+float3 Reflected(float3 from, float3 worldDirection)
+{
+    float3 direction = mul(worldDirection, (float3x3)cWorldToView);
+    float4 near = SceneTowards(from, direction);
+    float4 far = FarSceneTowards(from, direction);
+    return lerp(lerp(SkyTowards(worldDirection), far.rgb, far.a), near.rgb, near.a);
 }
 
 float4 main(float2 vpos : VPOS) : COLOR
@@ -218,10 +342,7 @@ float4 main(float2 vpos : VPOS) : COLOR
     mirrored.z = max(mirrored.z, 0.02);
     float3 reflected = SkyTowards(mirrored);
     [branch] if (puddle > 0.02 && cWet.z > 0)
-    {
-        float4 seen = SceneTowards(view, mul(mirrored, (float3x3)cWorldToView));
-        reflected = lerp(reflected, seen.rgb, seen.a);
-    }
+        reflected = Reflected(view, mirrored);
     float glint = pow(saturate(dot(mirrored, cToLight.xyz)), kGlintSharpness) * cToLight.w * (1 - cSkyTop.w);
     reflected += cLight.rgb * glint;
     float gloss = wet * smoothstep(0.35, 0.9, normal.z) * kWetGloss;

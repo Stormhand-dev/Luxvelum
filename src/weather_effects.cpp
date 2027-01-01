@@ -53,11 +53,22 @@ void WeatherEffects::Advance(double seconds, int map, const float* camera, float
 
 void WeatherEffects::Walk(const WalkerFrame& walkers)
 {
-    m_steps.Follow(walkers, m_seconds, [this](const float* foot) {
-        float top = 0.0f;
-        const bool onTheGround = m_shelter.TopAt(foot[0], foot[1], top) && std::fabs(foot[2] - top) < kFootOnTheGround;
-        return onTheGround ? m_shelter.PuddleAt(foot[0], foot[1], m_wetness.Now()) : 0.0f;
-    });
+    m_steps.Follow(walkers, m_seconds, [this](const float* foot) { return PuddleUnder(foot); });
+}
+
+float WeatherEffects::PuddleUnder(const float* foot) const
+{
+    float top = 0.0f;
+    const bool onTheGround = m_shelter.TopAt(foot[0], foot[1], top) && std::fabs(foot[2] - top) < kFootOnTheGround;
+    return onTheGround ? m_shelter.PuddleAt(foot[0], foot[1], m_wetness.Now()) : 0.0f;
+}
+
+void WeatherEffects::Footfall(uint64_t guid, const float* foot, bool sprayed)
+{
+    const unsigned before = m_steps.Count();
+    m_steps.Footfall(guid, foot, sprayed, m_seconds, [this](const float* place) { return PuddleUnder(place); });
+    m_stats.wetFootfalls += m_steps.Count() - before;
+    m_stats.sprays += sprayed ? 1 : 0;
 }
 
 void WeatherEffects::Stop()
