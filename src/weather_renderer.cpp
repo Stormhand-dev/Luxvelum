@@ -9,6 +9,7 @@
 #include "ps_flash.h"
 #include "ps_splash.h"
 #include "ps_wet_ground.h"
+#include "ps_wet_surroundings.h"
 #include "vs_bolt.h"
 #include "vs_fullscreen.h"
 #include "vs_splash.h"
@@ -41,6 +42,9 @@ constexpr float kBoltBrightness = 1.6f;
 constexpr float kBoltHeightInFlash = 0.8f;
 constexpr float kBehindEverything = 0.9998f;
 constexpr float kMoonGlint = 0.35f;
+constexpr UINT kSurroundingsWidth = 2048;
+constexpr DWORD kEveryChannel = kColourChannels | D3DCOLORWRITEENABLE_ALPHA;
+constexpr float kLeastHeightOverGround = 0.5f;
 constexpr int kSkyTop = 0;
 constexpr int kSkyMiddle = 1;
 
@@ -255,6 +259,8 @@ void WeatherRenderer::ReleaseDefaultPool()
     m_sceneCopyDesc = {};
     SafeRelease(m_state);
     m_wetGroundTimer.Release();
+    m_surroundingsTimer.Release();
+    m_surroundings.Release();
 }
 
 void WeatherRenderer::ReleaseAll()
@@ -264,6 +270,7 @@ void WeatherRenderer::ReleaseAll()
     SafeRelease(m_splashVertices);
     SafeRelease(m_boltVertices);
     SafeRelease(m_wetGround);
+    SafeRelease(m_surroundingsShader);
     SafeRelease(m_splash);
     SafeRelease(m_bolt);
     SafeRelease(m_flash);
@@ -308,6 +315,7 @@ bool WeatherRenderer::EnsureShaders(IDirect3DDevice9* dev)
         dev->CreateVertexShader(code(g_vs_splash), &m_splashVertices),
         dev->CreateVertexShader(code(g_vs_bolt), &m_boltVertices),
         dev->CreatePixelShader(code(g_ps_wet_ground), &m_wetGround),
+        dev->CreatePixelShader(code(g_ps_wet_surroundings), &m_surroundingsShader),
         dev->CreatePixelShader(code(g_ps_splash), &m_splash),
         dev->CreatePixelShader(code(g_ps_bolt), &m_bolt),
         dev->CreatePixelShader(code(g_ps_flash), &m_flash),
@@ -438,11 +446,12 @@ bool WeatherRenderer::DrawWetGround(IDirect3DDevice9* dev, const SceneDepth& dep
         const Colour horizon = FromArgb(in.fogColor);
         const Colour light = FromArgb(in.directColor);
         const float glint = in.lightIsMoon ? kMoonGlint : 1.0f;
+        IDirect3DTexture9* const remembered = m_surroundings.MapFor(in.mapId, in.camPos, look.now);
         float rows[11][4] = {
             {},
             {look.wetness, look.puddles, copied ? 1.0f : 0.0f, look.seconds},
             {top.r, top.g, top.b, look.ripples},
-            {middle.r, middle.g, middle.b, 0.0f},
+            {middle.r, middle.g, middle.b, remembered ? 1.0f : 0.0f},
             {horizon.r, horizon.g, horizon.b, 0.0f},
             {in.toLight[0], in.toLight[1], in.toLight[2], glint},
             {light.r, light.g, light.b, 0.0f},
@@ -456,11 +465,63 @@ bool WeatherRenderer::DrawWetGround(IDirect3DDevice9* dev, const SceneDepth& dep
         SampleFrom(dev, 0, depth.texture, D3DTADDRESS_CLAMP, D3DTEXF_POINT);
         BindShelter(dev, 1);
         SampleFrom(dev, 2, copied ? m_sceneCopy : nullptr, D3DTADDRESS_CLAMP, D3DTEXF_LINEAR);
+        SampleFrom(dev, 3, remembered, D3DTADDRESS_WRAP, D3DTEXF_LINEAR);
+        dev->SetSamplerState(3, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
         DrawFullscreenTriangle(dev);
     }
     if (timed)
         m_wetGroundTimer.End();
     return depthReady || Skip("the depth could not be copied");
+}
+
+bool WeatherRenderer::RememberSurroundings(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in,
+                                           double now)
+{
+    m_surroundingsRest = !m_surroundingsRest && m_surroundings.MapFor(in.mapId, in.camPos, now);
+    if (m_surroundingsRest)
+        return true;
+    D3DSURFACE_DESC depthDesc = {};
+    float common[9][4];
+    if (!depth.texture || FAILED(depth.texture->GetLevelDesc(0, &depthDesc)) || !EnsureShaders(dev) ||
+        !BuildWorldConstants(in, depthDesc, kFarthestWeather, common))
+        return Skip("no depth for the surroundings");
+    ClientState client(dev, m_state);
+    if (!client.Held() || !m_surroundings.Prepare(dev, kSurroundingsWidth))
+        return Skip("no room for the surroundings");
+    const bool timed = m_surroundingsTimer.Prepare(dev);
+    if (timed)
+        m_surroundingsTimer.Begin(dev);
+    D3DSURFACE_DESC target = {};
+    client.Target()->GetDesc(&target);
+    IDirect3DSurface9* copy = nullptr;
+    const bool copied = EnsureSceneCopy(dev, target) && SUCCEEDED(m_sceneCopy->GetSurfaceLevel(0, &copy)) &&
+                        SUCCEEDED(dev->StretchRect(client.Target(), nullptr, copy, nullptr, D3DTEXF_NONE));
+    SafeRelease(copy);
+    if (copied)
+    {
+        client.KeepOnlyTheFirstTarget();
+        dev->SetDepthStencilSurface(nullptr);
+        SetDrawState(dev, in.viewport, false);
+        dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+        dev->SetRenderState(D3DRS_COLORWRITEENABLE, kEveryChannel);
+        dev->SetVertexShader(m_fullscreen);
+        dev->SetVertexDeclaration(m_fullscreenLayout);
+        dev->SetPixelShaderConstantF(0, &common[0][0], 9);
+        float followed[4] = {};
+        for (int axis = 0; axis < 3; ++axis)
+            followed[axis] = in.cameraFocus[axis] - in.camPos[axis];
+        followed[3] = std::max(-followed[2], kLeastHeightOverGround);
+        dev->SetPixelShaderConstantF(9, followed, 1);
+        dev->SetPixelShaderConstantF(16, in.cameraRelativeView, 4);
+        SampleFrom(dev, 0, depth.texture, D3DTADDRESS_CLAMP, D3DTEXF_POINT);
+        SampleFrom(dev, 1, m_sceneCopy, D3DTADDRESS_CLAMP, D3DTEXF_LINEAR);
+        SampleFrom(dev, 2, nullptr, D3DTADDRESS_CLAMP, D3DTEXF_POINT);
+        m_surroundings.Remember(dev, m_surroundingsShader, in.mapId, in.camPos, now);
+    }
+    if (timed)
+        m_surroundingsTimer.End();
+    return copied || Skip("the picture could not be copied");
 }
 
 bool WeatherRenderer::DrawSplashes(IDirect3DDevice9* dev, const FrameInputs& in, const PuddleSteps& steps, double now)

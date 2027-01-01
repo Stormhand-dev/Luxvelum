@@ -193,6 +193,7 @@ public:
     bool Grade(const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass, const char** skip);
     bool GradeBackBuffer(const float* curve, const GradingPass& pass, const char** skip);
     bool DrawWetGround(const FrameInputs& in, const WaterInputs& sky, WeatherEffects& effects, const Config& cfg);
+    bool RememberForPuddles(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
     bool DrawSplashes(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
     bool DrawLightning(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
     WeatherRenderer& Weather() { return m_weather; }
@@ -1503,6 +1504,12 @@ bool FogDevice::DrawWetGround(const FrameInputs& in, const WaterInputs& sky, Wea
            m_weather.DrawWetGround(m_real, Depth(), in, sky, effects.Ground(cfg));
 }
 
+bool FogDevice::RememberForPuddles(const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
+{
+    return FogActive() && effects.HasPuddles(cfg) &&
+           m_weather.RememberSurroundings(m_real, Depth(), in, effects.Seconds());
+}
+
 bool FogDevice::DrawSplashes(const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
 {
     return cfg.puddles > 0.0f && m_weather.DrawSplashes(m_real, in, effects.Steps(), effects.Seconds());
@@ -1890,6 +1897,11 @@ bool DrawWetGround(FogDevice* device, const FrameInputs& in, const WaterInputs& 
     return device && device->DrawWetGround(in, sky, effects, cfg);
 }
 
+bool RememberForPuddles(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
+{
+    return device && device->RememberForPuddles(in, effects, cfg);
+}
+
 bool DrawPuddleSplashes(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
 {
     return device && device->DrawSplashes(in, effects, cfg);
@@ -1903,11 +1915,13 @@ bool DrawLightningStrike(FogDevice* device, const FrameInputs& in, WeatherEffect
 void DescribeWeatherGpuTimes(FogDevice* device, char* text, size_t size)
 {
     char ground[96] = "";
+    char surroundings[112] = "";
     if (device)
     {
         DescribeGpuTime(device->Weather().WetGroundTimer(), device->Real(), ground, sizeof(ground));
+        DescribeGpuTime(device->Weather().SurroundingsTimer(), device->Real(), surroundings, sizeof(surroundings));
     }
-    std::snprintf(text, size, "%s", ground);
+    std::snprintf(text, size, "%s, %s", ground, surroundings);
 }
 
 bool GradeWorld(FogDevice* device, const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass,

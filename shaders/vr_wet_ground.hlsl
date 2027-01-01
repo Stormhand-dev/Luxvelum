@@ -4,6 +4,7 @@
 
 sampler2D sDepth : register(s0);
 sampler2D sScene : register(s2);
+sampler2D sRemembered : register(s3);
 float4 cWet : register(c10);
 float4 cSkyTop : register(c11);
 float4 cSkyMiddle : register(c12);
@@ -29,17 +30,23 @@ static const float kRingSpeed = 1.2;
 static const float kRingSteepness = 0.55;
 static const float kHashCells = 289;
 static const int kTraceSteps = 96;
-static const float kTraceReach = 60;
+static const float kTraceReach = 120;
 static const float kNearestTraced = 0.3;
 static const float kTraceThickness = 0.35;
 static const float kTraceContact = 0.05;
 static const float kSteepestPerPixel = 3;
 static const float kTraceContactPerYard = 0.006;
 static const float kNothingThere = 100000;
-static const float kLeastAhead = 0.05;
-static const float kNearestFarScene = 18;
-static const float kFullyFarScene = 45;
-static const float kFarBlurPixels = 24;
+static const float kEdgeShare = 0.08;
+static const float kTurn = 6.2831853;
+static const float kLowestRow = 0.1;
+static const int kRowsBelow = 7;
+static const int kRowsAbove = 5;
+static const float kRowStep = 0.09;
+static const float kApartPerRow = 0.0015;
+static const float kGuessedSky = 0.3;
+static const float kGuessedMirror = 0.5;
+static const float kFaintestMirror = 0.012;
 static const float kLevelWithTheGround = 0.15;
 static const float kClearOfTheGround = 0.35;
 static const float kLowGround = 0.3;
@@ -226,6 +233,13 @@ float SceneDepthPerPixel(float2 pixel, float2 along, float sceneZ)
     return min(abs(SceneViewZ(pixel + next) - sceneZ), abs(SceneViewZ(pixel - next) - sceneZ));
 }
 
+float NotAtTheEdge(float2 pixel)
+{
+    float2 fromFirst = pixel - ViewportOrigin();
+    float2 fromLast = ViewportOrigin() + ViewportSize() - pixel;
+    return saturate(min(min(fromFirst.x, fromLast.x), fromFirst.y) / (kEdgeShare * ViewportSize().y));
+}
+
 float4 SceneTowards(float3 from, float3 direction)
 {
     Trace trace = TraceFrom(from, direction);
@@ -264,7 +278,7 @@ float4 SceneTowards(float3 from, float3 direction)
             float seen = NotTheGroundAhead(from, pixel, sceneZ);
             [branch] if (seen > 0)
             {
-                found = float4(SceneColour(pixel), seen);
+                found = float4(SceneColour(pixel), seen * NotAtTheEdge(pixel));
                 break;
             }
         }
@@ -274,34 +288,35 @@ float4 SceneTowards(float3 from, float3 direction)
     return found;
 }
 
-float4 FarSceneTowards(float3 from, float3 direction)
+float4 RememberedRow(float column, float row, float apart)
 {
-    [branch] if (direction.z < kLeastAhead)
-        return 0;
-    float2 wanted = PixelOfView(direction);
-    float2 first = ViewportOrigin() + kFarBlurPixels;
-    float2 last = ViewportOrigin() + ViewportSize() - kFarBlurPixels;
-    float2 pixel = clamp(wanted, first, last);
-    float outside = length(wanted - pixel) / ViewportSize().y;
-    float spread = kFarBlurPixels * (0.1 + saturate(outside * 4));
-    float4 sum = 0;
-    for (int i = -2; i <= 2; ++i)
-    {
-        float2 tap = pixel + float2(i * 0.5 * spread, 0);
-        float viewZ = SceneViewZ(tap);
-        float far = smoothstep(kNearestFarScene, kFullyFarScene, viewZ) *
-                    HighAbove(ViewToWorldDirection(from), WorldPlace(tap, viewZ));
-        sum += float4(SceneColour(tap) * far, far);
-    }
-    return float4(sum.rgb / max(sum.a, 1e-3), sum.a / 5 * (1 - smoothstep(0.5, 1.2, outside)));
+    return 0.5 * (tex2Dlod(sRemembered, float4(column - apart, row, 0, 0)) +
+                  tex2Dlod(sRemembered, float4(column + apart, row, 0, 0)));
 }
 
-float3 Reflected(float3 from, float3 worldDirection)
+float4 RememberedTowards(float3 direction)
 {
-    float3 direction = mul(worldDirection, (float3x3)cWorldToView);
-    float4 near = SceneTowards(from, direction);
-    float4 far = FarSceneTowards(from, direction);
-    return lerp(lerp(SkyTowards(worldDirection), far.rgb, far.a), near.rgb, near.a);
+    float column = atan2(direction.y, direction.x) / kTurn;
+    float row = clamp(sqrt(saturate(direction.z)), kLowestRow, 1);
+    float4 sum = 0;
+    for (int i = 0; i < kRowsBelow; ++i)
+        sum += (1 - sum.a) * RememberedRow(column, lerp(row, kLowestRow, i / (kRowsBelow - 1.0)), i * kApartPerRow);
+    for (int j = 1; j <= kRowsAbove; ++j)
+        sum += (1 - sum.a) * RememberedRow(column, min(row + j * kRowStep, 1), j * kApartPerRow);
+    return sum;
+}
+
+float4 Reflected(float3 from, float3 worldDirection)
+{
+    float4 near = SceneTowards(from, mul(worldDirection, (float3x3)cWorldToView));
+    [branch] if (near.a >= 1)
+        return near;
+    float4 far = 0;
+    [branch] if (cSkyMiddle.w > 0)
+        far = RememberedTowards(worldDirection);
+    float3 guessed = lerp(cSkyHorizon.rgb, SkyTowards(worldDirection), kGuessedSky);
+    float3 around = far.rgb + (1 - far.a) * guessed;
+    return float4(lerp(around, near.rgb, near.a), max(near.a, far.a));
 }
 
 float4 main(float2 vpos : VPOS) : COLOR
@@ -323,7 +338,9 @@ float4 main(float2 vpos : VPOS) : COLOR
     float2 place = fromCamera.xy + CameraPositionWorld().xy;
     float ground = dot(shelter.top, shelter.weights);
     float onGround = saturate(1 - (abs(height - ground) - kPuddleOnGround) * 4);
-    float3 puddles = PuddlesAround(outside.xy);
+    float3 puddles = 0;
+    [branch] if (distance < kPuddleReach && onGround > 0 && normal.z > 0.5)
+        puddles = PuddlesAround(outside.xy);
     float pool = puddles.x * onGround * saturate((puddles.y - 0.875) * 8) *
                  saturate((kPuddleReach - distance) / 20);
     float score = puddles.z + 0.9 * (pool - 0.45);
@@ -340,13 +357,17 @@ float4 main(float2 vpos : VPOS) : COLOR
     float fresnel = kFresnelAtNormal + (1 - kFresnelAtNormal) * pow(1 - facing, 5);
     float3 mirrored = reflect(-toCamera, surface);
     mirrored.z = max(mirrored.z, 0.02);
-    float3 reflected = SkyTowards(mirrored);
-    [branch] if (puddle > 0.02 && cWet.z > 0)
-        reflected = Reflected(view, mirrored);
-    float glint = pow(saturate(dot(mirrored, cToLight.xyz)), kGlintSharpness) * cToLight.w * (1 - cSkyTop.w);
-    reflected += cLight.rgb * glint;
     float gloss = wet * smoothstep(0.35, 0.9, normal.z) * kWetGloss;
     float mirror = saturate(fresnel * max(gloss, puddle * (1 + cWet.y)));
+    float3 reflected = lerp(cSkyHorizon.rgb, SkyTowards(mirrored), kGuessedSky);
+    [branch] if (puddle > 0.02 && mirror > kFaintestMirror && cWet.z > 0)
+    {
+        float4 seen = Reflected(view, mirrored);
+        reflected = seen.rgb;
+        mirror *= lerp(kGuessedMirror, 1, seen.a);
+    }
+    float glint = pow(saturate(dot(mirrored, cToLight.xyz)), kGlintSharpness) * cToLight.w * (1 - cSkyTop.w);
+    reflected += cLight.rgb * glint;
     float darkening = (1 - kWetDarkening * wet) * (1 - kPuddleDarkening * puddle);
     return float4(reflected * mirror, darkening * (1 - mirror));
 }

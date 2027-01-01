@@ -1436,8 +1436,13 @@ owner found the client's finer and more natural.
   to 1.5 yd plus a stride in front of the ray, which drew teeth and bands (owner's screenshots of test.26, 2027-01-01).
   Each time the ray passes behind something the crossing is halved six times, and it counts only if the ray is then as
   near to the surface as one pixel of both allows. The low ground ahead is told by the height of the land between four
-  cells, not by one cell of a yard. What no ray finds is taken from the far picture in that direction (18 to 45 yd and
-  beyond), or from the edge of the screen nearest to it, blurred, and only then from the sky's colours.
+  cells, not by one cell of a yard. What no ray finds comes from a picture of the whole turn around the camera
+  (`vr_surroundings`, 2048 by 256, `WaterSurroundings` with its own shader): every second frame it takes what stands
+  farther than 14 to 35 yd, and the sky, from the finished picture with its fog, without the followed unit and the low
+  ground, and it forgets as the water's does. Directions it has not seen take the nearest row it knows, first below and
+  then above, and before it knows any the reflection is half as strong in the fog's colour. Up to test.27 the client's
+  sky colours filled the gap, unfogged, so a camera looking down turned the forest in the puddles into bright blue
+  (owner's screenshots, 2027-01-01).
 - **Footsteps.** `engine_footsteps` patches five calls. `0x7472F5` calls the footstep sound `0x4CF170` (cdecl: footstep
   id, foot, terrain, splash, loud, unit) with the answer of `0x71A030`, whether the foot is in liquid; a foot in a
   puddle answers yes too, so the client plays the splash sound of that creature and terrain

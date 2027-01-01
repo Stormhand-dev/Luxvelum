@@ -50,6 +50,7 @@ void TimeTheFrameOnTheGpu(FogDevice* device, bool measuring);
 GpuTime TakeFrameGpuTime(FogDevice* device);
 bool DrawWetGround(FogDevice* device, const FrameInputs& in, const WaterInputs& sky, WeatherEffects& effects,
                    const Config& cfg);
+bool RememberForPuddles(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
 bool DrawPuddleSplashes(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
 bool DrawLightningStrike(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
 void DescribeWeatherGpuTimes(FogDevice* device, char* text, size_t size);

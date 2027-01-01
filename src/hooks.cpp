@@ -1641,6 +1641,21 @@ void WetTheGroundGuarded(FogDevice* device)
     }
 }
 
+void RememberTheWorldForPuddles()
+{
+    if (!WeatherEffectsRun() || !g_weather.frameReady || g_weather.in.inLiquid)
+        return;
+    g_weather.frameReady = false;
+    __try
+    {
+        RememberForPuddles(g_worldClient->device(), g_weather.in, g_weather.effects, GlobalConfig().Get());
+    }
+    __except (WeatherGuardFilter(GetExceptionCode(), "what the puddles remember"))
+    {
+        g_weather.failed = true;
+    }
+}
+
 void OnWeatherDrawn()
 {
     if (!WeatherEffectsRun() || !g_weather.frameReady || g_weather.in.inLiquid)
@@ -1693,6 +1708,7 @@ void OnWorldDone()
     const PartClock clock(CostPart::FogPasses);
     FinishDrawOrderSurvey();
     DrawFogAtWorldDone();
+    RememberTheWorldForPuddles();
     DisarmTransparentFog();
     g_worldClient->endWorld();
 }

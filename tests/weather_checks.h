@@ -19,6 +19,7 @@ enum Pass
     kWetGroundPass,
     kSplashPass,
     kLightningPass,
+    kRememberPass,
 };
 
 struct WeatherReading
@@ -607,8 +608,8 @@ void CheckPuddlesReflectTheSkyFromLowDown(Harness& h, const std::wstring& outDir
     WeatherScene scene(h, eye, {puddle.x + 6.0f, puddle.y, ground + 0.4f}, true);
     scene.Begin(&TopOfRisingLand, 1.0f, kFineRain, kSoakingFrames);
     scene.Continue(0.0f, 0, 10);
-    scene.Draw({kWetGroundPass});
-    const Image wet = scene.Draw({kWetGroundPass});
+    scene.Draw({kWetGroundPass, kRememberPass});
+    const Image wet = scene.Draw({kWetGroundPass, kRememberPass});
     SaveImage(outDir, L"weather-puddle-from-low-down", wet);
     size_t dry = 0;
     size_t blue = 0;
@@ -660,12 +661,12 @@ void CheckPuddlesReflectAFenceWhole(Harness& h, const std::wstring& outDir)
     WeatherScene scene(h, eye, {puddle.x + 3.0f, puddle.y, kLandZ + 0.6f});
     scene.Begin(&TopOfOpenLand, 1.0f, kFineRain, kSoakingFrames);
     scene.Continue(0.0f, 0, 10);
-    scene.Draw({kWetGroundPass});
-    const Image open = scene.Draw({kWetGroundPass});
+    scene.Draw({kWetGroundPass, kRememberPass});
+    const Image open = scene.Draw({kWetGroundPass, kRememberPass});
     for (const Rail& rail : kRails)
         scene.Add({railX, puddle.y - 20.0f, kLandZ + rail.low},
                   {railX + kRailThickness, puddle.y + 20.0f, kLandZ + rail.high}, kUndersideColour);
-    const Image fenced = scene.Draw({kWetGroundPass});
+    const Image fenced = scene.Draw({kWetGroundPass, kRememberPass});
     SaveImage(outDir, L"weather-puddle-fence", fenced);
     size_t counts[2][2] = {};
     for (UINT y = 0; y < scene.View().world.Height; ++y)
@@ -687,6 +688,55 @@ void CheckPuddlesReflectAFenceWhole(Harness& h, const std::wstring& outDir)
                 counts[1][1], counts[1][0], counts[0][0], counts[0][1]);
     Check(counts[1][1] > 800 && counts[1][0] * 50 < counts[1][1] && counts[0][1] * 50 < counts[0][0],
           "a puddle reflects the thin rails of a fence whole and once, with the sky between them");
+}
+
+size_t PixelsTakenByTheWall(const WaterView& view, const Image& dry, const Image& wet)
+{
+    size_t taken = 0;
+    for (UINT y = 0; y < view.world.Height; ++y)
+        for (UINT x = 0; x < view.world.Width; ++x)
+        {
+            const unsigned char* before = dry.At(x, y);
+            const unsigned char* after = wet.At(x, y);
+            taken += after[2] > after[1] + 6 && before[2] <= before[1] ? 1 : 0;
+        }
+    return taken;
+}
+
+void CheckPuddlesRememberWhatLeftTheScreen(Harness& h, const std::wstring& outDir)
+{
+    const Vec3 puddle = MiddleOfAPuddle();
+    const Vec3 eye = {puddle.x - 6.0f, puddle.y, kLandZ + 2.5f};
+    const Vec3 level = {eye.x + 10.0f, eye.y, eye.z + 1.5f};
+    const Vec3 down = {eye.x + 10.0f, eye.y, eye.z - 8.0f};
+    WeatherScene scene(h, eye, level);
+    scene.Add({eye.x + 45.0f, -200.0f, kLandZ}, {eye.x + 47.0f, 200.0f, kLandZ + 60.0f}, kDeckColour);
+    scene.Begin(&TopOfOpenLand, 1.0f, kFineRain, kSoakingFrames - 60);
+    scene.Continue(0.0f, 0, 10);
+    scene.Face(eye, down);
+    const Image dry = scene.Draw({});
+    const Image never = scene.Draw({kWetGroundPass});
+    scene.Face(eye, level);
+    for (int i = 0; i < 12; ++i)
+    {
+        scene.Continue(0.0f, 0, 1);
+        scene.Draw({kWetGroundPass, kRememberPass});
+    }
+    scene.Face(eye, down);
+    const Image remembered = scene.Draw({kWetGroundPass, kRememberPass});
+    Image later = remembered;
+    for (int i = 0; i < 30; ++i)
+        later = scene.Draw({kWetGroundPass, kRememberPass});
+    SaveImage(outDir, L"weather-puddle-remembers", remembered);
+    SaveImage(outDir, L"weather-puddle-never-saw", never);
+    const size_t before = PixelsTakenByTheWall(scene.View(), dry, never);
+    const size_t after = PixelsTakenByTheWall(scene.View(), dry, remembered);
+    const size_t kept = PixelsTakenByTheWall(scene.View(), dry, later);
+    std::printf("     looking down, the wall out of sight colours %zu pixels of the puddles before it was seen, %zu "
+                "after and %zu a second later\n",
+                before, after, kept);
+    Check(before < 200 && after > 20000 && kept * 20 > after * 19 && kept * 20 < after * 21,
+          "puddles keep reflecting the landscape the camera turned away from");
 }
 
 void CheckLightningLightsTheSkyAndTheLand(Harness& h, const std::wstring& outDir)
@@ -778,6 +828,7 @@ void CheckWeatherPasses(Harness& h, const std::wstring& outDir)
     CheckStepsSplashInPuddles(h, outDir);
     CheckPuddlesReflectTheSkyFromLowDown(h, outDir);
     CheckPuddlesReflectAFenceWhole(h, outDir);
+    CheckPuddlesRememberWhatLeftTheScreen(h, outDir);
     CheckLightningLightsTheSkyAndTheLand(h, outDir);
     CheckWeatherKeepsTheClientsState(h);
     vf_test_weather_reset();

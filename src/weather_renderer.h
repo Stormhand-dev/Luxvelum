@@ -6,6 +6,7 @@
 #include "msaa_depth.h"
 #include "puddle_steps.h"
 #include "rain_shelter.h"
+#include "water_surroundings.h"
 
 #include <d3d9.h>
 
@@ -31,12 +32,14 @@ public:
     bool UploadShelter(IDirect3DDevice9* dev, RainShelter& shelter);
     bool DrawWetGround(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in, const WaterInputs& sky,
                        const WetGroundLook& look);
+    bool RememberSurroundings(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in, double now);
     bool DrawSplashes(IDirect3DDevice9* dev, const FrameInputs& in, const PuddleSteps& steps, double now);
     bool DrawLightning(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in,
                        const LightningStorm& storm, float strength);
 
     const char* LastSkipReason() const { return m_skip; }
     GpuTimer& WetGroundTimer() { return m_wetGroundTimer; }
+    GpuTimer& SurroundingsTimer() { return m_surroundingsTimer; }
 
 private:
     class ClientState;
@@ -68,6 +71,10 @@ private:
     D3DSURFACE_DESC m_sceneCopyDesc = {};
     IDirect3DStateBlock9* m_state = nullptr;
     IDirect3DDevice9* m_unsupportedDevice = nullptr;
+    IDirect3DPixelShader9* m_surroundingsShader = nullptr;
+    WaterSurroundings m_surroundings;
+    bool m_surroundingsRest = false;
     GpuTimer m_wetGroundTimer{"wet ground"};
+    GpuTimer m_surroundingsTimer{"what the puddles remember"};
     const char* m_skip = "";
 };

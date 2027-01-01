@@ -344,7 +344,9 @@ extern "C" int __cdecl vf_test_weather_draw(int pass, const FrameInputs* in, con
         return DrawWetGround(device, *in, *water, g_testWeather, cfg) ? 1 : 0;
     if (pass == 1)
         return DrawPuddleSplashes(device, *in, g_testWeather, cfg) ? 1 : 0;
-    return DrawLightningStrike(device, *in, g_testWeather, cfg) ? 1 : 0;
+    if (pass == 2)
+        return DrawLightningStrike(device, *in, g_testWeather, cfg) ? 1 : 0;
+    return RememberForPuddles(device, *in, g_testWeather, cfg) ? 1 : 0;
 }
 
 extern "C" void __cdecl vf_test_weather_state(float* state)
