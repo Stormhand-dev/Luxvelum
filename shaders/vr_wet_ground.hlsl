@@ -358,7 +358,7 @@ float4 main(float2 vpos : VPOS) : COLOR
     float3 mirrored = reflect(-toCamera, surface);
     mirrored.z = max(mirrored.z, 0.02);
     float gloss = wet * smoothstep(0.35, 0.9, normal.z) * kWetGloss;
-    float mirror = saturate(fresnel * max(gloss, puddle * (1 + cWet.y)));
+    float mirror = saturate(fresnel * max(gloss, puddle * cSkyHorizon.w));
     float3 reflected = lerp(cSkyHorizon.rgb, SkyTowards(mirrored), kGuessedSky);
     [branch] if (puddle > 0.02 && mirror > kFaintestMirror && cWet.z > 0)
     {

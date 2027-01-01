@@ -15,6 +15,7 @@ struct WetGroundLook
     float wetness = 0.0f;
     float puddles = 0.0f;
     float ripples = 0.0f;
+    float mirror = 0.0f;
     bool reflections = true;
     float seconds = 0.0f;
     const PuddleSteps* steps = nullptr;

@@ -1443,6 +1443,9 @@ owner found the client's finer and more natural.
   then above, and before it knows any the reflection is half as strong in the fog's colour. Up to test.27 the client's
   sky colours filled the gap, unfogged, so a camera looking down turned the forest in the puddles into bright blue
   (owner's screenshots, 2027-01-01).
+- **Strength.** `PuddleReflections` times 1.5 scales the Fresnel reflection. Up to test.28 it was one plus `Puddles`, so
+  2, and distant puddles looked like mirrors; the owner preferred the 0.75 that `Puddles=0.5` gave, but not its paler
+  puddles (2027-01-01).
 - **Footsteps.** `engine_footsteps` patches five calls. `0x7472F5` calls the footstep sound `0x4CF170` (cdecl: footstep
   id, foot, terrain, splash, loud, unit) with the answer of `0x71A030`, whether the foot is in liquid; a foot in a
   puddle answers yes too, so the client plays the splash sound of that creature and terrain
@@ -2187,7 +2190,8 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `SoftParticles` | 0.5 | Yards before a surface over which blended particles thin out, 0..10; 0 = hard edges |
 | `LavaMotion` | 1 | How much lava and slime flow and glow unevenly, 0..2; 0 = the client's look |
 | `WetGround` | 1 | How much rain darkens the ground and makes it shine, 0..1; 0 = off |
-| `Puddles` | 1 | Puddles on level ground in the rain, 0..2; 0 = none; needs `WetGround` |
+| `Puddles` | 1 | Puddles on level ground in the rain, 0..1; 0 = none; needs `WetGround` |
+| `PuddleReflections` | 0.5 | How strongly the puddles mirror the world and the sky, 0..1; 0 = none |
 | `Lightning` | 1 | Strength of the lightning in thunderstorms and heavy rain, 0..2; 0 = none |
 | `DataMode` | 1 | 1 Classic layers where available, 0 derived layers everywhere |
 | `AzerothDensity`, `OutlandDensity`, `NorthrendDensity`, `TBCStartDensity` | 1, 0.15, 0.15, 1 | Density per region, on top of `Density` |

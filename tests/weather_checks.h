@@ -635,7 +635,7 @@ struct Rail
 constexpr Rail kRails[] = {{0.35f, 0.47f}, {0.85f, 0.97f}};
 constexpr float kRailThickness = 0.1f;
 constexpr float kRailPixelMargin = 1.5f;
-constexpr int kSeenReflected = 24;
+constexpr int kSeenReflected = 14;
 
 int RailBehindThePuddle(const WaterView& view, UINT x, UINT y, float railX)
 {
@@ -686,7 +686,7 @@ void CheckPuddlesReflectAFenceWhole(Harness& h, const std::wstring& outDir)
     std::printf("     of the puddle's pixels %zu show the rails as they should and %zu miss them; %zu show the sky "
                 "between them and %zu a rail that is not there\n",
                 counts[1][1], counts[1][0], counts[0][0], counts[0][1]);
-    Check(counts[1][1] > 800 && counts[1][0] * 50 < counts[1][1] && counts[0][1] * 50 < counts[0][0],
+    Check(counts[1][1] > 400 && counts[1][0] * 50 < counts[1][1] && counts[0][1] * 50 < counts[0][0],
           "a puddle reflects the thin rails of a fence whole and once, with the sky between them");
 }
 
@@ -737,6 +737,46 @@ void CheckPuddlesRememberWhatLeftTheScreen(Harness& h, const std::wstring& outDi
                 before, after, kept);
     Check(before < 200 && after > 20000 && kept * 20 > after * 19 && kept * 20 < after * 21,
           "puddles keep reflecting the landscape the camera turned away from");
+}
+
+double MeanBlue(const WaterView& view, const Image& image, const Image& puddles, const Image& none)
+{
+    double sum = 0.0;
+    size_t count = 0;
+    for (UINT y = 0; y < view.world.Height; ++y)
+        for (UINT x = 0; x < view.world.Width; ++x)
+            if (puddles.At(x, y)[1] + 6 < none.At(x, y)[1])
+            {
+                sum += image.At(x, y)[0];
+                ++count;
+            }
+    return count ? sum / count : 0.0;
+}
+
+void CheckPuddleReflectionsHaveTheirOwnStrength(Harness& h, Config cfg)
+{
+    const Vec3 puddle = MiddleOfAPuddle();
+    const Vec3 eye = {puddle.x - 6.0f, puddle.y, kLandZ + 1.5f};
+    WeatherScene scene(h, eye, {puddle.x + 3.0f, puddle.y, kLandZ + 0.6f});
+    scene.Begin(&TopOfOpenLand, 1.0f, kFineRain, kSoakingFrames);
+    scene.Continue(0.0f, 0, 10);
+    const auto with = [&](float puddles, float reflections) {
+        cfg.puddles = puddles;
+        cfg.puddleReflections = reflections;
+        vf_test_set_config(&cfg);
+        scene.Draw({kWetGroundPass, kRememberPass});
+        return scene.Draw({kWetGroundPass, kRememberPass});
+    };
+    const Image none = with(0.0f, 0.5f);
+    const Image dull = with(1.0f, 0.0f);
+    const Image half = with(1.0f, 0.5f);
+    const Image full = with(1.0f, 1.0f);
+    const double blue[] = {MeanBlue(scene.View(), dull, dull, none), MeanBlue(scene.View(), half, dull, none),
+                           MeanBlue(scene.View(), full, dull, none)};
+    std::printf("     the puddles' mean blue is %.1f without reflections, %.1f at a half and %.1f in full\n", blue[0],
+                blue[1], blue[2]);
+    Check(blue[0] > 0.0 && blue[1] > blue[0] + 5.0 && blue[2] > blue[1] + 5.0,
+          "the reflections of the puddles have their own strength, and without them the puddles stay dark and wet");
 }
 
 void CheckLightningLightsTheSkyAndTheLand(Harness& h, const std::wstring& outDir)
@@ -821,7 +861,9 @@ void CheckWeatherPasses(Harness& h, const std::wstring& outDir)
     Config base;
     vf_test_get_config(&base);
     Config cfg = base;
-    cfg.wetGround = cfg.puddles = cfg.lightning = 1.0f;
+    cfg.wetGround = cfg.puddles = cfg.puddleReflections = cfg.lightning = 1.0f;
+    vf_test_set_config(&cfg);
+    CheckPuddleReflectionsHaveTheirOwnStrength(h, cfg);
     vf_test_set_config(&cfg);
     CheckRainWetsOnlyTheOpenGround(h, outDir);
     CheckPuddlesHaveNoStraightEdges(h, outDir);

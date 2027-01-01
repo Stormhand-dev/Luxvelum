@@ -452,7 +452,7 @@ bool WeatherRenderer::DrawWetGround(IDirect3DDevice9* dev, const SceneDepth& dep
             {look.wetness, look.puddles, copied ? 1.0f : 0.0f, look.seconds},
             {top.r, top.g, top.b, look.ripples},
             {middle.r, middle.g, middle.b, remembered ? 1.0f : 0.0f},
-            {horizon.r, horizon.g, horizon.b, 0.0f},
+            {horizon.r, horizon.g, horizon.b, look.mirror},
             {in.toLight[0], in.toLight[1], in.toLight[2], glint},
             {light.r, light.g, light.b, 0.0f},
         };

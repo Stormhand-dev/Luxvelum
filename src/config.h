@@ -45,6 +45,7 @@ struct Config
     float lavaMotion = 1.0f;
     float wetGround = 1.0f;
     float puddles = 1.0f;
+    float puddleReflections = 0.5f;
     float lightning = 1.0f;
     float softParticles = 0.5f;
     float fogShadows = 1.0f;

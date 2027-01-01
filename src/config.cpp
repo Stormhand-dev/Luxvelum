@@ -86,7 +86,8 @@ const FloatSetting kLookFloatSettings[] = {
 
 const FloatSetting kWeatherFloatSettings[] = {
     {"WetGround", &Config::wetGround, 0.0f, 1.0f},
-    {"Puddles", &Config::puddles, 0.0f, 2.0f},
+    {"Puddles", &Config::puddles, 0.0f, 1.0f},
+    {"PuddleReflections", &Config::puddleReflections, 0.0f, 1.0f},
     {"Lightning", &Config::lightning, 0.0f, 2.0f},
 };
 

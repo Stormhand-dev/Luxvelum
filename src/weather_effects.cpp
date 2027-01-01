@@ -8,6 +8,7 @@
 namespace
 {
 constexpr float kPuddlesFrom = 0.35f;
+constexpr float kMirrorAtFullReflections = 1.5f;
 constexpr float kFootOnTheGround = 0.6f;
 constexpr double kRippleClockSeconds = 600.0;
 constexpr double kSecondsForRoofsPerFrame = 0.0004;
@@ -104,6 +105,7 @@ WetGroundLook WeatherEffects::Ground(const Config& cfg) const
     WetGroundLook look;
     look.wetness = m_wetness.Now() * RoofsKnown(m_shelter) * std::min(cfg.wetGround, 1.0f);
     look.puddles = cfg.puddles;
+    look.mirror = cfg.puddleReflections * kMirrorAtFullReflections;
     look.ripples = std::min(m_rain * 1.5f, 1.0f);
     look.steps = &m_steps;
     look.now = m_seconds;

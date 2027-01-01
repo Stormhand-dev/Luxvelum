@@ -643,9 +643,12 @@ bool DrawWeather(Config& c)
     bool changed = Slider("Wet ground", c.wetGround, 0.0f, 1.0f, "%.2f",
                       "Rain darkens the ground, walls and roofs it reaches and makes them shine; they dry slowly "
                       "afterwards. 0 = off");
-    changed |= Slider("Puddles", c.puddles, 0.0f, 2.0f, "%.2f",
-                      "Puddles on level ground after a while of rain, with rings from the drops and reflections; "
-                      "who walks through them splashes. 0 = none; needs Wet ground");
+    changed |= Slider("Puddles", c.puddles, 0.0f, 1.0f, "%.2f",
+                      "Puddles on level ground after a while of rain, with rings from the drops; who walks through "
+                      "them splashes. 0 = none; needs Wet ground");
+    changed |= Slider("Puddle reflections", c.puddleReflections, 0.0f, 1.0f, "%.2f",
+                      "How strongly the puddles mirror the world and the sky, without changing their size or how wet "
+                      "they look. 0 = none, 1 = like a mirror from low down");
     changed |= Slider("Lightning", c.lightning, 0.0f, 2.0f, "%.2f",
                       "Lightning in the sky that lights up the land and the clouds: every few seconds in a "
                       "thunderstorm, now and then in heavy rain. 0 = none");
