@@ -8,6 +8,7 @@
 #include "d3d9_wrap.h"
 #include "draw_order_survey.h"
 #include "engine.h"
+#include "engine_far_land.h"
 #include "engine_mirror.h"
 #include "engine_footsteps.h"
 #include "engine_weather.h"
@@ -15,6 +16,7 @@
 #include "mirror_culling.h"
 #include "fog_model.h"
 #include "forever_look.h"
+#include "land_shade.h"
 #include "log.h"
 #include "luxvelum_switch.h"
 #include "overlay.h"
@@ -1674,6 +1676,66 @@ void OnWeatherDrawn()
     }
 }
 
+struct LandShadeState
+{
+    LandShade shade;
+    FrameInputs in = {};
+    bool failed = false;
+    unsigned frames = 0;
+    unsigned shaded = 0;
+    DWORD lastLog = 0;
+};
+
+LandShadeState g_landShade;
+
+void LogTheLandShade(FogDevice* device, const LandShadeLook& look)
+{
+    const DWORD now = GetTickCount();
+    if (now - g_landShade.lastLog < kWeatherLogIntervalMs)
+        return;
+    g_landShade.lastLog = now;
+    char gpu[96] = "";
+    DescribeLandShadeGpuTime(device, gpu, sizeof(gpu));
+    VF_LOG_INFO("land shade: drawn in %u of %u frames, mountains %.2f, clouds %.2f, light towards (%.3f %.3f %.3f), "
+                "map %u; %s",
+                g_landShade.shaded, g_landShade.frames, look.hillShade, look.cloudShade, look.toLight[0],
+                look.toLight[1], look.toLight[2], look.hills ? look.hills->Serial() : 0u, gpu);
+    g_landShade.frames = g_landShade.shaded = 0;
+}
+
+void ShadeTheLand(FogDevice* device)
+{
+    const PartClock clock(CostPart::Weather);
+    const Config& cfg = GlobalConfig().Get();
+    if (!(cfg.mountainShadows > 0.0f || cfg.cloudShadows > 0.0f) || !engine::WorldSeenFromOutdoors() ||
+        !engine::FarLandLayoutMatches() || !GameWaterFrameInputs(g_landShade.in) || g_landShade.in.inLiquid)
+        return;
+    float toLight[3];
+    engine::DirectionToTheWorldLight(toLight);
+    const LandShadeLook look =
+        g_landShade.shade.LookFor(g_landShade.in, cfg, toLight, engine::CurrentRainIntensity(), WaterClockSeconds(),
+                                  engine::LoadedFarLand(), &engine::FarLandHeight);
+    ++g_landShade.frames;
+    if ((look.hillShade > 0.0f || look.cloudShade > 0.0f) && DrawLandShade(device, g_landShade.in, look))
+        ++g_landShade.shaded;
+    LogTheLandShade(device, look);
+}
+
+void ShadeTheLandGuarded(FogDevice* device)
+{
+    if (g_landShade.failed || g_failed || LuxvelumSwitchedOff())
+        return;
+    __try
+    {
+        ShadeTheLand(device);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        g_landShade.failed = true;
+        VF_LOG_ERROR("exception in the shade of the land; the shadows of mountains and clouds are off");
+    }
+}
+
 void OnOpaqueDone()
 {
     g_drawOrderSurvey.EnterStage(DrawStage::BeforeTheLiquid);
@@ -1681,6 +1743,7 @@ void OnOpaqueDone()
     if (!device)
         return;
     g_worldClient->captureOpaqueState(RealDevice(device));
+    ShadeTheLandGuarded(device);
     WetTheGroundGuarded(device);
 }
 

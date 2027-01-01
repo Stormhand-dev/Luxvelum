@@ -320,6 +320,7 @@ extern "C" int __cdecl vf_test_water_begin_mirror(const MirrorView* view)
 namespace
 {
 WeatherEffects g_testWeather;
+LandShade g_testLandShade;
 }
 
 extern "C" void __cdecl vf_test_weather_reset()
@@ -347,6 +348,15 @@ extern "C" int __cdecl vf_test_weather_draw(int pass, const FrameInputs* in, con
     if (pass == 2)
         return DrawLightningStrike(device, *in, g_testWeather, cfg) ? 1 : 0;
     return RememberForPuddles(device, *in, g_testWeather, cfg) ? 1 : 0;
+}
+
+extern "C" int __cdecl vf_test_land_shade(const FrameInputs* in, const float* toLight, float rain, double seconds,
+                                          float(__cdecl* height)(int, int))
+{
+    static uintptr_t land = 0;
+    const LandShadeLook look =
+        g_testLandShade.LookFor(*in, GlobalConfig().Get(), toLight, rain, seconds, ++land, height);
+    return DrawLandShade(LatestFogDevice(), *in, look) ? 1 : 0;
 }
 
 extern "C" void __cdecl vf_test_weather_state(float* state)

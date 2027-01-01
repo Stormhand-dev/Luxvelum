@@ -499,6 +499,11 @@ bool DrawWorld(Config& c)
     changed |= Slider("Soft particles", c.softParticles, 0.0f, 5.0f, "%.2f yd",
                       "Smoke, fire and other blended particles thin out over this distance before a surface instead "
                       "of cutting a hard line into it. 0 = hard edges as in the stock client");
+    changed |= Slider("Mountain shadows", c.mountainShadows, 0.0f, 1.0f, "%.2f",
+                      "Mountains and hills throw their shadow over the land as far as you can see, past the reach of "
+                      "the client's own shadows. 0 = off");
+    changed |= Slider("Cloud shadows", c.cloudShadows, 0.0f, 1.0f, "%.2f",
+                      "Shadows of clouds drift over the land by day and fade out in the rain. 0 = off");
     changed |= Slider("Moving lava", c.lavaMotion, 0.0f, 2.0f, "%.2f",
                       "Lava and slime flow and glow unevenly instead of repeating one picture. 0 = the client's look");
     changed |= Toggle("Water writes depth", c.liquidDepth,

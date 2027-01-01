@@ -107,4 +107,5 @@ EXPORTS
     vf_test_weather_advance
     vf_test_weather_draw
     vf_test_weather_state
+    vf_test_land_shade
     vf_test_water_share

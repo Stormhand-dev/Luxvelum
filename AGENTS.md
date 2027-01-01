@@ -122,6 +122,9 @@ reverse-engineering evidence.
   ground, puddles and lightning of the moment and which of them are drawn), `rain_shelter` (the highest surface over
   each yard around the camera, so roofs keep the rain off, and the shape of the puddles), `puddle_steps` (the steps of
   units into them), `ground_wetness`, `lightning` (the bolts and their pace), `weather_renderer` (their passes),
+  `engine_far_land` (the client's low detail heights and the direction of its world light), `far_shadow` (how high the
+  mountains' shadows stand over the land), `cloud_cover` (the noise and drift of the clouds' shadows), `land_shade` (how
+  much of both is drawn),
   `world_constants` (the constants of a pass that reads the world's depth), `overlay` (ImGui settings window: input
   chaining, `OverlayKey` and `ToggleKey`, drawing at `Present`), `settings_panel` (its widgets), `luxvelum_switch` (the
   off and on request of `ToggleKey` and the window, taken once per world frame by the hooks), `config`, `install_paths`

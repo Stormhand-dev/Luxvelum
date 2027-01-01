@@ -65,6 +65,7 @@ const CostStage kCostStage[kCostStages] = {
     {"without colour grading", [](Config& c) { c.colorGrading = 0.0f; }, false},
     {"without grass wind", [](Config& c) { c.grassWind = false; }, false},
     {"without wet ground", [](Config& c) { c.wetGround = 0.0f; }, false},
+    {"without shadows of mountains and clouds", [](Config& c) { c.mountainShadows = c.cloudShadows = 0.0f; }, false},
     {"without Luxvelum", &LeaveAlone, true},
     {"everything on again", &LeaveAlone, false},
 };

@@ -1467,6 +1467,31 @@ The harness checks the order and the time limit of the roof queries, the pools, 
 strikes, that only open ground darkens, that puddles have no sharp cut far from the origin, the steps, and that the
 client's state comes back.
 
+### Shadows of mountains and clouds
+
+With `MountainShadows` and `CloudShadows` the land darkens where a mountain or a cloud stands before the light. Before
+the wet ground and the liquids, `vr_land_shade` takes position and normal from the depth and multiplies the picture by
+(ambient + what is left of the direct light) / (ambient + direct light). Where the client's own shadow maps already
+hide the light nothing is left to take away, so rooms and shadows do not darken twice.
+
+- **Evidence.** The client keeps the low detail heights of the whole map (`.wdl`) in the object at `0xCF0900`:
+  `0x7BFDD2` calls its loader `0x7CC310`, which stores 64 by 64 tiles at `+0x18` (row by x, column by y, from 17066.67
+  yd down), each with its heights at `+0x44`, 17 by 17 and then 16 by 16 signed yards. `0x7EEA90` writes the direction
+  in which the world light travels to `0xD38C9C`. By its tables that light stands 20 to 37 degrees high on one bearing,
+  day and night, and not where the sun's disc is.
+- **Mountains.** `far_shadow` takes 128 by 128 of those heights around the camera (33.3 yd apart) and walks them from
+  the light's side: each vertex gets the height up to which the land before it hides the light, and how far away that
+  land is. It does so again only after eight vertices of travel, for another map, or when the light has turned by a
+  thousandth. The shader joins the vertices with a quadratic spline, softens the edge by 6 yd plus 0.04 yd a yard, asks
+  for 4 yd of depth and fades in between 60 and 160 yd from the hill: closer by, the coarse heights are wrong and the
+  client's maps are better. No pass is drawn for hills when nothing within 1100 yd lies in shade.
+- **Clouds.** `cloud_cover` makes two repeating noises of 1400 yd once. They drift at 7 and 10 yd/s and are read where
+  the ray to the light leaves the point, so the shadows follow the slope of the land. They fade out at dawn and dusk,
+  at night, and by a rain intensity of 0.3. They do not follow the clouds painted on the sky.
+- **Limits.** The heights are the map's low detail ones, without buildings and trees. The fog, the water and the
+  mirrored world in the reflections do not take these shadows. Beyond the client's maps a room seen from outside
+  darkens as the land does. The log tells once a minute how often the pass ran and what it cost.
+
 ### Shadows in the fog and on the water
 
 With Shadow Quality at its highest (`extShadowQuality` 3 and up) the client draws four shadow maps around the camera,
@@ -2191,8 +2216,10 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `LavaMotion` | 1 | How much lava and slime flow and glow unevenly, 0..2; 0 = the client's look |
 | `WetGround` | 1 | How much rain darkens the ground and makes it shine, 0..1; 0 = off |
 | `Puddles` | 1 | Puddles on level ground in the rain, 0..1; 0 = none; needs `WetGround` |
-| `PuddleReflections` | 0.5 | How strongly the puddles mirror the world and the sky, 0..1; 0 = none |
+| `PuddleReflections` | 0.35 | How strongly the puddles mirror the world and the sky, 0..1; 0 = none |
 | `Lightning` | 1 | Strength of the lightning in thunderstorms and heavy rain, 0..2; 0 = none |
+| `MountainShadows` | 1 | How dark the shadows of mountains are, past the client's own shadows, 0..1; 0 = off |
+| `CloudShadows` | 0.6 | How dark the drifting shadows of clouds are by day, 0..1; 0 = off |
 | `DataMode` | 1 | 1 Classic layers where available, 0 derived layers everywhere |
 | `AzerothDensity`, `OutlandDensity`, `NorthrendDensity`, `TBCStartDensity` | 1, 0.15, 0.15, 1 | Density per region, on top of `Density` |
 | `AzerothLocalLights`, `OutlandLocalLights`, `NorthrendLocalLights`, `TBCStartLocalLights` | 1, 8, 8, 2.5 | Lamp intensity and reach, 0..128 |

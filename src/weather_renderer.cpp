@@ -1,12 +1,15 @@
 #include "weather_renderer.h"
 
+#include "cloud_cover.h"
 #include "fullscreen_triangle.h"
 #include "log.h"
 #include "water_renderer.h"
 #include "world_constants.h"
+#include "world_shadows.h"
 
 #include "ps_bolt.h"
 #include "ps_flash.h"
+#include "ps_land_shade.h"
 #include "ps_splash.h"
 #include "ps_wet_ground.h"
 #include "ps_wet_surroundings.h"
@@ -260,6 +263,7 @@ void WeatherRenderer::ReleaseDefaultPool()
     SafeRelease(m_state);
     m_wetGroundTimer.Release();
     m_surroundingsTimer.Release();
+    m_landShadeTimer.Release();
     m_surroundings.Release();
 }
 
@@ -271,6 +275,10 @@ void WeatherRenderer::ReleaseAll()
     SafeRelease(m_boltVertices);
     SafeRelease(m_wetGround);
     SafeRelease(m_surroundingsShader);
+    SafeRelease(m_landShade);
+    SafeRelease(m_hills);
+    SafeRelease(m_clouds);
+    m_hillsSerial = 0;
     SafeRelease(m_splash);
     SafeRelease(m_bolt);
     SafeRelease(m_flash);
@@ -316,6 +324,7 @@ bool WeatherRenderer::EnsureShaders(IDirect3DDevice9* dev)
         dev->CreateVertexShader(code(g_vs_bolt), &m_boltVertices),
         dev->CreatePixelShader(code(g_ps_wet_ground), &m_wetGround),
         dev->CreatePixelShader(code(g_ps_wet_surroundings), &m_surroundingsShader),
+        dev->CreatePixelShader(code(g_ps_land_shade), &m_landShade),
         dev->CreatePixelShader(code(g_ps_splash), &m_splash),
         dev->CreatePixelShader(code(g_ps_bolt), &m_bolt),
         dev->CreatePixelShader(code(g_ps_flash), &m_flash),
@@ -405,6 +414,103 @@ bool WeatherRenderer::EnsureSceneCopy(IDirect3DDevice9* dev, const D3DSURFACE_DE
     }
     m_sceneCopyDesc = target;
     return true;
+}
+
+bool WeatherRenderer::UploadHills(IDirect3DDevice9* dev, const FarShadow& hills)
+{
+    if (!m_hills && FAILED(dev->CreateTexture(kFarShadowVertices, kFarShadowVertices, 1, 0, D3DFMT_G32R32F,
+                                              D3DPOOL_MANAGED, &m_hills, nullptr)))
+    {
+        m_hills = nullptr;
+        return false;
+    }
+    if (m_hillsSerial == hills.Serial())
+        return true;
+    D3DLOCKED_RECT locked = {};
+    if (FAILED(m_hills->LockRect(0, &locked, nullptr, 0)))
+        return false;
+    for (int row = 0; row < kFarShadowVertices; ++row)
+        std::memcpy(static_cast<unsigned char*>(locked.pBits) + row * locked.Pitch,
+                    hills.Vertices() + row * kFarShadowVertices, kFarShadowVertices * sizeof(FarShadowVertex));
+    m_hills->UnlockRect(0);
+    m_hillsSerial = hills.Serial();
+    return true;
+}
+
+bool WeatherRenderer::EnsureClouds(IDirect3DDevice9* dev)
+{
+    if (m_clouds)
+        return true;
+    if (FAILED(dev->CreateTexture(kCloudCoverTexels, kCloudCoverTexels, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED,
+                                  &m_clouds, nullptr)))
+        m_clouds = nullptr;
+    D3DLOCKED_RECT locked = {};
+    if (!m_clouds || FAILED(m_clouds->LockRect(0, &locked, nullptr, 0)))
+    {
+        SafeRelease(m_clouds);
+        return false;
+    }
+    const std::vector<uint32_t> cover = MakeCloudCover();
+    for (int row = 0; row < kCloudCoverTexels; ++row)
+        std::memcpy(static_cast<unsigned char*>(locked.pBits) + row * locked.Pitch,
+                    cover.data() + row * kCloudCoverTexels, kCloudCoverTexels * sizeof(uint32_t));
+    m_clouds->UnlockRect(0);
+    return true;
+}
+
+bool WeatherRenderer::DrawLandShade(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in,
+                                    const LandShadeLook& look)
+{
+    D3DSURFACE_DESC depthDesc = {};
+    float common[9][4];
+    if (!depth.texture || FAILED(depth.texture->GetLevelDesc(0, &depthDesc)) || !EnsureShaders(dev) ||
+        !BuildWorldConstants(in, depthDesc, kFarthestWeather, common))
+        return Skip("no depth for the land's shade");
+    const float hills = look.hills && UploadHills(dev, *look.hills) ? look.hillShade : 0.0f;
+    const float clouds = EnsureClouds(dev) ? look.cloudShade : 0.0f;
+    if (!(hills > 0.0f) && !(clouds > 0.0f))
+        return Skip("nothing shades the land");
+    ClientState client(dev, m_state);
+    if (!client.Held())
+        return Skip("the client's state could not be kept");
+    const bool timed = m_landShadeTimer.Prepare(dev);
+    if (timed)
+        m_landShadeTimer.Begin(dev);
+    const bool depthReady = depth.Refresh(dev);
+    if (depthReady)
+    {
+        client.KeepOnlyTheFirstTarget();
+        dev->SetDepthStencilSurface(nullptr);
+        SetDrawState(dev, in.viewport, false);
+        Blend(dev, D3DBLEND_DESTCOLOR, D3DBLEND_ZERO);
+        dev->SetVertexShader(m_fullscreen);
+        dev->SetVertexDeclaration(m_fullscreenLayout);
+        dev->SetPixelShader(m_landShade);
+        dev->SetPixelShaderConstantF(0, &common[0][0], 9);
+        float place[2] = {};
+        if (look.hills)
+            look.hills->PlaceOf(in.camPos, place);
+        const Colour ambient = FromArgb(in.ambientColor);
+        const Colour direct = FromArgb(in.directColor);
+        const CloudDrift drift = DriftOfTheClouds(in.camPos, look.toLight, look.seconds);
+        const float rows[6][4] = {
+            {place[0], place[1], hills, 0.0f},
+            {look.toLight[0], look.toLight[1], look.toLight[2], 0.0f},
+            {ambient.r, ambient.g, ambient.b, in.camPos[2]},
+            {direct.r, direct.g, direct.b, clouds},
+            {drift.place[0][0], drift.place[0][1], drift.place[1][0], drift.place[1][1]},
+            {drift.perYard[0], drift.perYard[1], 0.0f, 0.0f},
+        };
+        dev->SetPixelShaderConstantF(9, &rows[0][0], 6);
+        UploadWorldShadows(dev, in.camPos, 1.0f);
+        SampleFrom(dev, 0, depth.texture, D3DTADDRESS_CLAMP, D3DTEXF_POINT);
+        SampleFrom(dev, 1, m_hills, D3DTADDRESS_CLAMP, D3DTEXF_POINT);
+        SampleFrom(dev, 2, m_clouds, D3DTADDRESS_WRAP, D3DTEXF_LINEAR);
+        DrawFullscreenTriangle(dev);
+    }
+    if (timed)
+        m_landShadeTimer.End();
+    return depthReady || Skip("the depth could not be copied");
 }
 
 bool WeatherRenderer::DrawWetGround(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in,

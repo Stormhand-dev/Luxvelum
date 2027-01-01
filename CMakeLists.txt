@@ -118,6 +118,7 @@ vf_shader(vs_splash vr_splash_vs.hlsl vs_3_0)
 vf_shader(ps_splash vr_splash.hlsl ps_3_0)
 vf_shader(ps_wet_ground vr_wet_ground.hlsl ps_3_0)
 vf_shader(ps_wet_surroundings vr_surroundings.hlsl ps_3_0)
+vf_shader(ps_land_shade vr_land_shade.hlsl ps_3_0)
 vf_shader(vs_bolt vr_bolt_vs.hlsl vs_3_0)
 vf_shader(ps_bolt vr_bolt.hlsl ps_3_0)
 vf_shader(ps_flash vr_flash.hlsl ps_3_0)
@@ -216,6 +217,10 @@ add_library(Luxvelum SHARED
     src/water_sight.cpp
     src/engine_footsteps.cpp
     src/engine_weather.cpp
+    src/engine_far_land.cpp
+    src/far_shadow.cpp
+    src/cloud_cover.cpp
+    src/land_shade.cpp
     src/weather_effects.cpp
     src/weather_renderer.cpp
     src/rain_shelter.cpp
@@ -273,6 +278,7 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/engine_ships.cpp src/engine_mirror.cpp src/water_mirror.cpp
                src/mirror_culling.cpp src/mirror_sight.cpp
                src/cost_probe.cpp src/water_sight.cpp src/rain_shelter.cpp src/ground_wetness.cpp src/lightning.cpp
+               src/far_shadow.cpp src/cloud_cover.cpp
                src/puddle_steps.cpp src/ship_wakes.cpp src/water_surroundings.cpp src/lava_motion.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})
 target_compile_definitions(vfog_harness PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
