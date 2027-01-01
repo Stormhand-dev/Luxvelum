@@ -5,7 +5,7 @@
 
 constexpr int kCloudCoverTexels = 256;
 constexpr int kCloudLayers = 2;
-constexpr float kCloudCoverYards = 1400.0f;
+constexpr float kCloudCoverYards = 1200.0f;
 
 struct CloudDrift
 {

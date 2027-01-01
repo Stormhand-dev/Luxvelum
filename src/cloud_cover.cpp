@@ -7,8 +7,8 @@
 
 namespace
 {
-constexpr int kWidestCells = 4;
-constexpr int kOctaves = 5;
+constexpr int kWidestCells = 8;
+constexpr int kOctaves = 4;
 constexpr float kOctaveGain = 0.52f;
 constexpr float kLayerScale[kCloudLayers] = {1.0f, 1.7f};
 constexpr double kLayerWind[kCloudLayers][2] = {{7.0, 2.5}, {10.0, -1.5}};

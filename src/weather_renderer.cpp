@@ -490,18 +490,15 @@ bool WeatherRenderer::DrawLandShade(IDirect3DDevice9* dev, const SceneDepth& dep
         float place[2] = {};
         if (look.hills)
             look.hills->PlaceOf(in.camPos, place);
-        const Colour ambient = FromArgb(in.ambientColor);
-        const Colour direct = FromArgb(in.directColor);
         const CloudDrift drift = DriftOfTheClouds(in.camPos, look.toLight, look.seconds);
-        const float rows[6][4] = {
-            {place[0], place[1], hills, 0.0f},
+        const float rows[5][4] = {
+            {place[0], place[1], 0.0f, 0.0f},
             {look.toLight[0], look.toLight[1], look.toLight[2], 0.0f},
-            {ambient.r, ambient.g, ambient.b, in.camPos[2]},
-            {direct.r, direct.g, direct.b, clouds},
+            {hills, clouds, in.camPos[2], 0.0f},
             {drift.place[0][0], drift.place[0][1], drift.place[1][0], drift.place[1][1]},
             {drift.perYard[0], drift.perYard[1], 0.0f, 0.0f},
         };
-        dev->SetPixelShaderConstantF(9, &rows[0][0], 6);
+        dev->SetPixelShaderConstantF(9, &rows[0][0], 5);
         UploadWorldShadows(dev, in.camPos, 1.0f);
         SampleFrom(dev, 0, depth.texture, D3DTADDRESS_CLAMP, D3DTEXF_POINT);
         SampleFrom(dev, 1, m_hills, D3DTADDRESS_CLAMP, D3DTEXF_POINT);

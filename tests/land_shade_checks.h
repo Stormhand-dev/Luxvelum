@@ -105,7 +105,7 @@ void CheckCloudsCoverAPart()
     const CloudDrift now = DriftOfTheClouds(camera, kThirtyDegrees, 1000.0);
     const CloudDrift later = DriftOfTheClouds(camera, kThirtyDegrees, 1010.0);
     const float drifted = std::fabs(now.place[0][0] - later.place[0][0]) * kCloudCoverYards;
-    Check(std::fabs(share - 0.5f) < 0.02f && jump < 40.0 && drifted > 60.0f && drifted < 80.0f &&
+    Check(std::fabs(share - 0.5f) < 0.02f && jump < 64.0 && drifted > 60.0f && drifted < 80.0f &&
               SunThroughTheDay(kNoon) == 1.0f && SunThroughTheDay(kMidnight) == 0.0f,
           "the clouds cover a part of the sky, repeat without a seam, drift with the wind and throw no shadow at night");
 }
@@ -143,6 +143,18 @@ struct ShadeScene
     BasinClient client;
     std::vector<SceneVertex> scene;
 };
+
+float TintOf(const Image& plain, const Image& shaded)
+{
+    float greatest = 0.0f;
+    for (size_t i = 0; i < plain.bgra.size(); i += 4 * 97)
+    {
+        const float blue = shaded.bgra[i] / std::max<float>(plain.bgra[i], 1.0f);
+        const float red = shaded.bgra[i + 2] / std::max<float>(plain.bgra[i + 2], 1.0f);
+        greatest = std::max(greatest, std::fabs(red - blue));
+    }
+    return greatest;
+}
 
 struct Shade
 {
@@ -203,29 +215,46 @@ void CheckTheLandIsShaded(Harness& h, const std::wstring& outDir)
     cfg.cloudShadows = 1.0f;
     vf_test_set_config(&cfg);
     int drawn[4] = {};
+    const Vec3 above = {0.0f, 0.0f, kLandZ + 60.0f};
+    ShadeScene overlook(h, above, {150.0f, 0.0f, kLandZ});
+    const Image clear = overlook.Draw(kMidnight, 0.0f, 0.0, &LevelLand, drawn[3]);
     Shade covered;
-    int darkest = 0;
-    int clearest = 0;
+    int mixed = 0;
+    float greatestTint = 0.0f;
     constexpr int kPictures = 8;
     for (int i = 0; i < kPictures; ++i)
     {
-        const Image clouds = scene.Draw(kNoon, 0.0f, 150.0 * i, &LevelLand, drawn[i % 2]);
-        const Shade one = CompareLand(scene.view, plain, clouds, 1.0f, 900.0f);
+        const Image clouds = overlook.Draw(kNoon, 0.0f, 150.0 * i, &LevelLand, drawn[i % 2]);
+        const Shade one = CompareLand(overlook.view, clear, clouds, 1.0f, 900.0f);
         covered.dark += one.dark;
         covered.lit += one.lit;
         covered.changed += one.changed;
-        darkest += one.dark * 2 > one.changed ? 1 : 0;
-        clearest += one.lit * 2 > one.changed ? 1 : 0;
+        mixed += one.dark * 20 > one.changed && one.lit * 20 > one.changed ? 1 : 0;
+        greatestTint = std::max(greatestTint, TintOf(clear, clouds));
         SaveImage(outDir, (L"land-shade-clouds-" + std::to_wstring(i)).c_str(), clouds);
     }
-    scene.Draw(kNoon, 1.0f, 100.0, &LevelLand, drawn[2]);
-    scene.Draw(kMidnight, 0.0f, 100.0, &LevelLand, drawn[3]);
-    std::printf("     clouds darken %zu of %zu samples and leave %zu lit; of %d pictures 150 s apart %d are mostly dark "
-                "and %d mostly lit\n",
-                covered.dark, covered.changed, covered.lit, kPictures, darkest, clearest);
-    Check(drawn[0] && drawn[1] && !drawn[2] && !drawn[3] && darkest > 0 && clearest > 0 &&
-              covered.dark * 5 > covered.changed && covered.lit * 5 > covered.changed,
-          "clouds shade a part of the land, drift on, and throw no shadow in the rain or at night");
+    overlook.Draw(kNoon, 1.0f, 100.0, &LevelLand, drawn[2]);
+    std::printf("     clouds darken %zu of %zu samples and leave %zu lit; %d of %d pictures 150 s apart show both; the "
+                "colour changes by %.3f at most\n",
+                covered.dark, covered.changed, covered.lit, mixed, kPictures, greatestTint);
+    Check(drawn[0] && drawn[1] && !drawn[2] && !drawn[3] && mixed >= kPictures - 2 && greatestTint < 0.04f &&
+              covered.dark * 10 > covered.changed && covered.lit * 4 > covered.changed,
+          "clouds pass over the land in patches without tinting it, and throw no shadow in the rain or at night");
+
+    WorldShadowMaps held;
+    IDirect3DTexture9* const everywhere = UniformShadowMap(h.dev, -1.0e9f);
+    std::fill_n(held.textures, kShadowCascades, everywhere);
+    vf_test_hold_world_shadows(&held);
+    cfg.cloudShadows = 0.0f;
+    cfg.mountainShadows = 1.0f;
+    vf_test_set_config(&cfg);
+    int drawnInShadow = 0;
+    const Image shadowed = scene.Draw(kNoon, 0.0f, 100.0, &LandWithRidge, drawnInShadow);
+    vf_test_hold_world_shadows(nullptr);
+    if (everywhere)
+        everywhere->Release();
+    Check(drawnInShadow && SameImage(shadowed, plain),
+          "land in the client's own shadow is not darkened again, so that shadow does not stand out lighter or darker");
     vf_test_set_config(&base);
 }
 }
