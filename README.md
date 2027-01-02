@@ -824,10 +824,7 @@ out, and the height picked last keeps its place until another weighs half as muc
   part of one (the boxes tested at `0x79A205` and `0x79A0D6`, seen by the camera or its reflection) over a piece of
   water in view, its foot less than 4 yd above it, within 100 yd to begin and 125 yd to stay. On open lakes the
   reflections come from the screen and what the water remembers. At the lake in Elwynn Forest (−9528, −320, 62) the
-  mirror cost 2.0 ms of 17.4 (57.5 to 64.8 FPS), and as the camera tilted down the gaps between the mirrored trees
-  changed their shape and colour from frame to frame: the hill behind the bank went missing, since what the camera's
-  horizon hides is not kept, and the gaps took the far screen, the memory or the sky in turn (owner's screenshots of
-  2027-01-02, v2.0.0-test.33).
+  mirror cost 2.0 ms of 17.4 (57.5 to 64.8 FPS, owner's measurement of 2027-01-02, v2.0.0-test.33).
 - After 20 frames under 0.2% the water also leaves out the depth of the ground before the plants, the blur of the scene
   copy and the memory of the surroundings. At Fairbreeze Village water on 0.04% of the view had cost 1.0 ms (the same
   day).
@@ -903,6 +900,12 @@ camera's. The same test with the same frustum answers both.
 - The box test `0x9839E0` is asked at `0x799DF5` and `0x799E60` for the ground, `0x79A205` and `0x79A0D6` for the parts
   of buildings and ships and `0x7911FB` and `0x79127E` for the models of units; its wrapper `0x78FB20`, which answers 1
   for hidden, at `0x7B3A5B` for those parts again.
+- A piece of ground comes into the client's list of the frame only through `0x7C3E70` (called at `0x7D6CDA` for every
+  piece of a tile), which asks the wrapper `0x78FB20` first: `0x7C3E7A 8D 7E 4C 57 E8 9D BC FC FF`, the box at `+0x4C`,
+  out with 1. Up to v2.0.0-test.34 that call at `0x7C3E7E` was not turned over, so the mirror kept only ground that
+  still touched the screen. With each step the camera tilted down, more hills and mountains, and the trees on them, went
+  missing from the water, and their place took the sky (owner's screenshots of the lake in Elwynn Forest and of Menethil
+  Harbor, 2027-01-02).
 - The sphere test `0x983D20` is asked at `0x79310E` for units and objects and `0x79887E` for trees; its wrappers
   `0x791120`, 1 for hidden, at `0x7999FF` for what stands on the ground, and `0x983FB0` at `0x799C52` and `0x7932F2` for
   what stands on or in a building or ship.

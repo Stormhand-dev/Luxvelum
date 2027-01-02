@@ -177,6 +177,7 @@ const CallSite kMirrorCullSites[kMirrorCullSiteCount] = {
     {0x00799C52, kCentreInFrustum, &CentreInFrustumThunk},
     {0x007932F2, kCentreInFrustum, &CentreInFrustumThunk},
     {0x007B3A5B, kBoxOutOfView, &BoxOutOfViewThunk},
+    {0x007C3E7E, kBoxOutOfView, &BoxOutOfViewThunk},
     {0x007999FF, kCentreOutOfView, &CentreOutOfViewThunk},
     {0x0079311C, kInsideOccluder, &InsideOccluderThunk},
     {0x00798888, kInsideOccluder, &InsideOccluderThunk},

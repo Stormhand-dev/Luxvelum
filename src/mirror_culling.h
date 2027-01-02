@@ -2,7 +2,7 @@
 
 #include "call_site.h"
 
-constexpr int kMirrorCullSiteCount = 24;
+constexpr int kMirrorCullSiteCount = 25;
 extern const CallSite kMirrorCullSites[kMirrorCullSiteCount];
 
 void ReflectBoxInWater(const float* box, float waterHeight, float (&reflected)[6]);

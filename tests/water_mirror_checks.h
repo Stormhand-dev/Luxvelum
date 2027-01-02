@@ -455,6 +455,18 @@ void CheckMirroredListKeepsGroupsWhole()
           "models drawn as one group stay together in the mirror, and those that would merge stay apart");
 }
 
+void CheckGroundOffTheScreenReachesTheClientsList()
+{
+    constexpr uintptr_t kGroundIntoTheList = 0x007C3E7E;
+    constexpr uintptr_t kBoxOutOfView = 0x0078FB20;
+    const CallSite* const end = kMirrorCullSites + kMirrorCullSiteCount;
+    const CallSite* const site = std::find_if(kMirrorCullSites, end, [](const CallSite& candidate) {
+        return candidate.site == kGroundIntoTheList;
+    });
+    Check(site != end && site->target == kBoxOutOfView,
+          "a hill or mountain off the screen is looked at turned over before the client takes its ground into its list");
+}
+
 void CheckWhatLeavesTheScreenStaysInTheWater()
 {
     const WaterView view = MakeWaterView({0, 0, 9}, {14, 0, 0});
@@ -694,6 +706,7 @@ void CheckMirrorMath()
     CheckEveryPartIsMeasuredOnItsOwn();
     CheckTheMirrorRestsWhenTheWaterIsHidden();
     CheckBuildingsAtTheWaterAreFound();
+    CheckGroundOffTheScreenReachesTheClientsList();
     CheckWhatLeavesTheScreenStaysInTheWater();
 }
 
