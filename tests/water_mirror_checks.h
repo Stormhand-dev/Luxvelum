@@ -457,7 +457,7 @@ void CheckMirroredListKeepsGroupsWhole()
 
 void CheckGroundOffTheScreenReachesTheClientsList()
 {
-    constexpr uintptr_t kGroundIntoTheList = 0x007C3E7E;
+    static constexpr uintptr_t kGroundIntoTheList = 0x007C3E7E;
     constexpr uintptr_t kBoxOutOfView = 0x0078FB20;
     const CallSite* const end = kMirrorCullSites + kMirrorCullSiteCount;
     const CallSite* const site = std::find_if(kMirrorCullSites, end, [](const CallSite& candidate) {
