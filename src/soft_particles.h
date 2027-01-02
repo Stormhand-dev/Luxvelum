@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine_particles.h"
 #include "soft_particle_shader.h"
 
 #include <d3d9.h>
@@ -17,10 +18,12 @@ struct SoftParticleStats
 {
     unsigned faded = 0;
     unsigned hard = 0;
+    unsigned worn = 0;
     const char* hardReason = "";
 };
 
-void SetDrawingParticles(bool drawing);
+void BeginDrawingParticles(const ParticleOrigin& origin);
+void EndDrawingParticles();
 bool DrawingParticles();
 
 class SoftParticles

@@ -197,6 +197,7 @@ private:
     UINT MirrorColumns() const { return m_copyW / 2; }
     UINT MirrorRows() const { return m_copyH / 2; }
     bool PlaceMirror(IDirect3DDevice9* dev);
+    float MirrorStrength() const;
     void FillMirrorConstants(ShadingConstants& c) const;
     void RememberSurroundings(IDirect3DDevice9* dev, double seconds);
     bool RemembersSurroundings() const;
@@ -241,6 +242,7 @@ private:
     static uint32_t TilesOf(const WaterPreset& preset);
     uint32_t DrawnTileMask() const;
     bool PrepareWaves(IDirect3DDevice9* dev);
+    bool WavesOfAnEarlierFrameDo();
     bool SimulateWaves(IDirect3DDevice9* dev, double seconds);
     bool RippleContinuityBroken(double seconds) const;
     void RestartRipples();
@@ -362,6 +364,9 @@ private:
     float m_summaryRain = 0.0f;
     uint32_t m_summaryDroppedSteps = 0;
     double m_lastSeconds = -1.0;
+    double m_lastWaveSeconds = -1.0;
+    uint32_t m_lastWaveTiles = 0;
+    int m_framesOnTheseWaves = 0;
     WaterRipples m_ripples;
     WaterRipples m_shipWaves{kShipWakeGrid};
     bool m_wakesShaded = false;

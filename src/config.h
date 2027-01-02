@@ -104,6 +104,7 @@ struct Config
     bool grassParting = true;
     float grassWindStrength = 1.0f;
     int debugView = 0;
+    bool fogInTwoSteps = true;
     bool sunMarker = false;
     int logLevel = 1;
     bool water = true;

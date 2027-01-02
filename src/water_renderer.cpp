@@ -2,6 +2,7 @@
 
 #include "fog_model.h"
 #include "fullscreen_triangle.h"
+#include "gpu_parts.h"
 #include "log.h"
 #include "water_classify.h"
 #include "water_data.h"
@@ -516,6 +517,7 @@ void WaterRenderer::ReleaseDefaultPool()
     m_armed = false;
     m_stencilArmed = false;
     m_lastSeconds = -1.0;
+    m_lastWaveSeconds = -1.0;
     m_fft.ReleaseDefaultPool();
     m_ripples.ReleaseDefaultPool();
     m_shipWaves.ReleaseDefaultPool();
@@ -1271,10 +1273,15 @@ bool WaterRenderer::PlaceMirror(IDirect3DDevice9* dev)
     return true;
 }
 
+float WaterRenderer::MirrorStrength() const
+{
+    return m_mirrorPlaced ? Saturate(m_cfg.waterMirror) * m_sight.Seen().MirrorPresence() : 0.0f;
+}
+
 void WaterRenderer::FillMirrorConstants(ShadingConstants& c) const
 {
     const float height = static_cast<float>(m_copyH + m_memoryRows);
-    c.mirror = {m_mirrorPlaced ? m_mirror.PlaneHeight() : 0.0f, m_mirrorPlaced ? Saturate(m_cfg.waterMirror) : 0.0f,
+    c.mirror = {m_mirrorPlaced ? m_mirror.PlaneHeight() : 0.0f, MirrorStrength(),
                 static_cast<float>(MirrorColumns()), static_cast<float>(MirrorRows())};
     c.mirrorAtlas = {static_cast<float>(MirrorFirstRow()), static_cast<float>(MirrorFirstRow()) / height,
                      1.0f / static_cast<float>(m_copyW), 1.0f / height};
@@ -1480,6 +1487,7 @@ bool WaterRenderer::Begin(IDirect3DDevice9* dev, const SceneDepth& depth, const 
     CaptureClientState();
     for (DWORD i = 1; i < kMaxRenderTargets; ++i)
         dev->SetRenderTarget(i, nullptr);
+    const GpuPartClock clock(dev, GpuPart::WaterCopies);
     const bool colourCopied = CopySceneColour(dev, m_saved.colour[0], vp);
     const bool copied = colourCopied && depth.Refresh(dev);
     if (copied)
@@ -1585,9 +1593,19 @@ bool WaterRenderer::PrepareWaves(IDirect3DDevice9* dev)
     return m_wavesAttempted && m_fft.Prepare(dev, m_waveSettings, GlobalWaterData().Tiles(), m_waveTiles);
 }
 
+bool WaterRenderer::WavesOfAnEarlierFrameDo()
+{
+    return m_sight.Seen().HardlyAny() && m_lastWaveSeconds >= 0.0 && m_lastWaveTiles == m_waveTiles &&
+           ++m_framesOnTheseWaves < kFramesOnTheSameWaves;
+}
+
 bool WaterRenderer::SimulateWaves(IDirect3DDevice9* dev, double seconds)
 {
-    const double step = m_lastSeconds < 0.0 ? 0.0 : std::clamp(seconds - m_lastSeconds, 0.0, kMaxFoamStepSeconds);
+    const double step =
+        m_lastWaveSeconds < 0.0 ? 0.0 : std::clamp(seconds - m_lastWaveSeconds, 0.0, kMaxFoamStepSeconds);
+    m_lastWaveSeconds = seconds;
+    m_lastWaveTiles = m_waveTiles;
+    m_framesOnTheseWaves = 0;
     return m_fft.Run(dev, m_waveSettings, GlobalWaterData().Tiles(), seconds, static_cast<float>(step));
 }
 
@@ -2389,7 +2407,10 @@ bool WaterRenderer::ShadeTaggedWater(IDirect3DDevice9* dev, const SceneDepth& de
     dev->SetDepthStencilSurface(nullptr);
     SetPassState(dev);
     RaiseInjectedFault(WaterFaultStage::End);
-    m_wavesSimulated = wavesPrepared && SimulateWaves(dev, seconds);
+    {
+        const GpuPartClock clock(dev, GpuPart::WaterWaves);
+        m_wavesSimulated = wavesPrepared && (WavesOfAnEarlierFrameDo() || SimulateWaves(dev, seconds));
+    }
     dev->SetRenderTarget(1, nullptr);
     m_wakesShaded = SimulateShipWakes(dev, seconds);
     m_ripplesShaded = SimulateRipples(dev, seconds);
@@ -2401,6 +2422,7 @@ bool WaterRenderer::ShadeTaggedWater(IDirect3DDevice9* dev, const SceneDepth& de
     BlurSceneCopy(dev);
     m_shadowed = DrawShadowsOntoTheCopy(dev);
     RememberSurroundings(dev, seconds);
+    const GpuPartClock clock(dev, GpuPart::WaterShading);
     ShadeClasses(dev, m_saved.colour[0], depth.bound, seconds);
     RestoreTargets(dev);
     m_lastSeconds = seconds;

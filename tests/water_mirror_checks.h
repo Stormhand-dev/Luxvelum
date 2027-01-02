@@ -381,15 +381,27 @@ void CheckTheMirrorRestsWhenTheWaterIsHidden()
         water.Note(0.0f);
     const bool patient = !water.MirrorRests();
     water.Note(0.001f);
-    const bool rests = water.MirrorRests();
-    water.Note(0.003f);
+    bool fades = !water.MirrorRests();
+    float presence = water.MirrorPresence();
+    for (int i = 0; i < kFramesToFadeTheMirror - 1; ++i)
+    {
+        water.Note(0.015f);
+        fades = fades && water.MirrorPresence() < presence;
+        presence = water.MirrorPresence();
+    }
+    const bool rests = water.MirrorRests() && presence == 0.0f && !water.HardlyAny();
+    water.Note(0.001f);
+    const bool hardlyAny = water.HardlyAny();
+    water.Note(0.025f);
     const bool steady = water.MirrorRests();
-    water.Note(0.01f);
-    const bool back = !water.MirrorRests();
+    water.Note(0.05f);
+    const bool back = !water.MirrorRests() && water.MirrorPresence() > 0.0f && water.MirrorPresence() < 0.1f;
     for (int i = 0; i < 100; ++i)
-        water.Note(0.003f);
-    Check(unknown && patient && rests && steady && back && !water.MirrorRests(),
-          "the mirror rests after a while of hardly any water in view and is back with the first frame of it");
+        water.Note(0.025f);
+    Check(unknown && patient && fades && rests && hardlyAny && steady && back && !water.MirrorRests() &&
+              water.MirrorPresence() == 1.0f,
+          "the mirror fades out and rests after a while of little water in view, and comes back with the first frame "
+          "of more, fading in");
 }
 
 void CheckMirroredListKeepsGroupsWhole()
@@ -590,11 +602,13 @@ void CheckHiddenWaterDrawsNoMirror(Harness& h, const Config& base)
     const int untilRest = framesUntil(walled, false);
     const float walledShare = vf_test_water_share();
     const int untilBack = framesUntil(open, true);
+    for (int frames = 0; frames < 2 * kFramesToFadeTheMirror; ++frames)
+        client.Render(frame);
     std::printf("     water covers %.1f%% of the open view and %.3f%% behind a wall, where the mirror rests after %d "
                 "frames; it is back %d after the wall is gone\n",
                 100.0f * openShare, 100.0f * walledShare, untilRest, untilBack);
-    Check(atFirst && untilRest >= kSmallWaterFramesBeforeTheMirrorRests - 1 &&
-              untilRest <= kSmallWaterFramesBeforeTheMirrorRests + 6 && untilBack <= 6,
+    Check(atFirst && untilRest >= kSmallWaterFramesBeforeTheMirrorRests + kFramesToFadeTheMirror - 2 &&
+              untilRest <= kSmallWaterFramesBeforeTheMirrorRests + kFramesToFadeTheMirror + 6 && untilBack <= 6,
           "water hidden behind a wall costs no mirror, and the mirror is back as soon as it shows");
 }
 

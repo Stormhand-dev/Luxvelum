@@ -1341,6 +1341,18 @@ bool ReadM2ModelPlacement(uintptr_t model, M2ModelPlacement& placement)
     }
 }
 
+uintptr_t ReadM2BatchModel(const void* batch)
+{
+    __try
+    {
+        return batch ? Read<uintptr_t>(reinterpret_cast<uintptr_t>(batch) + kM2BatchModel) : 0;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return 0;
+    }
+}
+
 bool ReadM2BatchBlendMode(const void* batch, uint16_t& blendMode)
 {
     if (!batch)

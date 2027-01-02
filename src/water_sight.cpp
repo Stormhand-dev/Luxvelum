@@ -15,6 +15,7 @@ void WaterInView::Note(float share)
         m_smallFrames = std::min(m_smallFrames + 1, kSmallWaterFramesBeforeTheMirrorRests);
         m_rests = m_rests || m_smallFrames == kSmallWaterFramesBeforeTheMirrorRests;
     }
+    m_shownFrames = std::clamp(m_shownFrames + (m_rests ? -1 : 1), 0, kFramesToFadeTheMirror);
 }
 
 void WaterInView::Forget()

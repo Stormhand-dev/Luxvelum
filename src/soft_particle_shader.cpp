@@ -235,6 +235,13 @@ SoftParticleBlend SoftParticleBlendOf(bool blended, uint32_t source, uint32_t de
     return {};
 }
 
+float SoftParticleFadeYards(bool worn, float radius, float settingYards)
+{
+    if (worn)
+        return 0.0f;
+    return radius > 0.0f ? std::min(settingYards, kSoftParticleFadePerRadius * radius) : settingYards;
+}
+
 SoftParticleConstants SoftParticleConstantsFor(const SoftParticleDepth& depth, const SoftParticleBlend& blend,
                                                const float* clientFog, float fadeYards)
 {

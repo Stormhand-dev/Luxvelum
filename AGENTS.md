@@ -112,7 +112,8 @@ reverse-engineering evidence.
   see-through models after the early composite), `vertex_shader_survey` (each new vertex shader's length logged),
   `shader_tokens` (reading, assembling and redirecting shader model 3 tokens), `soft_particle_shader` and
   `soft_particles` (the depth fade spliced into the client's particle shaders, bound for the particle draws),
-  `terrain_light_shader`, `terrain_lights` and `terrain_lighting` (the terrain lit by torches at every pixel: the
+  `engine_particles` (the radius of an
+  emitter's particles and whether a unit wears them), `terrain_light_shader`, `terrain_lights` and `terrain_lighting` (the terrain lit by torches at every pixel: the
   splices, the lights of each map chunk, the draws), `grass_wind` (WarcraftXL's grass sway spliced into the bytecode of
   the client's grass shaders, known by their tokens, its constants c14..c21 kept by the device wrapper),
   `grass_blade_survey` (each grass texture's blades, weighed by height into a uv weight map that the motion samples as
@@ -137,7 +138,7 @@ reverse-engineering evidence.
   client's camera does not see but the water reflects, kept from its culling), `mirror_sight` and `mirror_clipping`
   (what the mirrored camera sees through the water, and the draws of the rest left out), `water_sight` (how much of the
   view the water covers, so the mirror rests when none shows), `cost_probe` (the Debug section's measurement of each
-  part of Luxvelum), `water_rain` (raindrops on that map), `water_wind` (the wind that wanders and changes with the
+  part of Luxvelum), `gpu_parts` (the graphics card's time of each pass during it), `water_rain` (raindrops on that map), `water_wind` (the wind that wanders and changes with the
   rain), `water_light_colours` (the water a few lights bring), `underwater_edges` (how dark the screen's edges get with
   the depth), `client_ripple_sprites` (hold on the client's `waterRipples` splash and wake sprites), `water_renderer`
   (copies, stencil tagging, shading, the medium under water); look: `forever_look` (Forever glow byte before the fog

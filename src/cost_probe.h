@@ -11,7 +11,7 @@ struct CostStage
     bool switchedOff;
 };
 
-constexpr int kCostStages = 16;
+constexpr int kCostStages = 17;
 extern const CostStage kCostStage[kCostStages];
 
 struct CostFrame

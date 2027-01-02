@@ -2,9 +2,12 @@
 
 #include <d3d9.h>
 
-constexpr float kWaterTooSmallForTheMirror = 0.002f;
-constexpr float kWaterLargeEnoughForTheMirror = 0.004f;
+constexpr float kWaterTooSmallForTheMirror = 0.02f;
+constexpr float kWaterLargeEnoughForTheMirror = 0.03f;
+constexpr float kHardlyAnyWater = 0.002f;
 constexpr int kSmallWaterFramesBeforeTheMirrorRests = 20;
+constexpr int kFramesToFadeTheMirror = 30;
+constexpr int kFramesOnTheSameWaves = 3;
 
 class WaterInView
 {
@@ -12,11 +15,14 @@ public:
     void Note(float share);
     void Forget();
     float Share() const { return m_share; }
-    bool MirrorRests() const { return m_rests; }
+    bool MirrorRests() const { return m_rests && m_shownFrames == 0; }
+    bool HardlyAny() const { return MirrorRests() && m_share < kHardlyAnyWater; }
+    float MirrorPresence() const { return static_cast<float>(m_shownFrames) / kFramesToFadeTheMirror; }
 
 private:
     float m_share = 1.0f;
     int m_smallFrames = 0;
+    int m_shownFrames = kFramesToFadeTheMirror;
     bool m_rests = false;
 };
 

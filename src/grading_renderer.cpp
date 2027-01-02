@@ -1,6 +1,7 @@
 #include "grading_renderer.h"
 
 #include "fullscreen_triangle.h"
+#include "gpu_parts.h"
 #include "log.h"
 
 #include "ps_grade.h"
@@ -368,6 +369,7 @@ bool GradingRenderer::GradeTarget(IDirect3DDevice9* dev, BoundTargets& bound, co
         return Skip("surface description failed");
     if (!InsideTarget(world, desc))
         return Skip("world viewport outside the render target");
+    const GpuPartClock clock(dev, GpuPart::Grading);
     if (!CopyWorld(dev, bound.colour[0], desc, world))
         return false;
     DrawGraded(dev, bound, world, pass);

@@ -6,6 +6,7 @@
 #include "fog_data.h"
 #include "fog_model.h"
 #include "fog_volume_pass.h"
+#include "gpu_parts.h"
 #include "gpu_timing.h"
 #include "light_on_screen.h"
 #include "msaa_depth.h"
@@ -59,6 +60,26 @@ private:
         bool lit;
         bool noisy;
         int quality;
+        bool inTwoSteps;
+    };
+
+    struct CompositeStep
+    {
+        IDirect3DPixelShader9* shader;
+        DWORD marker;
+        DWORD tested;
+        DWORD toggled;
+    };
+
+    struct CompositeSamples
+    {
+        IDirect3DPixelShader9* shader;
+        IDirect3DPixelShader9* matched;
+        DWORD marker;
+        DWORD tested;
+        DWORD fogged;
+        GpuPart matchedPart;
+        GpuPart part;
     };
 
     struct GodRayFrame
@@ -95,7 +116,8 @@ private:
     void ReleaseSplitComposites();
     IDirect3DPixelShader9* CompositeShader(const CompositeChoice& choice, bool splitSamples) const;
     void MarkSilhouetteSamples(IDirect3DDevice9* dev, IDirect3DSurface9* sampleDepth, const D3DVIEWPORT9& vp);
-    void DrawSamplesMarked(IDirect3DDevice9* dev, DWORD marker, IDirect3DPixelShader9* shader, const float* side);
+    void DrawCompositeStep(IDirect3DDevice9* dev, const CompositeStep& step);
+    void DrawCompositeOn(IDirect3DDevice9* dev, const CompositeSamples& samples);
     void DrawCompositeBySampleDepth(IDirect3DDevice9* dev, IDirect3DSurface9* sampleDepth, const D3DVIEWPORT9& vp,
                                     const CompositeChoice& choice, bool overwrites);
     bool EnsureStateBlock(IDirect3DDevice9* dev);
@@ -145,6 +167,8 @@ private:
     IDirect3DPixelShader9* m_litComposite[3] = {};
     IDirect3DPixelShader9* m_litNoisyComposite[3] = {};
     IDirect3DPixelShader9* m_silhouetteMask = nullptr;
+    IDirect3DPixelShader9* m_matchedComposite = nullptr;
+    IDirect3DPixelShader9* m_matchedSplitComposite = nullptr;
     IDirect3DPixelShader9* m_splitComposite[3] = {};
     IDirect3DPixelShader9* m_noisySplitComposite[3] = {};
     IDirect3DPixelShader9* m_litSplitComposite[3] = {};

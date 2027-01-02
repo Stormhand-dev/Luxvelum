@@ -15,6 +15,7 @@
 #include "grass_blade_survey.h"
 #include "grass_wind.h"
 #include "shader_tokens.h"
+#include "engine_particles.h"
 #include "soft_particle_shader.h"
 #include "terrain_light_shader.h"
 #include "terrain_lights.h"

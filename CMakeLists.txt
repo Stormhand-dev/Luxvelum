@@ -106,6 +106,8 @@ vf_shader(ps_lit_noisy_split_composite_mid vf_composite_split.hlsl ps_3_0 /DSTEP
 vf_shader(ps_lit_noisy_split_composite_high vf_composite_split.hlsl ps_3_0 /DSTEPS=32 /DLOCAL_LIGHTS=1
           /DSAMPLES_AUTHORED_NOISE=1 /DVARIES_DENSITY=0)
 vf_shader(ps_silhouette_mask vf_silhouette_mask.hlsl ps_3_0 /DLOCAL_LIGHTS=0)
+vf_shader(ps_composite_matched vf_composite_matched.hlsl ps_3_0 /DSTEPS=16 /DLOCAL_LIGHTS=0)
+vf_shader(ps_split_composite_matched vf_composite_split_matched.hlsl ps_3_0 /DSTEPS=16 /DLOCAL_LIGHTS=0)
 vf_shader(ps_ray_mask vf_ray_mask.hlsl ps_3_0)
 vf_shader(ps_ray_blur vf_ray_blur.hlsl ps_3_0)
 vf_shader(ps_ray_shafts vf_ray_shafts.hlsl ps_3_0)
@@ -186,6 +188,7 @@ add_library(Luxvelum SHARED
     src/fog_volume_pass.cpp
     src/fog_volumes.cpp
     src/forever_look.cpp
+    src/gpu_parts.cpp
     src/gpu_timing.cpp
     src/grading_renderer.cpp
     src/hooks.cpp
@@ -215,6 +218,7 @@ add_library(Luxvelum SHARED
     src/world_constants.cpp
     src/water_sight.cpp
     src/engine_footsteps.cpp
+    src/engine_particles.cpp
     src/engine_weather.cpp
     src/weather_effects.cpp
     src/weather_renderer.cpp
@@ -268,7 +272,8 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/fog_data_choice.cpp src/fog_layer_fold.cpp src/dxvk_vendor.cpp src/vertex_shader_survey.cpp
                src/draw_order_survey.cpp src/character_last.cpp
                src/grass_blade_survey.cpp src/grass_wind.cpp src/shader_tokens.cpp src/still_clutter.cpp
-               src/soft_particle_shader.cpp src/terrain_light_shader.cpp src/terrain_lights.cpp
+               src/engine_particles.cpp src/soft_particle_shader.cpp src/terrain_light_shader.cpp
+               src/terrain_lights.cpp
                src/world_image.cpp src/world_shadows.cpp
                src/engine_ships.cpp src/engine_mirror.cpp src/water_mirror.cpp
                src/mirror_culling.cpp src/mirror_sight.cpp

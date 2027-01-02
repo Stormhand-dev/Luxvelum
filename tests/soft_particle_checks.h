@@ -213,8 +213,64 @@ void CheckTheFadeIsValid()
           "Microsoft's shader validator accepts the faded particle shader");
 }
 
+struct ClientEmitter
+{
+    alignas(4) unsigned char emitter[0x200] = {};
+    alignas(4) unsigned char model[0x60] = {};
+    float sizes[3][2] = {};
+    ParticleSizeTrack track = {{0, 0}, 3, sizes};
+
+    explicit ClientEmitter(float radius)
+    {
+        sizes[0][0] = sizes[0][1] = 0.5f * radius;
+        sizes[1][0] = radius;
+        const ParticleSizeTrack* const shared = &track;
+        std::memcpy(emitter + 0xE0, &shared, sizeof(shared));
+    }
+
+    void WornBy(const void* unit) { std::memcpy(model + 0x48, &unit, sizeof(unit)); }
+    void ScaledByItsTransform(float scale)
+    {
+        const uint32_t flag = 0x400;
+        std::memcpy(emitter + 0x134, &flag, sizeof(flag));
+        std::memcpy(emitter + 0x1EC, &scale, sizeof(scale));
+    }
+    ParticleOrigin Origin() const
+    {
+        return engine::OriginOfParticles(emitter, reinterpret_cast<uintptr_t>(model));
+    }
+    float FadeYards() const
+    {
+        const ParticleOrigin origin = Origin();
+        return SoftParticleFadeYards(origin.worn, origin.radius, 0.5f);
+    }
+};
+
+void CheckFlamesOnWeaponsStay()
+{
+    ClientEmitter sword(0.2f);
+    const float planted = sword.FadeYards();
+    sword.WornBy(&planted);
+    ClientEmitter smoke(2.0f);
+    ClientEmitter torch(0.2f);
+    torch.ScaledByItsTransform(2.0f);
+    const SoftParticleBlend added = SoftParticleBlendOf(true, D3DBLEND_SRCALPHA, D3DBLEND_ONE);
+    const Pixel flame = {4.0f, 4.15f, added, {0.0f, 1.0f, 1.0f, 0.0f}, planted};
+    std::string unknown;
+    std::printf("     fade: small flame %.3f yd, twice as large %.3f yd, smoke %.3f yd, on a weapon %.3f yd\n", planted,
+                torch.FadeYards(), smoke.FadeYards(), sword.FadeYards());
+    Check(sword.Origin().worn && sword.FadeYards() == 0.0f && !smoke.Origin().worn && smoke.FadeYards() == 0.5f,
+          "flames on a weapon keep the client's look, smoke in the world fades over the whole half yard");
+    Check(Near(planted, 0.1f) && Near(torch.FadeYards(), 0.2f) &&
+              SameColour(DrawnSoft(flame, unknown), DrawnByTheClient(flame)),
+          "small flames fade over half their own radius, so they still show close before a body");
+    Check(engine::OriginOfParticles(nullptr, 0).radius == 0.0f && SoftParticleFadeYards(false, 0.0f, 0.5f) == 0.5f,
+          "particles of unknown size fade over the setting's distance");
+}
+
 void CheckSoftParticles()
 {
+    CheckFlamesOnWeaponsStay();
     CheckParticlesFadeBeforeSurfaces();
     CheckEveryBlendFadesToNothing();
     CheckUnknownShadersStayHard();

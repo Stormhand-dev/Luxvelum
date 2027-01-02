@@ -1,5 +1,9 @@
 #include "vf_integrate.hlsli"
 
+#ifndef ONLY_MATCHING_TAPS
+#define ONLY_MATCHING_TAPS 0
+#endif
+
 float4 cComposite : register(c96);
 float4 cGodRayColour : register(c97);
 float4 cSun : register(c98);
@@ -333,7 +337,12 @@ float4 DepthAwareUpsample(float2 pixel, float depth, float viewZ)
     }
     [branch] if (weightSum > 1e-6)
         return weightedFog / weightSum;
+#if ONLY_MATCHING_TAPS
+    clip(-1);
+    return 0;
+#else
     return FogWithoutMatchingTap(pixel, depth, viewZ);
+#endif
 }
 
 bool OnTheCharacterAt(float2 pixel)

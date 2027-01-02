@@ -49,6 +49,9 @@ struct SoftParticleConstants
 static_assert(sizeof(SoftParticleConstants) == kSoftParticleConstantCount * sizeof(float[4]),
               "SoftParticleConstants uploads as c220..c223");
 
+constexpr float kSoftParticleFadePerRadius = 0.5f;
+
+float SoftParticleFadeYards(bool worn, float radius, float settingYards);
 SoftParticleConstants SoftParticleConstantsFor(const SoftParticleDepth& depth, const SoftParticleBlend& blend,
                                                const float* clientFog, float fadeYards);
 void EncodedDepthFog(float* clientFog);

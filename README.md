@@ -150,6 +150,11 @@ lamps (Quality 2, 2560x1080, MSAA 4x) the fog took 8.53 ms with the lit composit
 lamp uploaded cost 0.08 ms more than the unlit one, and the lit composite with no lamp 1.1 ms more than the unlit one.
 `DebugView=4` paints the pixels that still march magenta over the transmittance.
 
+On a multisampled target each composite is drawn in two steps. The first, a short shader without the march and the
+lamps, fogs the pixels whose taps match and flips a stencil bit there; the second, the long shader, runs only where the
+bit is not set. The result is the same to the level (harness, a thicket of 220 twigs); whether it is faster is for the
+cost measurement to say, which draws the fog in one step for one of its stages and times each pass on the graphics card.
+
 Every full-screen pass draws one triangle whose edges lie outside the viewport (NDC −1.5 and 4.5), so it covers every
 4x sample of the edge columns; Direct3D 9 maps NDC −1 onto the first column's centres.
 
@@ -808,8 +813,11 @@ out, and the height picked last keeps its place until another weighs half as muc
 - The mirror rests while hardly any water shows (`WaterSight`). The client queues all water in its frustum, also what
   lies behind trees and hills. An occlusion query around its liquid draws counts the samples they cover (four a pixel
   with 4x multisampling, which test.25 took for pixels, so the mirror did not rest there); after 20 frames
-  under 0.2% of the view the mirror is no longer drawn, and the first count over 0.4% brings it back, one to three
-  frames late, with the screen's reflections until then. At Fairbreeze Village (8715, −6655, 99) no water could be seen,
+  under 2% of the view the mirror fades out over 30 frames and is no longer drawn, and the first count over 3% brings
+  it back, one to three frames late, fading in over the screen's reflections and what the water remembers. The limits
+  were 0.2% and 0.4% up to v2.0.0-test.32: in Elwynn Forest (−9549, −319, 65) water on 1.49% of the view had 2939 draws
+  mirrored for it, 21.5 ms a frame against 17.5 without (2027-01-01). Under 0.2% the waves of one frame also do for the next
+  two. At Fairbreeze Village (8715, −6655, 99) no water could be seen,
   yet the sea at height 0 had 3011 draws mirrored for it: 21.7 ms a frame, 18.7 without (test.24, 2026-12-31).
 - `0x79AC30` calls the terrain pass `0x798DA0` and `0x79AC35` the map object pass `0x7964A0`, both without arguments and
   each from there only. The hook on the first draws both mirrored, then runs the original.
@@ -1379,7 +1387,15 @@ compares the depth with the scene's, the copy the fog has just taken, and fades 
 surface with `k²(3 − 2k)`: the opacity for blends by alpha, the colour toward black for added light, toward white for a
 tint and toward grey for a doubled tint. Afterwards the client's shader and c30 return. A pixel shader without the fog
 input, a vertex shader that does not read c30, or an unblended draw stays as it is, and the log names each reason once.
-Particles drawn before the early composite, such as those under water, keep their hard edges. The splice is checked by
+Particles drawn before the early composite, such as those under water, keep their hard edges.
+
+Up to v2.0.0-test.32 the fade took the whole half yard for every particle, so the flames on a sword, which burn within
+half a yard of the blade and the body behind it, all but vanished (owner, 2027-01-01; they showed with `StockFog=0`,
+where no early composite is drawn and nothing fades). Particles of a model attached to another, such as a weapon in a
+hand, now keep the client's look, and every other particle fades over no more than half its own radius. The model is the
+one of the render state at the last batch fog (`+0x60`), its parent is at `+0x48`. An emitter's size track is at
+`+0xE0` (`0x97A795 8B 8E E0 00 00 00`, sampled by `0x979480`: keys counted at `+8`, listed at `+0xC`, two floats each);
+with flag `0x400` and without `0x200` at `+0x134` the size is scaled by `+0x1EC` (`0x97A7B7` to `0x97A7E1`). The splice is checked by
 interpreting it against the client's formula, and Microsoft's shader validator accepts it on all 448 variants of the
 stock client's model pixel shaders (`Combiners_*.bls`).
 

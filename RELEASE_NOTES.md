@@ -33,7 +33,8 @@
   just left the screen. New settings: Blurred reflections and Reflections remembered.
 - **Mirrored reflections.** The ground, buildings, ships, trees and characters are drawn a second time, mirrored in the
   water, so you see the underside of piers and the windows of a ship's stern in it, and the reflection stays steady as
-  the camera moves, even for what is no longer on the screen. It costs some FPS near water. New setting: Mirrored
+  the camera moves, even for what is no longer on the screen. It costs some FPS near water and rests while only a
+  little water is in view. New setting: Mirrored
   reflections.
 - **Clean reflections under piers and ships.** Seen from close by, the water under them no longer shows patches of the
   ground or a bright line along their edge, and a ship beside you stays in the water when you look down.
@@ -46,7 +47,7 @@
 - **Ripples reach farther.** Wakes of players and creatures and the rings of raindrops now reach about 40 yards around
   you instead of 24.
 - **Soft particles.** Smoke, fire and spell effects fade where they touch the ground or a wall instead of ending in a
-  hard line. New setting: Soft particles.
+  hard line; effects on weapons stay as they were. New setting: Soft particles.
 - **Better waves.** The crests and troughs of rough water have different colours, and steep waves reflect the horizon.
 - **Bones and stones that stay put.** The ribs and skulls of the Dead Scar no longer lean away like grass when you walk
   through them.

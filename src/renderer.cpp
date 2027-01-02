@@ -48,6 +48,8 @@
 #include "ps_ray_mask.h"
 #include "ps_ray_shafts.h"
 #include "ps_silhouette_mask.h"
+#include "ps_composite_matched.h"
+#include "ps_split_composite_matched.h"
 #include "ps_split_composite_high.h"
 #include "ps_split_composite_low.h"
 #include "ps_split_composite_mid.h"
@@ -72,9 +74,12 @@ constexpr UINT kPixelConstants = 103;
 constexpr UINT kSampleSideRegister = 99;
 constexpr int kQualityLevels = 3;
 constexpr DWORD kAllStencilBits = 0xFF;
+constexpr DWORD kMarkerBits = 0x3F;
+constexpr DWORD kWholePixelFogged = 0x40;
+constexpr DWORD kSideFogged = 0x80;
 constexpr DWORD kUnmarkedSamples = 0;
 constexpr DWORD kNearSamples = 1;
-constexpr DWORD kFarSamples = ~kUnmarkedSamples & kAllStencilBits;
+constexpr DWORD kFarSamples = ~kUnmarkedSamples & kMarkerBits;
 constexpr DWORD kStages = 16;
 constexpr DWORD kScreenHaloShadowStage = 5;
 constexpr UINT kLayerNoiseRegister = 36;
@@ -544,6 +549,7 @@ void Renderer::ReleaseDefaultPool()
     SafeRelease(m_probeReadback);
     SafeRelease(m_probeCopied);
     m_gpuTimer.Release();
+    ReleaseGpuParts();
     m_raySourceTimer.Release();
     m_lateGodRays = {};
     SafeRelease(m_state);
@@ -783,6 +789,8 @@ bool Renderer::EnsureShaders(IDirect3DDevice9* dev)
 void Renderer::ReleaseSplitComposites()
 {
     SafeRelease(m_silhouetteMask);
+    SafeRelease(m_matchedComposite);
+    SafeRelease(m_matchedSplitComposite);
     for (auto*& ps : m_splitComposite)
         SafeRelease(ps);
     for (auto*& ps : m_noisySplitComposite)
@@ -813,6 +821,11 @@ bool Renderer::EnsureSplitComposites(IDirect3DDevice9* dev)
         for (int quality = 0; quality < kQualityLevels && SUCCEEDED(result); ++quality)
             result = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(code[family][quality]),
                                             &shaders[family][quality]);
+    if (SUCCEEDED(result))
+        result = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_ps_composite_matched), &m_matchedComposite);
+    if (SUCCEEDED(result))
+        result = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_ps_split_composite_matched),
+                                        &m_matchedSplitComposite);
     if (SUCCEEDED(result))
         result = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_ps_silhouette_mask), &m_silhouetteMask);
     if (SUCCEEDED(result))
@@ -859,50 +872,60 @@ void Renderer::MarkSilhouetteSamples(IDirect3DDevice9* dev, IDirect3DSurface9* s
     dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
     dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_ALWAYS);
     dev->SetRenderState(D3DRS_STENCILREF, kNearSamples);
-    dev->SetRenderState(D3DRS_STENCILMASK, kAllStencilBits);
-    dev->SetRenderState(D3DRS_STENCILWRITEMASK, kAllStencilBits);
+    dev->SetRenderState(D3DRS_STENCILMASK, kMarkerBits);
+    dev->SetRenderState(D3DRS_STENCILWRITEMASK, kMarkerBits);
     dev->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_INVERT);
     dev->SetRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_REPLACE);
     dev->SetRenderState(D3DRS_STENCILFAIL, D3DSTENCILOP_KEEP);
     DrawFullscreenTriangle(dev);
     dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
     dev->SetRenderState(D3DRS_COLORWRITEENABLE, colourWrites);
-    dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_EQUAL);
-    dev->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_KEEP);
     dev->SetRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP);
-    dev->SetRenderState(D3DRS_STENCILWRITEMASK, 0);
 }
 
-void Renderer::DrawSamplesMarked(IDirect3DDevice9* dev, DWORD marker, IDirect3DPixelShader9* shader,
-                                 const float* side)
+void Renderer::DrawCompositeStep(IDirect3DDevice9* dev, const CompositeStep& step)
 {
-    dev->SetRenderState(D3DRS_STENCILREF, marker);
-    dev->SetPixelShader(shader);
-    if (side)
-        dev->SetPixelShaderConstantF(kSampleSideRegister, side, 1);
+    dev->SetRenderState(D3DRS_STENCILFUNC, step.tested ? D3DCMP_EQUAL : D3DCMP_ALWAYS);
+    dev->SetRenderState(D3DRS_STENCILREF, step.marker);
+    dev->SetRenderState(D3DRS_STENCILMASK, step.tested);
+    dev->SetRenderState(D3DRS_STENCILPASS, step.toggled ? D3DSTENCILOP_INVERT : D3DSTENCILOP_KEEP);
+    dev->SetRenderState(D3DRS_STENCILWRITEMASK, step.toggled);
+    dev->SetPixelShader(step.shader);
     DrawFullscreenTriangle(dev);
+}
+
+void Renderer::DrawCompositeOn(IDirect3DDevice9* dev, const CompositeSamples& samples)
+{
+    const DWORD fogged = samples.matched ? samples.fogged : 0;
+    if (samples.matched)
+    {
+        const GpuPartClock clock(dev, samples.matchedPart);
+        DrawCompositeStep(dev, {samples.matched, samples.marker, samples.tested, fogged});
+    }
+    const GpuPartClock clock(dev, samples.part);
+    DrawCompositeStep(dev, {samples.shader, samples.marker, samples.tested | fogged, 0});
 }
 
 void Renderer::DrawCompositeBySampleDepth(IDirect3DDevice9* dev, IDirect3DSurface9* sampleDepth,
                                           const D3DVIEWPORT9& vp, const CompositeChoice& choice, bool overwrites)
 {
     const float ownSideDrawn = overwrites ? 1.0f : 0.0f;
-    const Float4 nearSide = {0.0f, ownSideDrawn, 0.0f, 0.0f};
-    const Float4 farSide = {1.0f, ownSideDrawn, 0.0f, 0.0f};
-    MarkSilhouetteSamples(dev, sampleDepth, vp);
-    if (overwrites)
     {
-        dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
-        dev->SetDepthStencilSurface(nullptr);
-        dev->SetPixelShader(CompositeShader(choice, false));
-        DrawFullscreenTriangle(dev);
-        dev->SetDepthStencilSurface(sampleDepth);
-        dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
+        const GpuPartClock clock(dev, GpuPart::SilhouetteMarks);
+        MarkSilhouetteSamples(dev, sampleDepth, vp);
     }
-    else
-        DrawSamplesMarked(dev, kUnmarkedSamples, CompositeShader(choice, false), nullptr);
-    DrawSamplesMarked(dev, kNearSamples, CompositeShader(choice, true), &nearSide.x);
-    DrawSamplesMarked(dev, kFarSamples, CompositeShader(choice, true), &farSide.x);
+    DrawCompositeOn(dev, {CompositeShader(choice, false), choice.inTwoSteps ? m_matchedComposite : nullptr,
+                          kUnmarkedSamples, overwrites ? 0 : kMarkerBits, kWholePixelFogged,
+                          GpuPart::MatchedComposite, GpuPart::MarchedComposite});
+    IDirect3DPixelShader9* const sideMatched = choice.inTwoSteps ? m_matchedSplitComposite : nullptr;
+    const auto drawSide = [&](DWORD marker, float farSide, GpuPart matchedPart, GpuPart part) {
+        const Float4 side = {farSide, ownSideDrawn, 0.0f, 0.0f};
+        dev->SetPixelShaderConstantF(kSampleSideRegister, &side.x, 1);
+        DrawCompositeOn(dev, {CompositeShader(choice, true), sideMatched, marker, kMarkerBits, kSideFogged,
+                              matchedPart, part});
+    };
+    drawSide(kNearSamples, 0.0f, GpuPart::MatchedNearSide, GpuPart::MarchedNearSide);
+    drawSide(kFarSamples, 1.0f, GpuPart::MatchedFarSide, GpuPart::MarchedFarSide);
     dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
     dev->SetDepthStencilSurface(nullptr);
     dev->SetViewport(&vp);
@@ -1221,6 +1244,7 @@ IDirect3DTexture9* Renderer::FilterWithHistory(IDirect3DDevice9* dev, IDirect3DT
                                                const float* viewToPreviousClip, bool historyValid,
                                                float historyWeight)
 {
+    const GpuPartClock clock(dev, GpuPart::FogHistory);
     const int write = m_historyIndex ^ 1;
     SetTarget(dev, m_history[write]);
     dev->SetPixelShader(m_temporal);
@@ -1669,6 +1693,7 @@ bool Renderer::DrawGodRaysOverScene(IDirect3DDevice9* dev, const SceneDepth& dep
     if (!m_rays[0] || !m_rays[1] || !m_raySource || vp.X + vp.Width > depthDesc.Width ||
         vp.Y + vp.Height > depthDesc.Height)
         return Skip("god ray targets unavailable");
+    const GpuPartClock clock(dev, GpuPart::GodRays);
     PrepareFullscreenPasses(dev);
     dev->SetPixelShaderConstantF(0, &rays.common[0][0], 9);
     DrawGodRayMask(dev, depth.texture, rays);
@@ -1872,7 +1897,10 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
                              variation);
     dev->SetPixelShaderConstantF(kDensityVariationRegister, variation, 1);
     BindTexture(dev, 0, depthTexture, false);
-    DrawFullscreenTriangle(dev);
+    {
+        const GpuPartClock clock(dev, GpuPart::March);
+        DrawFullscreenTriangle(dev);
+    }
     RaiseInjectedFogPassFault();
 
     m_adaptiveLightingHistory =
@@ -1914,7 +1942,8 @@ bool Renderer::RenderPasses(IDirect3DDevice9* dev, const SceneDepth& depth, IDir
     dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
     dev->SetRenderState(D3DRS_COLORWRITEENABLE,
                         D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
-    const CompositeChoice compositeChoice = {marchesLocalLights, samplesNoise, cfg.quality};
+    const CompositeChoice compositeChoice = {marchesLocalLights, samplesNoise, cfg.quality,
+                                             cfg.fogInTwoSteps && !cfg.debugView};
     const bool splitSamples = depth.Multisampled() && EnsureSplitComposites(dev);
     m_drawnComposite = CompositeShader(compositeChoice, false);
     m_drawnSplitComposite = splitSamples ? CompositeShader(compositeChoice, true) : nullptr;

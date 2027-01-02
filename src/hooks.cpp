@@ -10,11 +10,13 @@
 #include "engine.h"
 #include "engine_mirror.h"
 #include "engine_footsteps.h"
+#include "engine_particles.h"
 #include "engine_weather.h"
 #include "mirror_clipping.h"
 #include "mirror_culling.h"
 #include "fog_model.h"
 #include "forever_look.h"
+#include "gpu_parts.h"
 #include "log.h"
 #include "luxvelum_switch.h"
 #include "overlay.h"
@@ -87,6 +89,8 @@ uintptr_t g_glarePassTarget = engine::kGlarePassTarget;
 uintptr_t g_worldTextDrawTarget = engine::kWorldTextDrawTarget;
 int g_m2BatchFogObserved = 0;
 bool g_transparentFogHooksInstalled = false;
+bool g_particleOrigins = false;
+uintptr_t g_modelOfBatch = 0;
 bool g_objectFogPlacement = false;
 bool g_transparentFogFailed = false;
 StatusLog g_transparentFogLog;
@@ -614,8 +618,9 @@ void LogTransparentFogStats(const TransparentFogStats& s)
                  batches ? s.highestExponent : 0.0f, s.glareDrawnEarly, s.glareCallsPassed, s.glareCallsSkipped,
                  static_cast<unsigned>(engine::kGlarePassTarget), GlarePassEntryText(), s.worldTextBeforeGlare);
     const SoftParticleStats particles = TakeSoftParticleStats(g_worldClient->device());
-    VF_LOG_DEBUG("  soft particles: %u draws faded, %u left hard%s%s", particles.faded, particles.hard,
-                 particles.hard ? ", last because " : "", particles.hardReason);
+    VF_LOG_DEBUG("  soft particles: %u draws faded, %u worn by a unit left as they are, %u left hard%s%s",
+                 particles.faded, particles.worn, particles.hard, particles.hard ? ", last because " : "",
+                 particles.hardReason);
 }
 
 void LogTransparentFogStatsWhenDue()
@@ -1149,6 +1154,11 @@ DrawnModelKind SurveyedKind(CharacterModelKind kind)
     }
 }
 
+void NoteModelOfBatch(const void* batch)
+{
+    g_modelOfBatch = g_particleOrigins ? engine::ReadM2BatchModel(batch) : 0;
+}
+
 void SurveyDrawnBatch(const void* batch)
 {
     if (!g_drawOrderSurvey.Surveying())
@@ -1169,6 +1179,7 @@ void FinishDrawOrderSurvey()
 
 void OnM2BatchFog(const void* batch, M2BatchFogArgs& args)
 {
+    NoteModelOfBatch(batch);
     const PartClock clock(CostPart::SeeThroughFog);
     if (g_mirroring)
         return;
@@ -1183,6 +1194,7 @@ void OnM2BatchFog(const void* batch, M2BatchFogArgs& args)
 
 void OnM2UnfoggedBatch(const void* batch, int& fogOn)
 {
+    NoteModelOfBatch(batch);
     if (g_mirroring)
         return;
     SurveyDrawnBatch(batch);
@@ -2231,7 +2243,7 @@ extern "C" float __cdecl vf_far_clip_clamp(float farClipSetting, int mapId)
     }
 }
 
-void LogCosts(const GpuTime (&gpu)[kCostStages])
+void LogCosts(const GpuTime (&gpu)[kCostStages], const float (&gpuParts)[kGpuParts])
 {
     const CostProbe& probe = GlobalCostProbe();
     const CostFrame whole = probe.Median(0);
@@ -2250,6 +2262,9 @@ void LogCosts(const GpuTime (&gpu)[kCostStages])
     for (int part = 0; part < kCostParts; ++part)
         VF_LOG_INFO("    %s %.3f ms", CostPartName(static_cast<CostPart>(part)),
                     1000.0 * SecondsOfPart(static_cast<CostPart>(part)) / std::max(probe.Frames(0), 1u));
+    VF_LOG_INFO("  of the graphics card's time with everything on:");
+    for (int part = 0; part < kGpuParts; ++part)
+        VF_LOG_INFO("    %s %.2f ms", GpuPartName(static_cast<GpuPart>(part)), gpuParts[part]);
 }
 
 void UseCostStage()
@@ -2262,9 +2277,16 @@ void UseCostStage()
         GlobalConfig().StopMeasuring();
 }
 
+void TakeGpuParts(float (&medians)[kGpuParts])
+{
+    for (int part = 0; part < kGpuParts; ++part)
+        medians[part] = TakeMedianOfGpuPart(static_cast<GpuPart>(part));
+}
+
 void MeasureCosts(double now, const CostFrame& frame)
 {
     static GpuTime gpu[kCostStages];
+    static float gpuParts[kGpuParts];
     CostProbe& probe = GlobalCostProbe();
     const int stage = probe.Stage();
     FogDevice* const device = g_worldClient->device();
@@ -2275,18 +2297,27 @@ void MeasureCosts(double now, const CostFrame& frame)
     case CostStep::MeasuringBegins:
         TakeFrameGpuTime(device);
         if (stage == 0)
+        {
             ForgetParts();
+            TakeGpuParts(gpuParts);
+        }
         break;
     case CostStep::StageEnds:
         gpu[stage] = TakeFrameGpuTime(device);
+        if (stage == 0)
+            TakeGpuParts(gpuParts);
         if (probe.Finished())
-            LogCosts(gpu);
+        {
+            LogCosts(gpu, gpuParts);
+            ReleaseGpuParts();
+        }
         break;
     default:
         break;
     }
     UseCostStage();
     TimeTheFrameOnTheGpu(device, probe.Running());
+    TimeTheGpuParts(probe.Running() && probe.Stage() == 0);
 }
 
 struct FrameClock
@@ -2654,10 +2685,10 @@ using ParticleDrawFn = void(__fastcall*)(void* emitter, void* unusedEdx, void* v
 static void __fastcall ParticleDrawThunk(void* emitter, void* unusedEdx, void* vertices, uint32_t format,
                                          uint32_t vertexCount, uint32_t indexCount)
 {
-    SetDrawingParticles(true);
+    BeginDrawingParticles(g_particleOrigins ? engine::OriginOfParticles(emitter, g_modelOfBatch) : ParticleOrigin{});
     reinterpret_cast<ParticleDrawFn>(engine::kParticleDrawTarget)(emitter, unusedEdx, vertices, format, vertexCount,
                                                                   indexCount);
-    SetDrawingParticles(false);
+    EndDrawingParticles();
 }
 
 const void* RetargetM2BatchFogThunk(uintptr_t target)
@@ -3054,6 +3085,9 @@ void InstallParticleHooks()
         VF_LOG_ERROR("particle hooks not installed; particles keep their hard edges");
         return;
     }
+    g_particleOrigins = g_objectFogPlacement && engine::ParticleOriginLayoutMatches();
+    if (!g_particleOrigins)
+        VF_LOG_ERROR("the client's particle emitters differ from the 12340 client; effects on weapons may fade");
     VF_LOG_INFO("particle hooks installed at 0x%08X and 0x%08X (SoftParticles=%.2f)",
                 static_cast<unsigned>(engine::kSceneParticleDrawSite),
                 static_cast<unsigned>(engine::kEmitterParticleDrawSite), GlobalConfig().Get().softParticles);

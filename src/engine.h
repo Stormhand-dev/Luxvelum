@@ -190,6 +190,7 @@ bool WaterClientLayoutMatches();
 bool TransparentFogClientLayoutMatches();
 bool UnfoggedM2BatchLayoutMatches();
 bool ReadM2BatchBlendMode(const void* batch, uint16_t& blendMode);
+uintptr_t ReadM2BatchModel(const void* batch);
 
 struct M2ModelPlacement
 {

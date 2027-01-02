@@ -59,6 +59,9 @@ constexpr int kSilhouetteMargin = 3;
 constexpr int kMaxSingleSampledDifference = 2;
 constexpr float kMinShadedWaterFraction = 0.9f;
 constexpr int kWaterEdgeMargin = 2;
+constexpr int kThicketTwigs = 220;
+constexpr int kLargestStepDifference = 1;
+constexpr int kLargestStepDifferenceUnderNoise = 8;
 constexpr int kMaxCopiedSampleOffsetWaterDifference = 6;
 constexpr D3DFORMAT kListDisplayFormat = D3DFMT_X8R8G8B8;
 constexpr D3DFORMAT kListDepthFormats[] = {D3DFMT_D16, D3DFMT_D24X8, D3DFMT_D24S8, D3DFMT_D32};
@@ -1172,6 +1175,85 @@ void CheckStormSilhouetteBlendsByCoverage(Harness& m, const std::wstring& outDir
           "the lit noisy split composite, whose sides march through the noise, and still blends by sample coverage");
 }
 
+int LargestStepOutside(const Image& before, const Image& after, const Image& between, UINT x, UINT y)
+{
+    int largest = 0;
+    for (int ch = 0; ch < 3; ++ch)
+    {
+        const auto [least, most] = std::minmax(before.At(x, y)[ch], after.At(x, y)[ch]);
+        const int level = between.At(x, y)[ch];
+        largest = std::max({largest, least - level, level - most});
+    }
+    return largest;
+}
+
+void DrawThicket(Harness& m, const WorldCamera& camera)
+{
+    DrawSilhouetteScene(m, camera, kSilhouetteSceneColour, kSilhouetteSceneColour);
+    for (int i = 0; i < kThicketTwigs; ++i)
+    {
+        const float across = static_cast<float>((i * 397) % 1000) / 1000.0f * static_cast<float>(kWidth);
+        const float width = 0.6f + 0.35f * static_cast<float>(i % 9);
+        const float yards = 4.0f + static_cast<float>((i * 53) % 290);
+        m.DrawPretransformedQuadAtRawDepth(across, -kBeyondViewport, across + width, static_cast<float>(kWorldHeight),
+                                           camera.RawDepthAt(yards), kSilhouetteSceneColour);
+    }
+}
+
+Image RenderThicket(Harness& m, const WorldCamera& camera, const Config& cfg, bool lamp, bool& drawn)
+{
+    vf_test_set_config(&cfg);
+    DrawThicket(m, camera);
+    const FrameInputs in = HarbourStormInputs(camera, lamp, cfg);
+    const char* skip = "";
+    drawn = vf_test_render(&in, &skip) != 0 && drawn;
+    Image image = Capture(m.dev);
+    m.dev->EndScene();
+    m.dev->Present(nullptr, nullptr, nullptr, nullptr);
+    return image;
+}
+
+void CheckTheFogIsTheSameInTwoSteps(Harness& m, const std::wstring& outDir)
+{
+    const WorldCamera camera = HarbourStormCamera();
+    bool drawn = true;
+    bool same = true;
+    for (int variant = 0; variant < 8; ++variant)
+    {
+        Config cfg = MultisamplingConfig(true);
+        cfg.classicNoise = (variant & 1) != 0;
+        cfg.colorSpace = (variant & 2) ? 0 : 1;
+        cfg.localLightIntensity = kStormLampIntensity;
+        const bool lamp = (variant & 4) != 0;
+        cfg.fogInTwoSteps = false;
+        const Image first = RenderThicket(m, camera, cfg, lamp, drawn);
+        const Image whole = RenderThicket(m, camera, cfg, lamp, drawn);
+        cfg.fogInTwoSteps = true;
+        const Image twoSteps = RenderThicket(m, camera, cfg, lamp, drawn);
+        cfg.fogInTwoSteps = false;
+        const Image wholeAgain = RenderThicket(m, camera, cfg, lamp, drawn);
+        int difference = 0;
+        int drift = 0;
+        for (UINT y = 0; y < whole.h; ++y)
+            for (UINT x = 0; x < whole.w; ++x)
+            {
+                difference = std::max(difference, LargestStepOutside(whole, wholeAgain, twoSteps, x, y));
+                drift = std::max(drift, LargestStepOutside(first, wholeAgain, whole, x, y));
+            }
+        std::printf("     thicket, noise %d, linear light %d, lamp %d: largest step %d/255, by the noise's drift "
+                    "%d/255\n",
+                    variant & 1, (variant & 2) ? 0 : 1, lamp ? 1 : 0, difference, drift);
+        same = same && difference - drift <=
+                           (cfg.classicNoise ? kLargestStepDifferenceUnderNoise : kLargestStepDifference);
+        if (variant == 4)
+            water_checks::SaveImage(outDir, L"msaa-thicket", twoSteps);
+    }
+    const Config keep = MultisamplingConfig(true);
+    vf_test_set_config(&keep);
+    Check(drawn && same,
+          "fog drawn first on the pixels with a match in the march and then on the rest looks the same as in one go");
+}
+
 int LargestDifferenceAwayFromSilhouette(const Image& multisampled, const Image& single)
 {
     int largest = 0;
@@ -1245,6 +1327,7 @@ void CheckMultisampledDevice(Harness& m, const DepthCopyProbe& probe, const std:
     vf_test_set_water_seconds(water_checks::kFrameSeconds);
     const SilhouetteFrames multisampledSilhouette = RenderSilhouetteFrames(m);
     CheckSilhouetteFogBlendsByCoverage(multisampledSilhouette, outDir);
+    CheckTheFogIsTheSameInTwoSteps(m, outDir);
     CheckStormSilhouetteBlendsByCoverage(m, outDir);
     const D3DVIEWPORT9 world = {0, 0, kWidth, kWorldHeight, 0.0f, 1.0f};
     const Image graded4x = forever_look_checks::GradedSyntheticStripes(m, world);

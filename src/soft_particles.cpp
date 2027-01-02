@@ -9,6 +9,7 @@
 namespace
 {
 bool g_drawingParticles = false;
+ParticleOrigin g_particleOrigin;
 
 SoftParticleBlend BoundBlend(IDirect3DDevice9* dev)
 {
@@ -33,9 +34,15 @@ void BindDepth(IDirect3DDevice9* dev, IDirect3DTexture9* depth)
 }
 }
 
-void SetDrawingParticles(bool drawing)
+void BeginDrawingParticles(const ParticleOrigin& origin)
 {
-    g_drawingParticles = drawing;
+    g_particleOrigin = origin;
+    g_drawingParticles = true;
+}
+
+void EndDrawingParticles()
+{
+    g_drawingParticles = false;
 }
 
 bool DrawingParticles()
@@ -138,6 +145,12 @@ bool SoftParticles::Begin(IDirect3DDevice9* dev)
 {
     if (!Armed() || !DrawingParticles())
         return false;
+    const float fadeYards = SoftParticleFadeYards(g_particleOrigin.worn, g_particleOrigin.radius, m_fadeYards);
+    if (fadeYards <= 0.0f)
+    {
+        ++m_stats.worn;
+        return false;
+    }
     const SoftParticleBlend blend = BoundBlend(dev);
     if (!blend.fades)
         return LeaveHard("not blended over the scene");
@@ -154,7 +167,7 @@ bool SoftParticles::Begin(IDirect3DDevice9* dev)
     }
     m_clientShader = client;
     const SoftParticleConstants constants =
-        SoftParticleConstantsFor(m_scene.depth, blend, m_clientFog, m_fadeYards);
+        SoftParticleConstantsFor(m_scene.depth, blend, m_clientFog, fadeYards);
     float encodedFog[4];
     EncodedDepthFog(encodedFog);
     dev->SetVertexShaderConstantF(kClientFogConstant, encodedFog, 1);
