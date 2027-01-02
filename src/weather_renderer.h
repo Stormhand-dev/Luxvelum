@@ -2,7 +2,6 @@
 
 #include "engine.h"
 #include "gpu_timing.h"
-#include "land_shade.h"
 #include "lightning.h"
 #include "msaa_depth.h"
 #include "puddle_steps.h"
@@ -34,8 +33,6 @@ public:
     bool UploadShelter(IDirect3DDevice9* dev, RainShelter& shelter);
     bool DrawWetGround(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in, const WaterInputs& sky,
                        const WetGroundLook& look);
-    bool DrawLandShade(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in,
-                       const LandShadeLook& look);
     bool RememberSurroundings(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in, double now);
     bool DrawSplashes(IDirect3DDevice9* dev, const FrameInputs& in, const PuddleSteps& steps, double now);
     bool DrawLightning(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in,
@@ -43,7 +40,6 @@ public:
 
     const char* LastSkipReason() const { return m_skip; }
     GpuTimer& WetGroundTimer() { return m_wetGroundTimer; }
-    GpuTimer& LandShadeTimer() { return m_landShadeTimer; }
     GpuTimer& SurroundingsTimer() { return m_surroundingsTimer; }
 
 private:
@@ -52,8 +48,6 @@ private:
     bool Skip(const char* reason);
     bool EnsureShaders(IDirect3DDevice9* dev);
     bool EnsureDrops(IDirect3DDevice9* dev);
-    bool UploadHills(IDirect3DDevice9* dev, const FarShadow& hills);
-    bool EnsureClouds(IDirect3DDevice9* dev);
     bool EnsureSceneCopy(IDirect3DDevice9* dev, const D3DSURFACE_DESC& target);
     void BindShelter(IDirect3DDevice9* dev, DWORD stage) const;
     void DrawFlash(IDirect3DDevice9* dev, const SceneDepth& depth, const FrameInputs& in, const float (&common)[9][4],
@@ -79,11 +73,6 @@ private:
     IDirect3DStateBlock9* m_state = nullptr;
     IDirect3DDevice9* m_unsupportedDevice = nullptr;
     IDirect3DPixelShader9* m_surroundingsShader = nullptr;
-    IDirect3DPixelShader9* m_landShade = nullptr;
-    IDirect3DTexture9* m_hills = nullptr;
-    unsigned m_hillsSerial = 0;
-    IDirect3DTexture9* m_clouds = nullptr;
-    GpuTimer m_landShadeTimer{"land shade"};
     WaterSurroundings m_surroundings;
     bool m_surroundingsRest = false;
     GpuTimer m_wetGroundTimer{"wet ground"};

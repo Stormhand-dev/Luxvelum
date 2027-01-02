@@ -40,8 +40,6 @@
 - **Wet ground and puddles.** Rain makes the open ground dark and shiny and fills puddles with rings and reflections.
   Walking through a puddle splashes. Under a roof the ground stays dry, and after the rain it dries slowly. New
   settings: Wet ground, Puddles and Puddle reflections.
-- **Shadows of mountains and clouds.** Mountains and hills shade the land as far as you can see, and by day the shadows
-  of clouds drift over it. New settings: Mountain shadows and Cloud shadows.
 - **Lightning.** Lightning strikes in the sky and lights up the land and the clouds, often in thunderstorms and now and
   then in heavy rain. New setting: Lightning.
 - **Moving lava.** Lava and slime flow and glow instead of repeating the same picture. New setting: Moving lava.

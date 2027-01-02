@@ -193,7 +193,6 @@ public:
     bool Grade(const D3DVIEWPORT9& world, const float* curve, const GradingPass& pass, const char** skip);
     bool GradeBackBuffer(const float* curve, const GradingPass& pass, const char** skip);
     bool DrawWetGround(const FrameInputs& in, const WaterInputs& sky, WeatherEffects& effects, const Config& cfg);
-    bool DrawLandShade(const FrameInputs& in, const LandShadeLook& look);
     bool RememberForPuddles(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
     bool DrawSplashes(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
     bool DrawLightning(const FrameInputs& in, WeatherEffects& effects, const Config& cfg);
@@ -1505,11 +1504,6 @@ bool FogDevice::DrawWetGround(const FrameInputs& in, const WaterInputs& sky, Wea
            m_weather.DrawWetGround(m_real, Depth(), in, sky, effects.Ground(cfg));
 }
 
-bool FogDevice::DrawLandShade(const FrameInputs& in, const LandShadeLook& look)
-{
-    return FogActive() && m_weather.DrawLandShade(m_real, Depth(), in, look);
-}
-
 bool FogDevice::RememberForPuddles(const FrameInputs& in, WeatherEffects& effects, const Config& cfg)
 {
     return FogActive() && effects.HasPuddles(cfg) &&
@@ -1901,17 +1895,6 @@ bool DrawWetGround(FogDevice* device, const FrameInputs& in, const WaterInputs& 
                    const Config& cfg)
 {
     return device && device->DrawWetGround(in, sky, effects, cfg);
-}
-
-bool DrawLandShade(FogDevice* device, const FrameInputs& in, const LandShadeLook& look)
-{
-    return device && device->DrawLandShade(in, look);
-}
-
-void DescribeLandShadeGpuTime(FogDevice* device, char* text, size_t size)
-{
-    if (device)
-        DescribeGpuTime(device->Weather().LandShadeTimer(), device->Real(), text, size);
 }
 
 bool RememberForPuddles(FogDevice* device, const FrameInputs& in, WeatherEffects& effects, const Config& cfg)

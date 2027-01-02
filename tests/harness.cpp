@@ -6,7 +6,6 @@
 #include "client_glue.h"
 #include "client_map.h"
 #include "client_ripple_sprites.h"
-#include "cloud_cover.h"
 #include "config.h"
 #include "cost_probe.h"
 #include "character_last.h"
@@ -20,9 +19,7 @@
 #include "terrain_light_shader.h"
 #include "terrain_lights.h"
 #include "world_shadows.h"
-#include "engine_far_land.h"
 #include "engine_ships.h"
-#include "far_shadow.h"
 #include "ground_wetness.h"
 #include "lava_motion.h"
 #include "lightning.h"
@@ -3402,7 +3399,6 @@ void CheckSettingsWindowKeepsItsSize(Harness& h, const PanelRect& expected, cons
 #include "water_mirror_checks.h"
 #include "lava_checks.h"
 #include "weather_checks.h"
-#include "land_shade_checks.h"
 #include "ripple_scene.h"
 #include "client_sprite_checks.h"
 #include "forever_look_checks.h"
@@ -3743,7 +3739,6 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     water_look_checks::CheckSurroundingsAreForgotten();
     water_mirror_checks::CheckMirrorMath();
     weather_checks::CheckWeatherRules();
-    land_shade_checks::CheckLandShadeMath();
         client_map_checks::CheckCurrentMapFollowsTheFarClipSetter();
         client_glue_checks::CheckLoginAndLoadingScreensFollowTheClientState();
         camera_focus_checks::CheckTheFocusFollowsTheClientStores();
@@ -4222,7 +4217,6 @@ int Run(const std::wstring& outDir, const std::string& dataPath, const std::wstr
     water_look_checks::CheckWaterLook(h, outDir, waterDataPath);
     water_mirror_checks::CheckMirroredWater(h, outDir, waterDataPath);
     weather_checks::CheckWeatherPasses(h, outDir);
-    land_shade_checks::CheckTheLandIsShaded(h, outDir);
     vf_test_set_config(&restored);
     ripple_scene::CheckWakesShowInShadedWater(h, outDir, waterDataPath);
     vf_test_set_config(&restored);

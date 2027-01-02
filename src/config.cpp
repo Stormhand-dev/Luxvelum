@@ -89,8 +89,6 @@ const FloatSetting kWeatherFloatSettings[] = {
     {"Puddles", &Config::puddles, 0.0f, 1.0f},
     {"PuddleReflections", &Config::puddleReflections, 0.0f, 1.0f},
     {"Lightning", &Config::lightning, 0.0f, 2.0f},
-    {"MountainShadows", &Config::mountainShadows, 0.0f, 1.0f},
-    {"CloudShadows", &Config::cloudShadows, 0.0f, 1.0f},
 };
 
 const IntSetting kWaterIntSettings[] = {
