@@ -6,6 +6,8 @@
 namespace
 {
 constexpr float kSameWaterYards = 2.0f;
+constexpr float kFootOverTheWaterYards = 4.0f;
+constexpr float kLeastRiseOverTheWaterYards = 1.0f;
 constexpr float kLeastWaterViewDepth = 0.2f;
 constexpr float kMarginAcross = 0.25f;
 constexpr float kMarginUp = 0.5f;
@@ -66,6 +68,24 @@ void Normalise(float (&plane)[4])
     for (float& value : plane)
         value = length > 0.0f ? value / length : 0.0f;
 }
+}
+
+bool BuildingAtTheWater(const std::vector<WaterBox>& buildings, const std::vector<WaterBox>& waters,
+                        const float* camera, float reachYards)
+{
+    return std::any_of(buildings.begin(), buildings.end(), [&](const WaterBox& building) {
+        const float* b = building.box;
+        const float across[2] = {camera[0] - std::clamp(camera[0], b[0], b[3]),
+                                 camera[1] - std::clamp(camera[1], b[1], b[4])};
+        if (across[0] * across[0] + across[1] * across[1] > reachYards * reachYards)
+            return false;
+        return std::any_of(waters.begin(), waters.end(), [b](const WaterBox& water) {
+            const float* w = water.box;
+            const float height = 0.5f * (w[2] + w[5]);
+            return b[0] < w[3] && w[0] < b[3] && b[1] < w[4] && w[1] < b[4] &&
+                   b[2] < height + kFootOverTheWaterYards && b[5] > height + kLeastRiseOverTheWaterYards;
+        });
+    });
 }
 
 NdcWindow WindowOfTheWater(const MirrorView& mirrored, const float* camera, const std::vector<WaterBox>& waters)

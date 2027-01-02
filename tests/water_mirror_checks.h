@@ -390,8 +390,13 @@ void CheckTheMirrorRestsWhenTheWaterIsHidden()
         presence = water.MirrorPresence();
     }
     const bool rests = water.MirrorRests() && presence == 0.0f && !water.HardlyAny();
-    water.Note(0.001f);
-    const bool hardlyAny = water.HardlyAny();
+    bool hardlyAny = true;
+    for (int i = 0; i < kSmallWaterFramesBeforeTheMirrorRests; ++i)
+    {
+        hardlyAny = hardlyAny && !water.HardlyAny();
+        water.Note(0.001f);
+    }
+    hardlyAny = hardlyAny && water.HardlyAny();
     water.Note(0.025f);
     const bool steady = water.MirrorRests();
     water.Note(0.05f);
@@ -402,6 +407,33 @@ void CheckTheMirrorRestsWhenTheWaterIsHidden()
               water.MirrorPresence() == 1.0f,
           "the mirror fades out and rests after a while of little water in view, and comes back with the first frame "
           "of more, fading in");
+    const int untilItRests = kSmallWaterFramesBeforeTheMirrorRests + kFramesToFadeTheMirror;
+    water.TellOfBuildings(false);
+    for (int i = 0; i < untilItRests; ++i)
+        water.Note(0.6f);
+    const bool restsOnAnOpenLake = water.MirrorRests() && !water.HardlyAny();
+    water.TellOfBuildings(true);
+    water.Note(0.6f);
+    Check(restsOnAnOpenLake && !water.MirrorRests(),
+          "on a lake without a building or ship in the water the mirror rests however much of it shows");
+}
+
+void CheckBuildingsAtTheWaterAreFound()
+{
+    const float camera[3] = {0, 0, 12};
+    const std::vector<WaterBox> lake = {{{10, -40, 5, 43, 40, 5}}};
+    const auto found = [&](const WaterBox& building, float reach = kBuildingAtTheWaterYards) {
+        return BuildingAtTheWater({building}, lake, camera, reach);
+    };
+    const WaterBox pier = {{20, 30, 2, 30, 90, 9}};
+    const WaterBox bridge = {{15, -60, 7, 20, 60, 20}};
+    const WaterBox hilltopHouse = {{20, 0, 14, 30, 10, 30}};
+    const WaterBox cellar = {{20, 0, -20, 30, 10, 2}};
+    const WaterBox houseInland = {{60, 0, 5, 80, 20, 20}};
+    Check(found(pier) && found(bridge) && !found(hilltopHouse) && !found(cellar) && !found(houseInland) &&
+              !found(pier, 20.0f) && !BuildingAtTheWater({}, lake, camera, kBuildingAtTheWaterYards),
+          "piers, ships and bridges at the water near by call for the mirror; houses on a hill, inland or far away "
+          "do not");
 }
 
 void CheckMirroredListKeepsGroupsWhole()
@@ -661,6 +693,7 @@ void CheckMirrorMath()
     CheckTheMirrorLeavesTheGroundsTextureSize();
     CheckEveryPartIsMeasuredOnItsOwn();
     CheckTheMirrorRestsWhenTheWaterIsHidden();
+    CheckBuildingsAtTheWaterAreFound();
     CheckWhatLeavesTheScreenStaysInTheWater();
 }
 

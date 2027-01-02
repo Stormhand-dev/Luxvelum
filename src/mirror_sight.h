@@ -18,6 +18,11 @@ struct NdcWindow
     bool Empty() const { return !(low[0] < high[0] && low[1] < high[1]); }
 };
 
+constexpr float kBuildingAtTheWaterYards = 100.0f;
+constexpr float kBuildingLeavesTheWaterYards = 125.0f;
+
+bool BuildingAtTheWater(const std::vector<WaterBox>& buildings, const std::vector<WaterBox>& waters,
+                        const float* camera, float reachYards);
 NdcWindow WindowOfTheWater(const MirrorView& mirrored, const float* camera, const std::vector<WaterBox>& waters);
 
 class MirrorSight

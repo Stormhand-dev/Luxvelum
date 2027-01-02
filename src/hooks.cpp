@@ -211,6 +211,7 @@ struct WaterMirrorState
 {
     MirrorPlanePicker picker;
     std::vector<WaterBox> waters;
+    std::vector<WaterBox> buildings;
     MirrorSight sight;
     bool clippingHooked = false;
     double drawSeconds = 0.0;
@@ -1888,6 +1889,25 @@ void TagWaterDrawUnsafe(const void* liquidSettings)
         g_waterClassesThisPass |= WaterClassBit(waterClass);
 }
 
+void NoteBuildingInView(const float* box)
+{
+    if (g_mirror.buildings.size() >= kMostWatersInView)
+        return;
+    WaterBox building;
+    std::copy_n(box, std::size(building.box), building.box);
+    g_mirror.buildings.push_back(building);
+}
+
+void TellOfBuildingsAtTheWater()
+{
+    FogDevice* const device = g_worldClient->device();
+    float camera[3];
+    engine::ReadMirrorCamera(camera);
+    const float reach = BuildingsToldAtTheWater(device) ? kBuildingLeavesTheWaterYards : kBuildingAtTheWaterYards;
+    TellWaterOfBuildings(device, BuildingAtTheWater(g_mirror.buildings, g_mirror.waters, camera, reach));
+    g_mirror.buildings.clear();
+}
+
 void NoteWaterInView(const float* box)
 {
     float camera[3];
@@ -1967,6 +1987,8 @@ void PickTheMirrorPlaneWithoutTerrain()
     if (!g_mirror.planePicked)
     {
         PickTheMirrorPlane();
+        if (g_mirror.cullingHooked)
+            TellOfBuildingsAtTheWater();
         g_mirror.waters.clear();
     }
     g_mirror.planePicked = false;
@@ -2049,6 +2071,8 @@ void DrawTheMirror()
 {
     g_mirror.takesModels = false;
     PickTheMirrorPlane();
+    if (g_mirror.cullingHooked)
+        TellOfBuildingsAtTheWater();
     std::vector<WaterBox> waters;
     waters.swap(g_mirror.waters);
     g_mirror.waters.reserve(waters.size());
@@ -3128,7 +3152,10 @@ void InstallWaterMirrorHooks()
     if (!g_mirror.cullingHooked)
         VF_LOG_ERROR("the height of the water is unknown, so nothing is drawn mirrored");
     else
+    {
         TellOfWaterInView(&NoteWaterInView);
+        TellOfBuildingsInView(&NoteBuildingInView);
+    }
     g_mirror.clippingHooked = MirrorClippingLayoutMatches() &&
                               SitesHoldTheClientCalls(kMirrorClipSites, "mirrored world clipping") &&
                               PatchCallSites(kMirrorClipSites);

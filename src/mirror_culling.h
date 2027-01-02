@@ -10,5 +10,6 @@ void ReflectSphereInWater(const float* sphere, float waterHeight, float (&reflec
 
 using WaterSeenFn = void (*)(const float* box);
 void TellOfWaterInView(WaterSeenFn seen);
+void TellOfBuildingsInView(WaterSeenFn seen);
 void KeepWhatTheWaterReflects(bool keep, float waterHeight);
 unsigned TakeKeptForTheMirror();

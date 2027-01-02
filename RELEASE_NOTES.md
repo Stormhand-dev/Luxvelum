@@ -31,10 +31,10 @@
   relief.
 - **Better reflections.** Reflections blur with distance, and the water keeps reflecting mountains and trees that have
   just left the screen. New settings: Blurred reflections and Reflections remembered.
-- **Mirrored reflections.** The ground, buildings, ships, trees and characters are drawn a second time, mirrored in
-  the water, so you see the underside of piers and the windows of a ship's stern in it, and the reflection stays
-  steady as the camera moves, even for what is no longer on the screen. It costs some FPS near water and rests while
-  only a little water is in view. New setting: Mirrored reflections.
+- **Mirrored reflections.** Near piers, bridges, ships and houses at the water, the world is drawn a second time,
+  mirrored in it, so you see the underside of piers and the windows of a ship's stern in the water, and the reflection
+  stays steady as the camera moves, even for what is no longer on the screen. It costs some FPS there and rests on open
+  lakes and while only a little water is in view. New setting: Mirrored reflections.
 - **Clean reflections under piers and ships.** Seen from close by, the water under them no longer shows patches of the
   ground or a bright line along their edge, and a ship beside you stays in the water when you look down.
 - **Wet ground and puddles.** Rain makes the open ground dark and shiny and fills puddles with rings and reflections.

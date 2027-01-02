@@ -1182,7 +1182,7 @@ void WaterRenderer::BlurSceneCopy(IDirect3DDevice9* dev)
     IDirect3DSurface9* finer = nullptr;
     if (m_cfg.waterQuality == kLowQuality || FAILED(m_sceneColour->GetSurfaceLevel(0, &finer)))
         return;
-    for (UINT level = 1; level < m_blurLevels; ++level)
+    for (UINT level = 1; level < SceneBlurLevels(); ++level)
     {
         IDirect3DSurface9* coarser = nullptr;
         const bool blurred = SUCCEEDED(m_sceneColour->GetSurfaceLevel(level, &coarser)) &&
@@ -1290,13 +1290,13 @@ void WaterRenderer::FillMirrorConstants(ShadingConstants& c) const
 void WaterRenderer::RememberSurroundings(IDirect3DDevice9* dev, double seconds)
 {
     const WaterPreset* const preset = GlobalWaterData().Preset(WaterClass::Lake);
-    if (!preset || !RemembersSurroundings() || !m_surroundings.Prepare(dev, m_copyW))
+    if (!preset || m_sight.Seen().HardlyAny() || !RemembersSurroundings() || !m_surroundings.Prepare(dev, m_copyW))
         return;
     ShadingConstants constants;
     FillClassConstants(constants, *preset, WaterClass::Lake, seconds);
     dev->SetPixelShaderConstantF(0, &m_common[0][0], kCommonConstants);
     dev->SetPixelShaderConstantF(kShadingFirstConstant, &constants.light.x, sizeof(constants) / sizeof(Float4));
-    BindSceneCopy(dev, m_sceneColour, m_blurLevels);
+    BindSceneCopy(dev, m_sceneColour, SceneBlurLevels());
     BindPointSampler(dev, kSceneDepthStage, m_sceneDepth, D3DTADDRESS_MIRROR);
     BindPointSampler(dev, kWaterDepthStage, nullptr, D3DTADDRESS_CLAMP);
     m_surroundings.Remember(dev, m_surroundingsShader, m_in.mapId, m_in.camPos, seconds);
@@ -1377,7 +1377,7 @@ void WaterRenderer::StartFrame()
 bool WaterRenderer::WantsGroundDepth() const
 {
     return m_framesSinceShaded < kWaterFramesBeforeGroundDepthStops && m_waterDepthHoldsGround && m_waterDepth &&
-           m_groundDepthCopy && m_state;
+           m_groundDepthCopy && m_state && !m_sight.Seen().HardlyAny();
 }
 
 bool WaterRenderer::KeepGroundDepth(IDirect3DDevice9* dev, const SceneDepth& depth)
@@ -1914,7 +1914,7 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& o
     c.wakeWindow = m_wakeWindow;
     c.wakeShape = wakes ? m_wakeShape : Float4{};
     c.reflectionLook = {static_cast<float>(m_copyH) / static_cast<float>(m_copyH + m_memoryRows),
-                        m_blurLevels > 1 ? m_cfg.waterReflectionBlur : 0.0f, SurroundingsShare(waterClass),
+                        SceneBlurLevels() > 1 ? m_cfg.waterReflectionBlur : 0.0f, SurroundingsShare(waterClass),
                         m_wavesSimulated ? m_cfg.waterRelief : 0.0f};
     if (!noSun)
         FillShipConstants(c);
@@ -2124,7 +2124,7 @@ void WaterRenderer::DrawUnderwaterMedium(IDirect3DDevice9* dev, IDirect3DSurface
     dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
     dev->SetPixelShader(m_underwater);
     dev->SetPixelShaderConstantF(0, &m_common[0][0], kCommonConstants);
-    BindSceneCopy(dev, m_sceneColour, m_blurLevels);
+    BindSceneCopy(dev, m_sceneColour, SceneBlurLevels());
     BindPointSampler(dev, kSceneDepthStage, m_sceneDepth, D3DTADDRESS_MIRROR);
     BindClassTextures(dev, preset, waterClass);
     ShadingConstants constants;
@@ -2187,7 +2187,7 @@ void WaterRenderer::ShadeClasses(IDirect3DDevice9* dev, IDirect3DSurface9* targe
     IDirect3DPixelShader9* const mirrored = m_mirrorPlaced ? m_shadeMirrored[m_shadingVariant] : nullptr;
     dev->SetPixelShader(mirrored ? mirrored : m_shade[m_shadingVariant]);
     dev->SetPixelShaderConstantF(0, &m_common[0][0], kCommonConstants);
-    BindSceneCopy(dev, m_sceneColour, m_blurLevels);
+    BindSceneCopy(dev, m_sceneColour, SceneBlurLevels());
     BindPointSampler(dev, kSceneDepthStage, m_sceneDepth, D3DTADDRESS_MIRROR);
     BindPointSampler(dev, kWaterDepthStage, m_waterDepth, D3DTADDRESS_CLAMP);
     BindSampler(dev, kRippleStage, m_ripplesShaded ? m_ripples.Map() : m_flat, D3DTADDRESS_CLAMP, D3DTEXF_LINEAR,

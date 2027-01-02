@@ -5,12 +5,14 @@
 void WaterInView::Note(float share)
 {
     m_share = share;
-    if (share >= kWaterLargeEnoughForTheMirror)
+    m_hardlyAnyFrames =
+        share < kHardlyAnyWater ? std::min(m_hardlyAnyFrames + 1, kSmallWaterFramesBeforeTheMirrorRests) : 0;
+    if (m_buildings && share >= kWaterLargeEnoughForTheMirror)
     {
         m_smallFrames = 0;
         m_rests = false;
     }
-    else if (share < kWaterTooSmallForTheMirror)
+    else if (!m_buildings || share < kWaterTooSmallForTheMirror)
     {
         m_smallFrames = std::min(m_smallFrames + 1, kSmallWaterFramesBeforeTheMirrorRests);
         m_rests = m_rests || m_smallFrames == kSmallWaterFramesBeforeTheMirrorRests;
@@ -20,7 +22,9 @@ void WaterInView::Note(float share)
 
 void WaterInView::Forget()
 {
+    const bool buildings = m_buildings;
     *this = {};
+    m_buildings = buildings;
 }
 
 void WaterSight::Release()

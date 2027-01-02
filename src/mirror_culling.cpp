@@ -23,6 +23,7 @@ float g_waterHeight = 0.0f;
 unsigned g_kept = 0;
 int g_onlyInTheMirror = 0;
 WaterSeenFn g_waterSeen = nullptr;
+WaterSeenFn g_buildingSeen = nullptr;
 uintptr_t g_insideOccluder = kInsideOccluder;
 uintptr_t g_boxBehindHorizon = kBoxBehindHorizon;
 uintptr_t g_sphereBehindHorizon = kSphereBehindHorizon;
@@ -50,6 +51,18 @@ int __fastcall BoxInFrustumThunk(const void* frustum, void*, const float* box)
     const int seenInWater = test(frustum, reflected);
     NoteMirrorOnly(seenInWater != 0);
     return seenInWater;
+}
+
+int __fastcall BuildingInFrustumThunk(const void* frustum, void*, const float* box)
+{
+    const int seen = BoxInFrustumThunk(frustum, nullptr, box);
+    if (!g_buildingSeen)
+        return seen;
+    float reflected[6];
+    ReflectBoxInWater(box, g_waterHeight, reflected);
+    if (seen || reinterpret_cast<ShapeInFrustumFn>(kBoxInFrustum)(frustum, reflected))
+        g_buildingSeen(box);
+    return seen;
 }
 
 int __fastcall WaterInFrustumThunk(const void* frustum, void*, const float* box)
@@ -154,8 +167,8 @@ __declspec(naked) void SphereBehindHorizonThunk()
 const CallSite kMirrorCullSites[kMirrorCullSiteCount] = {
     {0x00799DF5, kBoxInFrustum, &BoxInFrustumThunk},
     {0x00799E60, kBoxInFrustum, &BoxInFrustumThunk},
-    {0x0079A205, kBoxInFrustum, &BoxInFrustumThunk},
-    {0x0079A0D6, kBoxInFrustum, &BoxInFrustumThunk},
+    {0x0079A205, kBoxInFrustum, &BuildingInFrustumThunk},
+    {0x0079A0D6, kBoxInFrustum, &BuildingInFrustumThunk},
     {0x007911FB, kBoxInFrustum, &BoxInFrustumThunk},
     {0x0079127E, kBoxInFrustum, &BoxInFrustumThunk},
     {0x007936F8, kBoxInFrustum, &WaterInFrustumThunk},
@@ -194,6 +207,11 @@ void ReflectSphereInWater(const float* sphere, float waterHeight, float (&reflec
 void TellOfWaterInView(WaterSeenFn seen)
 {
     g_waterSeen = seen;
+}
+
+void TellOfBuildingsInView(WaterSeenFn seen)
+{
+    g_buildingSeen = seen;
 }
 
 void KeepWhatTheWaterReflects(bool keep, float waterHeight)

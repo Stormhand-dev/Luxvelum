@@ -178,6 +178,7 @@ public:
         m_water.ReleaseDefaultPool();
     }
     const WaterRenderer& Water() const { return m_water; }
+    void TellWaterOfBuildings(bool atTheWater) { m_water.TellOfBuildings(atTheWater); }
     void StartWaterFrame() { m_water.StartFrame(); }
     bool BeginWaterMirror(const MirrorView& view) { return FogActive() && m_water.BeginMirror(m_real, view); }
     bool ContinueWaterMirror() { return FogActive() && m_water.ContinueMirror(m_real); }
@@ -1752,6 +1753,17 @@ GpuTime TakeFrameGpuTime(FogDevice* device)
 float WaterShareOfTheView(FogDevice* device)
 {
     return device ? device->Water().Seen().Share() : 1.0f;
+}
+
+bool BuildingsToldAtTheWater(FogDevice* device)
+{
+    return device && device->Water().Seen().BuildingsAtTheWater();
+}
+
+void TellWaterOfBuildings(FogDevice* device, bool atTheWater)
+{
+    if (device)
+        device->TellWaterOfBuildings(atTheWater);
 }
 
 bool WaterWantsMirror(FogDevice* device)

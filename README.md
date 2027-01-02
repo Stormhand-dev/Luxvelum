@@ -152,8 +152,9 @@ lamp uploaded cost 0.08 ms more than the unlit one, and the lit composite with n
 
 On a multisampled target each composite is drawn in two steps. The first, a short shader without the march and the
 lamps, fogs the pixels whose taps match and flips a stencil bit there; the second, the long shader, runs only where the
-bit is not set. The result is the same to the level (harness, a thicket of 220 twigs); whether it is faster is for the
-cost measurement to say, which draws the fog in one step for one of its stages and times each pass on the graphics card.
+bit is not set. The result is the same to the level (harness, a thicket of 220 twigs). It saved 0.49 ms at Fairbreeze Village
+and 0.48 ms at the lake in Elwynn Forest (owner's cost measurement of 2027-01-02, which draws the fog in one step for
+one of its stages and times each pass on the graphics card).
 
 Every full-screen pass draws one triangle whose edges lie outside the viewport (NDC −1.5 and 4.5), so it covers every
 4x sample of the edge columns; Direct3D 9 maps NDC −1 onto the first column's centres.
@@ -819,6 +820,17 @@ out, and the height picked last keeps its place until another weighs half as muc
   it, 21.5 ms a frame against 17.5 without (2027-01-01). Under 0.2% the waves of one frame also do for the next two.
   At Fairbreeze Village (8715, −6655, 99) no water could be seen, yet the sea at height 0 had 3011 draws mirrored for
   it: 21.7 ms a frame, 18.7 without (test.24, 2026-12-31).
+- The mirror is drawn only while a building, pier, bridge or ship stands at the water near by (`BuildingAtTheWater`): a
+  part of one (the boxes tested at `0x79A205` and `0x79A0D6`, seen by the camera or its reflection) over a piece of
+  water in view, its foot less than 4 yd above it, within 100 yd to begin and 125 yd to stay. On open lakes the
+  reflections come from the screen and what the water remembers. At the lake in Elwynn Forest (−9528, −320, 62) the
+  mirror cost 2.0 ms of 17.4 (57.5 to 64.8 FPS), and as the camera tilted down the gaps between the mirrored trees
+  changed their shape and colour from frame to frame: the hill behind the bank went missing, since what the camera's
+  horizon hides is not kept, and the gaps took the far screen, the memory or the sky in turn (owner's screenshots of
+  2027-01-02, v2.0.0-test.33).
+- After 20 frames under 0.2% the water also leaves out the depth of the ground before the plants, the blur of the scene
+  copy and the memory of the surroundings. At Fairbreeze Village water on 0.04% of the view had cost 1.0 ms (the same
+  day).
 - `0x79AC30` calls the terrain pass `0x798DA0` and `0x79AC35` the map object pass `0x7964A0`, both without arguments and
   each from there only. The hook on the first draws both mirrored, then runs the original.
 - The client's scissor test and rectangle are kept as it sets them while it draws into the mirror, and put back at the

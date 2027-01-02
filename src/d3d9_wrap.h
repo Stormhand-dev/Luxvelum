@@ -46,6 +46,8 @@ bool ContinueWaterMirror(FogDevice* device);
 void EndWaterMirror(FogDevice* device);
 bool WaterWantsMirror(FogDevice* device);
 float WaterShareOfTheView(FogDevice* device);
+bool BuildingsToldAtTheWater(FogDevice* device);
+void TellWaterOfBuildings(FogDevice* device, bool atTheWater);
 void TimeTheFrameOnTheGpu(FogDevice* device, bool measuring);
 GpuTime TakeFrameGpuTime(FogDevice* device);
 bool DrawWetGround(FogDevice* device, const FrameInputs& in, const WaterInputs& sky, WeatherEffects& effects,

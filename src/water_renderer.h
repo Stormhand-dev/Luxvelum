@@ -72,6 +72,7 @@ public:
     void EndMirror(IDirect3DDevice9* dev);
     WaterMirror& Mirror() { return m_mirror; }
     const WaterInView& Seen() const { return m_sight.Seen(); }
+    void TellOfBuildings(bool atTheWater) { m_sight.TellOfBuildings(atTheWater); }
     bool MirrorShaded() const { return m_mirrorPlaced; }
     bool WantsGroundDepth() const;
     bool KeepGroundDepth(IDirect3DDevice9* dev, const SceneDepth& depth);
@@ -198,6 +199,7 @@ private:
     UINT MirrorRows() const { return m_copyH / 2; }
     bool PlaceMirror(IDirect3DDevice9* dev);
     float MirrorStrength() const;
+    UINT SceneBlurLevels() const { return m_sight.Seen().HardlyAny() ? 1 : m_blurLevels; }
     void FillMirrorConstants(ShadingConstants& c) const;
     void RememberSurroundings(IDirect3DDevice9* dev, double seconds);
     bool RemembersSurroundings() const;
