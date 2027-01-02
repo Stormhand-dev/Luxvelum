@@ -1771,6 +1771,11 @@ bool WaterWantsMirror(FogDevice* device)
     return device && device->Water().WantsMirror();
 }
 
+FogVeil VeilOverTheWater(FogDevice* device)
+{
+    return device ? device->Water().Veil() : FogVeil{};
+}
+
 bool WaterMirrorShaded(FogDevice* device)
 {
     return device && device->Water().MirrorShaded();

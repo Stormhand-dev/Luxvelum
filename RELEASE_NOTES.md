@@ -26,6 +26,7 @@
   Shadows in the fog.
 - **Shadows on the water.** Trees, bridges and buildings now throw their shadows on lakes, rivers and the sea. New
   setting: Shadows on the water.
+- **Calmer shores.** Foam no longer draws a white line around far rocks and coasts. New setting: Shore foam distance.
 - **Ships leave a wake.** Sailing ships push waves and foam. New setting: Ship wakes.
 - **Waves with relief.** Waves stand out of the water, and its edge moves with them along the shore. New setting: Wave
   relief.

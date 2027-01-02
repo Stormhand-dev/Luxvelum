@@ -213,6 +213,7 @@ add_library(Luxvelum SHARED
     src/water_mirror.cpp
     src/mirror_culling.cpp
     src/mirror_sight.cpp
+    src/fog_veil.cpp
     src/mirror_clipping.cpp
     src/cost_probe.cpp
     src/world_constants.cpp
@@ -276,7 +277,7 @@ add_executable(vfog_harness tests/harness.cpp src/celestial_occlusion.cpp src/ch
                src/terrain_lights.cpp
                src/world_image.cpp src/world_shadows.cpp
                src/engine_ships.cpp src/engine_mirror.cpp src/water_mirror.cpp
-               src/mirror_culling.cpp src/mirror_sight.cpp
+               src/mirror_culling.cpp src/mirror_sight.cpp src/fog_veil.cpp
                src/cost_probe.cpp src/water_sight.cpp src/rain_shelter.cpp src/ground_wetness.cpp src/lightning.cpp
                src/puddle_steps.cpp src/ship_wakes.cpp src/water_surroundings.cpp src/lava_motion.cpp)
 target_include_directories(vfog_harness PRIVATE src ${SHADER_OUT} ${BUILD_ID_DIR})

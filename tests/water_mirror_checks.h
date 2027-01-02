@@ -298,6 +298,80 @@ void CheckOnlyWhatTheWaterShowsIsDrawnMirrored()
           "a building's parts are tried where the building stands");
 }
 
+FogParams EvenFog(float density)
+{
+    FogParams fog = {};
+    fog.maxDistance = 5000.0f;
+    fog.layers[0].density = density;
+    fog.layers[0].endDistance = 99999.0f;
+    fog.layers[0].upperHeight = 20.0f;
+    fog.layers[0].upperFalloff = 0.005f;
+    return fog;
+}
+
+void CheckTheFogLimitsTheMirror()
+{
+    FogVeil veil;
+    const bool clear = veil.HidesFrom(0.0f) > 10000.0f;
+    veil.Cover(EvenFog(0.005f), 12.0f, 0.0f);
+    const float atTheWater = veil.HidesFrom(0.0f);
+    const float expected = -std::log(kVeiledTransmittance) / 0.005f;
+    const float onAHill = veil.HidesFrom(150.0f);
+    FogVeil thin;
+    thin.Cover(EvenFog(0.0005f), 12.0f, 0.0f);
+    Check(clear && std::fabs(atTheWater - expected) < 0.1f * expected && onAHill > atTheWater && onAHill < 1200.0f &&
+              thin.HidesFrom(0.0f) > 10000.0f,
+          "the fog hides what stands far over the water, a hill only from farther away, and thin fog hides nothing");
+
+    const WaterView view = MakeClientDepthView({0, 0, 12}, {60, 0, 0});
+    float camera[3];
+    const MirrorView mirrored = MirrorAt(view, 0.0f, camera);
+    const std::vector<WaterBox> sea = {{{-50, -50, 0, 50, 50, 0}}};
+    MirrorSight sight;
+    sight.Look(mirrored, camera, WindowOfTheWater(mirrored, camera, sea), veil);
+    const float nearHouse[3] = {300, 0, 10};
+    const float farHouse[3] = {900, 0, 10};
+    Check(sight.SeesSphere(nearHouse, 20) && !sight.SeesSphere(farHouse, 20),
+          "what the fog hides from the water is not drawn mirrored");
+    const ReflectedReach& reach = sight.Reach();
+    const float seabed[3] = {100, 0, -20};
+    const float crate[3] = {300, 0, 2};
+    Check(reach.Shows(nearHouse, 20, 30, MirroredThing::World) &&
+              !reach.Shows(farHouse, 20, 30, MirroredThing::World) &&
+              !reach.Shows(seabed, 24, -5, MirroredThing::World) &&
+              reach.Shows(crate, 1.2f, 3, MirroredThing::World) && !reach.Shows(crate, 1.2f, 3, MirroredThing::Model),
+          "the client keeps nothing for the water that lies under it, behind the fog or is too small to see in it");
+}
+
+void CheckTheCameraLeavesOutWhatOnlyTheWaterShows()
+{
+    const WaterView view = MakeClientDepthView({0, 0, 12}, {30, 0, 0});
+    float camera[3];
+    MirrorAt(view, 0.0f, camera);
+    MirrorSight sight;
+    sight.LookThroughTheCamera(view.view, view.proj, camera);
+    bool agrees = true;
+    int seen = 0;
+    int unseen = 0;
+    for (int i = 0; i < 400; ++i)
+    {
+        const float middle[3] = {-100.0f + 400.0f * ((i * 37) % 101) / 101.0f,
+                                 -200.0f + 400.0f * ((i * 53) % 97) / 97.0f, -20.0f + 150.0f * ((i * 71) % 89) / 89.0f};
+        const float box[6] = {middle[0] - 16, middle[1] - 16, middle[2] - 5,
+                              middle[0] + 16, middle[1] + 16, middle[2] + 5};
+        const float onScreen[6] = {box[0] + kGameLikeWorldOffset.x, box[1] + kGameLikeWorldOffset.y,
+                                   box[2] + kGameLikeWorldOffset.z, box[3] + kGameLikeWorldOffset.x,
+                                   box[4] + kGameLikeWorldOffset.y, box[5] + kGameLikeWorldOffset.z};
+        const bool reaches = BoxReachesTheScreen(view, onScreen);
+        agrees = agrees && sight.SeesWorldBox(box) == reaches;
+        ++(reaches ? seen : unseen);
+    }
+    Check(agrees && seen > 40 && unseen > 40,
+          "the camera's own picture leaves out the ground kept for the water alone and nothing else");
+    Check(GroundFlagsLeftOutOfTheView(0x38) == 0x28 && GroundFlagsLeftOutOfTheView(0x08) == 0x08,
+          "ground left out of the camera's picture does not keep a wish for small textures");
+}
+
 void CheckNothingTheWaterShowsIsLeftOut()
 {
     const WaterView view = MakeClientDepthView({3, -7, 9}, {50, 20, 2});
@@ -701,6 +775,8 @@ void CheckMirrorMath()
     CheckModelsAreMirroredThroughTheClientsView();
     CheckOnlyWhatTheWaterShowsIsDrawnMirrored();
     CheckNothingTheWaterShowsIsLeftOut();
+    CheckTheFogLimitsTheMirror();
+    CheckTheCameraLeavesOutWhatOnlyTheWaterShows();
     CheckMirroredListKeepsGroupsWhole();
     CheckTheMirrorLeavesTheGroundsTextureSize();
     CheckEveryPartIsMeasuredOnItsOwn();

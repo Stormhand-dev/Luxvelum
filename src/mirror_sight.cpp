@@ -12,8 +12,11 @@ constexpr float kLeastWaterViewDepth = 0.2f;
 constexpr float kMarginAcross = 0.25f;
 constexpr float kMarginUp = 0.5f;
 constexpr float kLeastPixelsAcross = 3.0f;
+constexpr float kModelsLeastPixelsAcross = 8.0f;
 constexpr float kMirrorRows = 540.0f;
 constexpr int kCorners = 4;
+constexpr float kFarthestReachYards = 10000.0f;
+constexpr float kInPlace[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 constexpr uint16_t kSmallBlendTextureWanted = 0x10;
 
 struct Clip
@@ -30,14 +33,14 @@ Clip ClipOf(const float (&toClip)[16], const float* p)
             p[0] * toClip[3] + p[1] * toClip[7] + p[2] * toClip[11] + toClip[15]};
 }
 
-void ToClip(const MirrorView& mirrored, float (&out)[16])
+void ToClip(const float* view, const float* projection, float (&out)[16])
 {
     for (int row = 0; row < 4; ++row)
         for (int column = 0; column < 4; ++column)
         {
             out[row * 4 + column] = 0.0f;
             for (int k = 0; k < 4; ++k)
-                out[row * 4 + column] += mirrored.view[row * 4 + k] * mirrored.projection[k * 4 + column];
+                out[row * 4 + column] += view[row * 4 + k] * projection[k * 4 + column];
         }
 }
 
@@ -91,7 +94,7 @@ bool BuildingAtTheWater(const std::vector<WaterBox>& buildings, const std::vecto
 NdcWindow WindowOfTheWater(const MirrorView& mirrored, const float* camera, const std::vector<WaterBox>& waters)
 {
     float toClip[16];
-    ToClip(mirrored, toClip);
+    ToClip(mirrored.view, mirrored.projection, toClip);
     NdcWindow window;
     for (const WaterBox& water : waters)
     {
@@ -114,35 +117,75 @@ NdcWindow WindowOfTheWater(const MirrorView& mirrored, const float* camera, cons
     return window;
 }
 
-void MirrorSight::Look(const MirrorView& mirrored, const float* camera, const NdcWindow& window)
+bool ReflectedReach::LargeEnough(float squaredDistance, float size, MirroredThing thing) const
 {
-    float toClip[16];
-    ToClip(mirrored, toClip);
-    const float margin[2] = {kMarginAcross, kMarginUp};
-    for (int axis = 0; axis < 2; ++axis)
+    const float least =
+        leastSizePerYard * (thing == MirroredThing::Model ? kModelsLeastPixelsAcross : kLeastPixelsAcross);
+    return size * size >= squaredDistance * least * least;
+}
+
+bool ReflectedReach::Veiled(float squaredDistance, float size, float top) const
+{
+    const float from = veil.HidesFrom(top);
+    return from < kFarthestReachYards && squaredDistance > (from + size) * (from + size);
+}
+
+bool ReflectedReach::Shows(const float* centre, float size, float top, MirroredThing thing) const
+{
+    float squaredDistance = 0.0f;
+    for (int axis = 0; axis < 3; ++axis)
+        squaredDistance += (centre[axis] - camera[axis]) * (centre[axis] - camera[axis]);
+    return top > waterHeight && LargeEnough(squaredDistance, size, thing) && !Veiled(squaredDistance, size, top);
+}
+
+void MirrorSight::PlaceSides(const float (&toClip)[16], const float (&low)[2], const float (&high)[2])
+{
+    for (int row = 0; row < 4; ++row)
     {
-        const float low = std::max(window.low[axis] - margin[axis], -1.0f);
-        const float high = std::min(window.high[axis] + margin[axis], 1.0f);
-        for (int row = 0; row < 4; ++row)
+        const float depth = toClip[row * 4 + 3];
+        for (int axis = 0; axis < 2; ++axis)
         {
             const float side = toClip[row * 4 + axis];
-            const float depth = toClip[row * 4 + 3];
-            m_planes[axis * 2][row] = side - low * depth;
-            m_planes[axis * 2 + 1][row] = high * depth - side;
+            m_planes[axis * 2][row] = side - low[axis] * depth;
+            m_planes[axis * 2 + 1][row] = high[axis] * depth - side;
         }
+        m_planes[4][row] = depth;
     }
-    for (int row = 0; row < 4; ++row)
-        m_planes[4][row] = toClip[row * 4 + 3];
+}
+
+void MirrorSight::Look(const MirrorView& mirrored, const float* camera, const NdcWindow& window, const FogVeil& veil)
+{
+    float toClip[16];
+    ToClip(mirrored.view, mirrored.projection, toClip);
+    const float low[2] = {std::max(window.low[0] - kMarginAcross, -1.0f), std::max(window.low[1] - kMarginUp, -1.0f)};
+    const float high[2] = {std::min(window.high[0] + kMarginAcross, 1.0f), std::min(window.high[1] + kMarginUp, 1.0f)};
+    PlaceSides(toClip, low, high);
     const float aboveTheWater[4] = {0.0f, 0.0f, 1.0f, camera[2] - mirrored.planeHeight};
     std::copy_n(aboveTheWater, 4, m_planes[5]);
     for (float(&plane)[4] : m_planes)
         Normalise(plane);
-    std::copy_n(camera, 3, m_camera);
+    std::copy_n(camera, 3, m_reach.camera);
     const float rowsPerSlope = 0.5f * kMirrorRows * std::fabs(mirrored.projection[5]);
-    m_leastSizePerYard = rowsPerSlope > 0.0f ? 0.5f * kLeastPixelsAcross / rowsPerSlope : 0.0f;
+    m_reach.leastSizePerYard = rowsPerSlope > 0.0f ? 0.5f / rowsPerSlope : 0.0f;
+    m_reach.waterHeight = mirrored.planeHeight;
+    m_reach.veil = veil;
 }
 
-bool MirrorSight::Sees(const float* fromCamera, const float (&reach)[kPlanes], float size) const
+void MirrorSight::LookThroughTheCamera(const float* cameraRelativeView, const float* d3dProjection,
+                                       const float* camera)
+{
+    float toClip[16];
+    ToClip(cameraRelativeView, d3dProjection, toClip);
+    PlaceSides(toClip, {-1.0f, -1.0f}, {1.0f, 1.0f});
+    std::fill(std::begin(m_planes[5]), std::end(m_planes[5]), 0.0f);
+    for (float(&plane)[4] : m_planes)
+        Normalise(plane);
+    m_reach = {};
+    std::copy_n(camera, 3, m_reach.camera);
+}
+
+bool MirrorSight::Sees(const float* fromCamera, const float (&reach)[kPlanes], float size, float top,
+                       MirroredThing thing) const
 {
     for (int i = 0; i < kPlanes; ++i)
     {
@@ -152,15 +195,21 @@ bool MirrorSight::Sees(const float* fromCamera, const float (&reach)[kPlanes], f
     }
     const float squaredDistance =
         fromCamera[0] * fromCamera[0] + fromCamera[1] * fromCamera[1] + fromCamera[2] * fromCamera[2];
-    return size * size >= squaredDistance * m_leastSizePerYard * m_leastSizePerYard;
+    return m_reach.LargeEnough(squaredDistance, size, thing) && !m_reach.Veiled(squaredDistance, size, top);
 }
 
-bool MirrorSight::SeesSphere(const float* centre, float radius) const
+bool MirrorSight::SeesSphere(const float* centre, float radius, MirroredThing thing) const
 {
-    const float fromCamera[3] = {centre[0] - m_camera[0], centre[1] - m_camera[1], centre[2] - m_camera[2]};
+    const float* camera = m_reach.camera;
+    const float fromCamera[3] = {centre[0] - camera[0], centre[1] - camera[1], centre[2] - camera[2]};
     float reach[kPlanes];
     std::fill(std::begin(reach), std::end(reach), radius);
-    return Sees(fromCamera, reach, radius);
+    return Sees(fromCamera, reach, radius, centre[2] + radius, thing);
+}
+
+bool MirrorSight::SeesWorldBox(const float* box) const
+{
+    return SeesBox(box, kInPlace);
 }
 
 bool MirrorSight::SeesBox(const float* localBox, const float* localToWorld) const
@@ -177,7 +226,7 @@ bool MirrorSight::SeesBox(const float* localBox, const float* localToWorld) cons
     float squaredSize = 0.0f;
     for (int axis = 0; axis < 3; ++axis)
     {
-        fromCamera[axis] = localToWorld[12 + axis] - m_camera[axis];
+        fromCamera[axis] = localToWorld[12 + axis] - m_reach.camera[axis];
         for (int row = 0; row < 3; ++row)
         {
             fromCamera[axis] += middle[row] * localToWorld[row * 4 + axis];
@@ -189,7 +238,9 @@ bool MirrorSight::SeesBox(const float* localBox, const float* localToWorld) cons
     for (int i = 0; i < kPlanes; ++i)
         for (const float(&side)[3] : sides)
             reach[i] += std::fabs(side[0] * m_planes[i][0] + side[1] * m_planes[i][1] + side[2] * m_planes[i][2]);
-    return Sees(fromCamera, reach, std::sqrt(squaredSize));
+    const float rise = std::fabs(sides[0][2]) + std::fabs(sides[1][2]) + std::fabs(sides[2][2]);
+    return Sees(fromCamera, reach, std::sqrt(squaredSize), m_reach.camera[2] + fromCamera[2] + rise,
+                MirroredThing::World);
 }
 
 namespace
@@ -211,6 +262,11 @@ void AppendRun(const uint32_t* indices, const ElementRun& run, std::vector<uint3
 uint16_t GroundFlagsAfterTheMirror(uint16_t before, uint16_t after)
 {
     return static_cast<uint16_t>(after | (before & kSmallBlendTextureWanted));
+}
+
+uint16_t GroundFlagsLeftOutOfTheView(uint16_t flags)
+{
+    return static_cast<uint16_t>(flags & ~kSmallBlendTextureWanted);
 }
 
 void KeepSeenElements(const MirroredElement* inListOrder, const uint32_t* indices, uint32_t count,

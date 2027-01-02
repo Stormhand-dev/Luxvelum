@@ -1877,7 +1877,7 @@ void WaterRenderer::FillClassConstants(ShadingConstants& c, const WaterPreset& o
 
     const float foam = WaterFoamStrength(m_cfg, waterClass);
     c.depthFadeFoam = {std::max(preset.depthFadeFoam[0], 0.0f) * foam, preset.depthFadeFoam[1],
-                       preset.depthFadeFoam[2], 0.0f};
+                       preset.depthFadeFoam[2], m_cfg.waterFoamDistance};
     c.shoreFoam = {std::max(preset.shoreFoam[0], 0.0f) * foam, preset.shoreFoam[1], preset.shoreFoam[2],
                    kShoreDistancePerDepth};
     c.waveFoam = {std::max(preset.waveFoam[0], 0.0f) * foam, 0.0f, 0.0f, 0.0f};
@@ -1955,6 +1955,7 @@ void WaterRenderer::BuildReflectionFog()
 {
     m_reflectionFog = {};
     m_lightWater = {};
+    m_veil.Lift();
     if (m_water.stockFogApplies)
         return;
     AuthoredFog authored = {};
@@ -1964,6 +1965,8 @@ void WaterRenderer::BuildReflectionFog()
     m_lightWater = authored.water;
     const FogParams fog = WithMeanNoise(BuildFogParams(m_in, m_cfg, hasAuthored ? &authored : nullptr));
     UploadReflectionFog(fog, fog.authored ? m_cfg.classicExposure : m_cfg.exposure);
+    if (!m_sight.Seen().MirrorRests())
+        m_veil.Cover(fog, m_in.camPos[2], m_mirror.PlaneHeight());
 }
 
 bool WaterRenderer::BuildUnderwaterFog()

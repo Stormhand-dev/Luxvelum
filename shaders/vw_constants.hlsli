@@ -394,6 +394,11 @@ float FlowPhase()
     return cFlowWindow.w;
 }
 
+float ShoreFoamSightYards()
+{
+    return cDepthFadeFoam.w;
+}
+
 float RapidsFoamIntensity()
 {
     return cRapidsFoam.x;

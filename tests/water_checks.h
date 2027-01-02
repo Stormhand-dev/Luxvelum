@@ -1065,6 +1065,7 @@ Config WaterConfig(const Config& base)
     cfg.waterRelief = 0.0f;
     cfg.waterReflectionBlur = 0.0f;
     cfg.waterReflectionMemory = 0.0f;
+    cfg.waterFoamDistance = 0.0f;
     return cfg;
 }
 
@@ -1885,6 +1886,14 @@ void CheckShoreFoamWidthFollowsTheSlope(Harness& h, const Config& base)
     BasinClient client(h, view);
     WaterFrame frame;
     const WaterFrameResult result = client.Render(frame);
+    const Vec3 toShore = Sub({398, 0, -3}, {360, 0, 40});
+    const float yardsAway = std::sqrt(Dot(toShore, toShore));
+    coverage.waterFoamDistance = 0.9f * yardsAway;
+    vf_test_set_config(&coverage);
+    const WaterFrameResult beyondSight = client.Render(frame);
+    coverage.waterFoamDistance = 0.0f;
+    vf_test_set_config(&coverage);
+    const WaterFrameResult unlimited = client.Render(frame);
     vf_test_disable_wave_simulation(0);
     const auto nearShore = WaterSurfacePixel(view, kBeachWaterlineX - kNearShoreDepth / kBeachRisePerYard, 0.0f);
     const auto midShore = WaterSurfacePixel(view, kBeachWaterlineX - kMidShoreDepth / kBeachRisePerYard, 0.0f);
@@ -1896,6 +1905,12 @@ void CheckShoreFoamWidthFollowsTheSlope(Harness& h, const Config& base)
     Check(assigned && result.began && nearCoverage >= kVisibleFoamCoverage && midCoverage <= kNoFoamCoverage,
           "shore foam fades over the estimated distance from the shore (about four times the water depth), not over "
           "the vertical depth");
+    const BYTE farCoverage = beyondSight.image.At(nearShore.first, nearShore.second)[1];
+    const BYTE unlimitedCoverage = unlimited.image.At(nearShore.first, nearShore.second)[1];
+    std::printf("     shore foam %.0f yd away: coverage %u with the limit at %.0f yd, %u without one\n", yardsAway,
+                farCoverage, 0.9f * yardsAway, unlimitedCoverage);
+    Check(farCoverage <= kNoFoamCoverage && unlimitedCoverage >= kVisibleFoamCoverage,
+          "the shore foam is gone beyond WaterFoamDistance, so far rocks have no white line around them");
     const Config on = WaterConfig(base);
     vf_test_set_config(&on);
     AssignWaterData(MakeSyntheticWaterData());

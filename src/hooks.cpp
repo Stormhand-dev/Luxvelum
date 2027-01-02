@@ -205,6 +205,8 @@ DWORD g_transparentFogStatsTicks = 0;
 bool g_transparentFogStatsDue = false;
 
 constexpr DWORD kMirrorKeptLogIntervalMs = 60000;
+constexpr float kFarthestLoggedYards = 9999.0f;
+constexpr float kLoggedHillYards = 150.0f;
 constexpr size_t kMostWatersInView = 4096;
 
 struct WaterMirrorState
@@ -213,6 +215,9 @@ struct WaterMirrorState
     std::vector<WaterBox> waters;
     std::vector<WaterBox> buildings;
     MirrorSight sight;
+    MirrorSight cameraSight;
+    bool keepsMore = false;
+    bool cameraKnown = false;
     bool clippingHooked = false;
     double drawSeconds = 0.0;
     double drawSecondsThisFrame = 0.0;
@@ -1484,6 +1489,30 @@ void DrawModelsInTheMirrorGuarded(const OpaqueList& list)
     }
 }
 
+void LeaveOutWhatOnlyTheMirrorShows(OpaqueList& list)
+{
+    const std::vector<uint32_t>& models = ModelsInView(g_mirror.cameraSight, list.elements, list.indices, list.count);
+    if (models.empty())
+        return;
+    list.indices = models.data();
+    list.count = static_cast<uint32_t>(models.size());
+}
+
+void LeaveOutWhatOnlyTheMirrorShowsGuarded(OpaqueList& list)
+{
+    if (!g_mirror.cameraKnown || g_mirror.failed || !g_drawingWorldModels || !g_objectFogPlacement || !list.count)
+        return;
+    __try
+    {
+        LeaveOutWhatOnlyTheMirrorShows(list);
+    }
+    __except (MirrorGuardFilter(GetExceptionCode()))
+    {
+        g_mirror.failed = true;
+        g_mirror.cameraKnown = false;
+    }
+}
+
 void DrawOpaqueList(void* state, uint32_t pass, const void* elements, const uint32_t* indices, uint32_t count,
                     int list)
 {
@@ -1493,7 +1522,11 @@ void DrawOpaqueList(void* state, uint32_t pass, const void* elements, const uint
         draw(state, pass, elements, indices, count);
         return;
     }
-    DrawModelsInTheMirrorGuarded({state, elements, indices, count});
+    OpaqueList seen = {state, elements, indices, count};
+    DrawModelsInTheMirrorGuarded(seen);
+    LeaveOutWhatOnlyTheMirrorShowsGuarded(seen);
+    indices = seen.indices;
+    count = seen.count;
     if (list == 0)
     {
         const PartClock clock(CostPart::ModelOrder);
@@ -2011,6 +2044,14 @@ void LogMirroredDraws()
                 s.groupsDrawn / frames, s.groups / frames, s.batchesDrawn / frames, s.batches / frames,
                 s.chunksDrawn / frames, s.chunks / frames, s.modelsDrawn / frames, s.models / frames,
                 1000.0 * g_mirror.drawSeconds / frames);
+    const double framesKept = std::max(g_mirror.framesKept, 1u);
+    VF_LOG_INFO("  drawn in the mirror alone: %.1f pieces of ground, %.1f model elements; fog hides what is farther "
+                "than %.0f yd at the water and %.0f yd on a hill of %.0f yd",
+                s.chunksOnlyMirrored / framesKept, s.modelsOnlyMirrored / framesKept,
+                std::min(g_mirror.sight.Reach().veil.HidesFrom(g_mirror.planeHeight), kFarthestLoggedYards),
+                std::min(g_mirror.sight.Reach().veil.HidesFrom(g_mirror.planeHeight + kLoggedHillYards),
+                         kFarthestLoggedYards),
+                kLoggedHillYards);
     g_mirror.drawSeconds = 0.0;
 }
 
@@ -2036,7 +2077,13 @@ void KeepTheMirroredWorldVisible(FogDevice* device)
     const PartClock clock(CostPart::MirrorSetup);
     const bool waterSeen = g_mirror.cullingHooked && WaterWantsMirror(device);
     const bool keep = waterSeen && WantsTheMirror(GlobalConfig().Get());
-    KeepWhatTheWaterReflects(keep, g_mirror.planeHeight);
+    ReflectedReach reach = g_mirror.sight.Reach();
+    reach.waterHeight = g_mirror.planeHeight;
+    if (keep)
+        engine::ReadMirrorCamera(reach.camera);
+    KeepWhatTheWaterReflects(keep, reach);
+    g_mirror.keepsMore = keep;
+    g_mirror.cameraKnown = false;
     if (waterSeen)
         LogKeptForTheMirror();
 }
@@ -2055,7 +2102,7 @@ void DrawTheMirrorOn(FogDevice* device, const MirrorView& view)
     }
     __finally
     {
-        StopClippingToTheMirror();
+        StopClipping();
         g_mirroring = 0;
         EndWaterMirror(device);
     }
@@ -2088,9 +2135,21 @@ void DrawTheMirror()
         MirrorBehindTheView(client.cameraRelativeView, view, g_mirror.modelProjection))
     {
         const MirrorDrawClock clock;
-        g_mirror.sight.Look(view, client.camera, WindowOfTheWater(view, client.camera, waters));
+        g_mirror.sight.Look(view, client.camera, WindowOfTheWater(view, client.camera, waters),
+                            VeilOverTheWater(g_waterClient->device()));
         DrawTheMirrorOn(g_waterClient->device(), view);
     }
+}
+
+void LookThroughTheCamera()
+{
+    engine::MirrorClient client;
+    g_mirror.cameraKnown = g_mirror.keepsMore && g_mirror.clippingHooked && !g_mirror.failed &&
+                           engine::WorldSeenFromOutdoors() && engine::ReadMirrorClient(client);
+    if (!g_mirror.cameraKnown)
+        return;
+    g_mirror.cameraSight.LookThroughTheCamera(client.cameraRelativeView, client.d3dProjection, client.camera);
+    ClipGroundToTheCamera(g_mirror.cameraSight);
 }
 
 void EndWaterFrame()
@@ -2522,12 +2581,15 @@ static void __cdecl TerrainPassThunk()
     __try
     {
         DrawTheMirror();
+        LookThroughTheCamera();
     }
     __except (MirrorGuardFilter(GetExceptionCode()))
     {
         g_mirror.failed = true;
+        g_mirror.cameraKnown = false;
     }
     reinterpret_cast<void(__cdecl*)()>(engine::kTerrainPassTarget)();
+    StopClipping();
 }
 
 static int __cdecl MapObjectBatchCullThunk(const float* box)

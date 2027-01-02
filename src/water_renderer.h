@@ -3,6 +3,7 @@
 #include "config.h"
 #include "engine.h"
 #include "fog_model.h"
+#include "fog_veil.h"
 #include "gpu_timing.h"
 #include "msaa_depth.h"
 #include "ship_wakes.h"
@@ -73,6 +74,7 @@ public:
     WaterMirror& Mirror() { return m_mirror; }
     const WaterInView& Seen() const { return m_sight.Seen(); }
     void TellOfBuildings(bool atTheWater) { m_sight.TellOfBuildings(atTheWater); }
+    const FogVeil& Veil() const { return m_veil; }
     bool MirrorShaded() const { return m_mirrorPlaced; }
     bool WantsGroundDepth() const;
     bool KeepGroundDepth(IDirect3DDevice9* dev, const SceneDepth& depth);
@@ -340,6 +342,7 @@ private:
     Config m_cfg;
     float m_common[9][4] = {};
     ReflectionFog m_reflectionFog = {};
+    FogVeil m_veil;
     uint32_t m_loggedUnderwaterLight = kNoLoggedUnderwaterLight;
     double m_underwaterLightLogged = -1.0;
     DWORD m_clientStencil[kWaterStencilStates] = {};

@@ -83,7 +83,8 @@ bool SameWaterSettings(const Config& a, const Config& b)
     return a.water == b.water && a.waterQuality == b.waterQuality && a.waterWaves == b.waterWaves &&
            a.waterWind == b.waterWind && a.waterWindChanges == b.waterWindChanges && a.waterFoam == b.waterFoam &&
            a.waterLightColors == b.waterLightColors &&
-           a.waterRiverFoam == b.waterRiverFoam && a.waterReflections == b.waterReflections &&
+           a.waterRiverFoam == b.waterRiverFoam && a.waterFoamDistance == b.waterFoamDistance &&
+           a.waterReflections == b.waterReflections &&
            a.waterReflectionWaviness == b.waterReflectionWaviness && a.waterSpecular == b.waterSpecular &&
            a.waterMoonGlint == b.waterMoonGlint && a.waterGlintWidth == b.waterGlintWidth &&
            a.waterClarity == b.waterClarity &&
@@ -102,6 +103,7 @@ Config ShippedWaterTuning()
     tuned.waterWind = 1.0f;
     tuned.waterFoam = 0.8f;
     tuned.waterRiverFoam = 1.0f;
+    tuned.waterFoamDistance = 120.0f;
     tuned.waterReflections = 1.0f;
     tuned.waterSpecular = 1.5f;
     tuned.waterMoonGlint = 4.8f;
@@ -311,7 +313,7 @@ void CheckShippedWaterSettings(const std::wstring& shippedIni)
     const std::vector<std::string> lines = IniLines(ReadText(shippedIni));
     const char* const shippedLines[] = {"Water=1",           "WaterQuality=2",   "WaterWaves=1",
                                         "WaterWind=1",       "WaterFoam=0.8",    "WaterReflections=1",
-                                        "WaterRiverFoam=1",
+                                        "WaterRiverFoam=1",  "WaterFoamDistance=120",
                                         "WaterReflectionWaviness=0.35", "WaterGlintWidth=4.15",
                                         "WaterSpecular=1.5", "WaterMoonGlint=4.8", "WaterClarity=1",
                                         "WaterZoneColors=1", "WaterFlow=1",      "WaterRipples=0.5",
@@ -397,7 +399,7 @@ void CheckWaterSettingClamps(const std::wstring& outDir, const std::wstring& shi
         {L"WaterSpecular", L"9"},   {L"WaterClarity", L"0"},     {L"WaterZoneColors", L"2"},
         {L"WaterRipples", L"5"},    {L"WaterDebugView", L"42"},    {L"WaterClientSplashes", L"7"},
         {L"WaterMoonGlint", L"99"}, {L"WaterReflectionWaviness", L"3"}, {L"WaterGlintWidth", L"99"},
-        {L"WaterRiverFoam", L"9"},
+        {L"WaterRiverFoam", L"9"}, {L"WaterFoamDistance", L"5000"},
     };
     for (const auto& key : outOfRange)
         WritePrivateProfileStringW(L"Luxvelum", key[0], key[1], clampedIni.c_str());
@@ -412,7 +414,7 @@ void CheckWaterSettingClamps(const std::wstring& outDir, const std::wstring& shi
               c.waterReflections == 0.0f && c.waterSpecular == 4.0f && c.waterClarity == 0.25f &&
               c.waterZoneColors == 1.0f && c.waterRipples == 2.0f && c.waterDebugView == 7 && c.waterClientSplashes &&
               c.waterMoonGlint == 10.0f && c.waterReflectionWaviness == 1.0f && c.waterGlintWidth == 10.0f &&
-              c.waterRiverFoam == 4.0f,
+              c.waterRiverFoam == 4.0f && c.waterFoamDistance == 1000.0f,
           "out-of-range water keys in the INI are clamped to their ranges");
 
     WritePrivateProfileStringW(L"Luxvelum", L"WaterWaves", L"nan", clampedIni.c_str());

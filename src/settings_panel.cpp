@@ -564,6 +564,9 @@ bool DrawWater(Config& c)
                       "Foam on the sea's wave crests and along its shores, 0 = none");
     changed |= Slider("River foam", c.waterRiverFoam, 0.0f, 4.0f, "%.2f",
                       "Foam along the banks and in the rapids of rivers, and in lakes, 0 = none");
+    changed |= Slider("Shore foam distance", c.waterFoamDistance, 0.0f, 400.0f, "%.0f yd",
+                      "The foam along shores, rocks, piers and ships fades out toward this distance, so it draws no "
+                      "white line around far rocks. 0 = no limit");
     changed |= Slider("Reflections", c.waterReflections, 0.0f, 2.0f, "%.2f",
                       "Reflections of the sky and the scene, 0 = none");
     changed |= Slider("Reflection waviness", c.waterReflectionWaviness, 0.0f, 1.0f, "%.2f",

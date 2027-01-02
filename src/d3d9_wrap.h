@@ -2,6 +2,7 @@
 
 #include "config.h"
 #include "engine.h"
+#include "fog_veil.h"
 #include "grading_renderer.h"
 #include "msaa_depth.h"
 #include "soft_particles.h"
@@ -45,6 +46,7 @@ bool BeginWaterMirror(FogDevice* device, const MirrorView& view);
 bool ContinueWaterMirror(FogDevice* device);
 void EndWaterMirror(FogDevice* device);
 bool WaterWantsMirror(FogDevice* device);
+FogVeil VeilOverTheWater(FogDevice* device);
 float WaterShareOfTheView(FogDevice* device);
 bool BuildingsToldAtTheWater(FogDevice* device);
 void TellWaterOfBuildings(FogDevice* device, bool atTheWater);

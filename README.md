@@ -909,8 +909,22 @@ camera's. The same test with the same frustum answers both.
 - The sphere test `0x983D20` is asked at `0x79310E` for units and objects and `0x79887E` for trees; its wrappers
   `0x791120`, 1 for hidden, at `0x7999FF` for what stands on the ground, and `0x983FB0` at `0x799C52` and `0x7932F2` for
   what stands on or in a building or ship.
-- What only the water sees skips the client's occluders (`0x7CCE00`) and its horizon (`0x78FDC0`, `0x78FC40`), which are
-  made for what is on the screen. What a hill hides from the camera is still missing from the water.
+- What only the water sees skips the client's occluders (`0x7CCE00`), which are made for what is on the screen. What a
+  hill hides from the camera is missing from the water, and rightly so: seen from the water it stands lower still. Up to
+  v2.0.0-test.35 the horizon (`0x78FDC0`, `0x78FC40`) was skipped as well, so all hidden ground behind the hills came
+  along once it reached beyond the screen.
+- At the pier of Menethil Harbor (−3903, −640, 17) the owner fell from 72 to 50 FPS with the mirror (2027-01-02,
+  v2.0.0-test.35): 2241 things a frame kept for the water, all of 856 pieces of ground and 1395 of 1409 model elements
+  drawn mirrored, 2.9 ms of the GPU and 3.1 ms of the processor, and what was kept was drawn in the camera's picture too.
+  Four rules since then:
+  - Ground is tried by the boxes of its one or two map chunks (`0x7B7B04 89 46 10 89 56 14`, box at `+0x4C`), no longer
+    by its sphere, which reached out of the water from any shallow seabed.
+  - What the fog covers by 95% on the way from the camera over the water is left out (`FogVeil`): the distance is worked
+    out each frame for five heights over the water from the layers the reflections are fogged with.
+  - Models smaller than 8 of the 540 rows are left out; buildings and ground keep their limit of 3.
+  - The camera's own picture leaves out ground and opaque models that stand wholly outside it (`ModelsInView`,
+    `ClipGroundToTheCamera`), models with a quarter of their size and 2 yd to spare for their animation.
+  The first three also decide what the client keeps for the water.
 - `Luxvelum.log` tells once a minute how many things a frame were kept for the water.
 
 **Lava and slime.** The client draws both with one shader pair and one picture that repeats every few yards. The pixel
@@ -2271,6 +2285,7 @@ choice, also `ClassicPhase=1` and `Temporal=0.97`, which ends the sky dithering 
 | `WaterWindChanges` | 1 | How much that wind rises, falls and turns by itself and with the rain, 0..2; 0 = always the same |
 | `WaterFoam` | 1 (shipped 0.8) | Foam strength of the sea 0..2 |
 | `WaterRiverFoam` | 1 | Foam strength of rivers, lakes and indoor water 0..4. Forever's sea foams up to 15 yd of depth and its rivers up to 1 yd, so one strength cannot suit both |
+| `WaterFoamDistance` | 120 | The foam along shores, rocks, piers and hulls is whole up to 0.4 of this distance and gone at it, in yards 0..1000; 0 = no limit. Farther away the band is thinner than a pixel and drew a hard white line around an islet about 170 yd away (owner's screenshot of Menethil Harbor, 2027-01-02). The foam of wave crests and rapids has no limit |
 | `WaterReflections` | 1 | Reflection strength 0..2 |
 | `WaterReflectionWaviness` | 0.35 | How far the wave slope bends the reflection rays 0..1; 0 = a mirror, 1 = the full wave normal. It leaves the waves alone, unlike `WaterWaves`; first labelled "Reflection distortion", renamed after the owner took it for a second wave height (2026-11-25), and not "ripple" because `WaterRipples` are the units' wakes |
 | `WaterRelief` | 1 | How far the waves stand out of the flat surface, 0..2; 0 = flat |

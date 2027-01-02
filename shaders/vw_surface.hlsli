@@ -5,6 +5,7 @@ static const float kAdtGridOrigin = 17066.666;
 static const float kAdtTilesPerYard = 0.001875;
 static const float kSlopeToAdtUv = 0.001;
 static const float kMinFoamFade = 1e-4;
+static const float kShoreFoamWholeShare = 0.4;
 static const float kMinRayRise = 1e-4;
 static const float kRippleSlopeScale = 3;
 static const float kRippleFullDetailTexels = 2;
@@ -423,6 +424,12 @@ float GroundFoamFade(float depth, float fadeDistance, float openGround)
     return lerp(FoamFade(kShipFoamDepthScale * depth, fadeDistance), FoamFade(depth, fadeDistance), openGround);
 }
 
+float ShoreFoamInSight(float distance)
+{
+    float yards = ShoreFoamSightYards();
+    return yards > 0 ? 1 - smoothstep(kShoreFoamWholeShare * yards, yards, distance) : 1;
+}
+
 float4 FoamAlbedo(WaterPixel w, WaterFlow flow, WaveState waves)
 {
     float openGround = OpenGroundShare(w);
@@ -431,8 +438,10 @@ float4 FoamAlbedo(WaterPixel w, WaterFlow flow, WaveState waves)
     float2 dy = -w.footprintY.yx * kAdtTilesPerYard;
     float f = max(waves.foam.x, 0);
     float shoreDistance = w.columnDepth * ShoreDistancePerDepth();
-    float shoreWeight = cShoreFoam.x * GroundFoamFade(shoreDistance, cShoreFoam.z, openGround);
-    float depthWeight = cDepthFadeFoam.x * GroundFoamFade(w.groundZ - w.waterZ, cDepthFadeFoam.z, openGround);
+    float inSight = ShoreFoamInSight(w.cameraDistance);
+    float shoreWeight = inSight * cShoreFoam.x * GroundFoamFade(shoreDistance, cShoreFoam.z, openGround);
+    float depthWeight = inSight * cDepthFadeFoam.x *
+                        GroundFoamFade(w.groundZ - w.waterZ, cDepthFadeFoam.z, openGround);
     float4 foam = 0;
     [branch] if (f * WaveFoamIntensity() > 0)
         foam = WaveFoam(adtUv, dx, dy, f);
