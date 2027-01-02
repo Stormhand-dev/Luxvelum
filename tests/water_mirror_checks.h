@@ -463,7 +463,7 @@ void CheckGroundOffTheScreenReachesTheClientsList()
     const CallSite* const site = std::find_if(kMirrorCullSites, end, [](const CallSite& candidate) {
         return candidate.site == kGroundIntoTheList;
     });
-    Check(site != end && site->target == kBoxOutOfView,
+    Check(site != end && site->originalTarget == kBoxOutOfView,
           "a hill or mountain off the screen is looked at turned over before the client takes its ground into its list");
 }
 
